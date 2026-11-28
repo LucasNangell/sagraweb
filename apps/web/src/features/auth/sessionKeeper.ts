@@ -15,8 +15,13 @@ import {
   SESSION_ERROR_IP_MISMATCH,
 } from "@/lib/sessionEvents";
 
-import { createSession, fetchCurrentSession, fetchPermissions } from "./api";
-import { useAuthStore } from "./authStore";
+import {
+  createSession,
+  fetchCurrentSession,
+  fetchPermissions,
+  logoutSession,
+} from "./api";
+import { getLogoutEpoch, useAuthStore } from "./authStore";
 import { parsePermissionsFromApi } from "./permissions";
 import type { SessionUser } from "./types";
 
@@ -83,9 +88,14 @@ export function recoverSession(reason?: SessionProblemCode): Promise<boolean> {
     if (!state.isAuthenticated || !state.user) return false;
     if (state.sessionStatus === "expired") return false;
 
+    const epoch = getLogoutEpoch();
+    const loggedOutMeanwhile = () =>
+      getLogoutEpoch() !== epoch || !useAuthStore.getState().isAuthenticated;
+
     useAuthStore.setState({ sessionStatus: "recovering" });
     try {
       const me = await readCurrentSession();
+      if (loggedOutMeanwhile()) return false;
       const ipOk = me?.ip_matches !== false;
       if (me && ipOk && reason !== SESSION_ERROR_IP_MISMATCH) {
         // Sessão válida (falha pontual) — apenas recarrega os dados.
@@ -94,14 +104,21 @@ export function recoverSession(reason?: SessionProblemCode): Promise<boolean> {
       }
 
       const renewed = await trySilentLocalLogin(state.user);
+      if (renewed && loggedOutMeanwhile()) {
+        // Usuário clicou em "Sair" durante o relogin: descarta o cookie recriado.
+        await logoutSession().catch(() => undefined);
+        return false;
+      }
       if (renewed) {
         await onSessionRestored(renewed);
         return true;
       }
 
+      if (loggedOutMeanwhile()) return false;
       useAuthStore.setState({ sessionStatus: "expired" });
       return false;
     } catch (err) {
+      if (loggedOutMeanwhile()) return false;
       if (err instanceof TransientSessionCheckError) {
         // Sem conexão: volta ao normal; queries tentam de novo sozinhas.
         useAuthStore.setState({ sessionStatus: "ok" });

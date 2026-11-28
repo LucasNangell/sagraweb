@@ -39,6 +39,17 @@ interface AuthState {
 
 let hydrateInFlight: Promise<void> | null = null;
 
+/**
+ * Incrementado a cada logout explícito. Recuperações silenciosas de sessão
+ * (sessionKeeper) comparam o valor do início com o do fim: se o usuário saiu
+ * no meio, a sessão recriada é descartada — "Sair" nunca é desfeito.
+ */
+let logoutEpoch = 0;
+
+export function getLogoutEpoch(): number {
+  return logoutEpoch;
+}
+
 const HYDRATE_RETRY_DELAYS_MS = [1_000, 3_000, 6_000];
 
 function delay(ms: number): Promise<void> {
@@ -189,12 +200,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
+    // Desautentica ANTES de chamar a API: requisições em voo que receberem 403
+    // não podem disparar o relogin silencioso (que recriaria o cookie).
+    logoutEpoch += 1;
+    set(applyDenied({ isHydrating: false, error: null }));
     try {
       await logoutSession();
     } catch {
-      /* cookie limpo no cliente mesmo se a API falhar */
+      /* estado local já foi limpo mesmo se a API falhar */
     }
-    set(applyDenied({ isHydrating: false, error: null }));
   },
 
   hydrate: async () => {

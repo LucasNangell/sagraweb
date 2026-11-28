@@ -12,7 +12,7 @@ function PainelSetorModernRoute() {
   return (
     <>
       <PainelOsPwaHead variant="setor-moderno" />
-      <PainelAccessGuard route="/painel/setor">
+      <PainelAccessGuard route="/painel/setor" terminalKey>
         <DashboardSetorModernPage />
       </PainelAccessGuard>
     </>

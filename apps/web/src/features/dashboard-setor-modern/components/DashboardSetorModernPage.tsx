@@ -1,6 +1,7 @@
 import {
   Check,
   ChevronRight,
+  KeyRound,
   LayoutDashboard,
   Maximize2,
   Minimize2,
@@ -33,6 +34,7 @@ import {
 } from "@/features/dashboard-setor/utils";
 import { useSyncAndamentosServiceAlert } from "@/features/sync-andamentos/useSyncAndamentosServiceAlert";
 import { usePainelOsRemoteConfig } from "@/features/dashboard-setor/hooks/usePainelOsRemoteConfig";
+import { usePainelTerminalState } from "@/features/painel-terminal/usePainelTerminalKey";
 
 import {
   loadModernDashboardConfig,
@@ -79,6 +81,9 @@ export function DashboardSetorModernPage() {
   });
   const freshness = useDashboardFreshness(data);
   const syncAlert = useSyncAndamentosServiceAlert();
+  const terminal = usePainelTerminalState();
+  const terminalPendingCode =
+    terminal?.status === "pendente" ? terminal.codigo : undefined;
   const showTime = showsAndamentoTime(config);
   const heading = resolveDashboardHeading(config);
   const cardSkinKey = useMemo(
@@ -208,6 +213,16 @@ export function DashboardSetorModernPage() {
             <h1 title={heading}>{heading}</h1>
           </div>
           <div className="setor-modern-actions">
+            {terminalPendingCode && (
+              <span
+                className="setor-modern-terminal-chip"
+                role="status"
+                title="Terminal aguardando aprovação no admin dos painéis. Informe este código para aprovar."
+              >
+                <KeyRound size={14} aria-hidden="true" />
+                <span>{terminalPendingCode}</span>
+              </span>
+            )}
             {document.fullscreenEnabled && (
               <button
                 className="setor-modern-button setor-modern-icon-button"

@@ -37,6 +37,18 @@ _PAINEL_API_POST_EXACT = frozenset({
     "/api/painel/hello",
 })
 
+# Chave de terminal: aberta também a IP sem cadastro (abre pedido para o admin).
+# A rota só emite chave para IP cadastrado ou após aprovação do admin.
+_PAINEL_TERMINAL_PUBLIC_POST = frozenset({
+    "/api/painel-terminal/chave",
+})
+
+
+def is_painel_terminal_public_route(path: str, method: str) -> bool:
+    if (method or "").upper() != "POST":
+        return False
+    return _normalize_painel_api_path(path) in _PAINEL_TERMINAL_PUBLIC_POST
+
 
 def _normalize_painel_api_path(path: str) -> str:
     norm = (path or "").rstrip("/") or "/"
@@ -173,6 +185,8 @@ def allow_painel_anonymous_api(
     get_client_permissions: Callable[[str], Optional[dict]],
 ) -> bool:
     """Painel TV: dados somente para IP cadastrado com permissão de painel."""
+    if is_painel_terminal_public_route(path, method):
+        return True
     if not is_painel_api_route(path, method):
         return False
     perms = get_client_permissions(client_ip)

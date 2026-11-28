@@ -72,6 +72,7 @@ from routers import (
     sync_andamentos_status_routes,
     letreiro_routes,
     painel_remote_routes,
+    painel_terminal_routes,
 )
 from security.api_auth import APIAccessMiddleware, is_master_client, resolve_client_ip
 from logging_setup import configure_root_api_logging
@@ -964,6 +965,7 @@ app.include_router(acesso_admin_routes.router)
 app.include_router(setor_painel_routes.router)
 app.include_router(letreiro_routes.router)
 app.include_router(painel_remote_routes.router)
+app.include_router(painel_terminal_routes.router)
 app.include_router(tablet_face_routes.router)
 app.include_router(admin_system_routes.router)
 app.include_router(admin_restart_routes.router)
@@ -1111,6 +1113,12 @@ def startup_init():
         ensure_painel_remote_schema()
     except Exception as exc:
         logger.error("Erro ao migrar painel remoto no startup: %s", exc)
+
+    try:
+        from painel_terminal_schema import ensure_painel_terminal_schema
+        ensure_painel_terminal_schema()
+    except Exception as exc:
+        logger.error("Erro ao migrar chave de terminal de painel no startup: %s", exc)
 
     try:
         from usuario_face_schema import ensure_usuario_face_schema

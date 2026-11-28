@@ -181,6 +181,20 @@
   gap: 8px;
   justify-content: flex-end;
 }
+.setor-modern-terminal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px dashed #fbbf2466;
+  border-radius: 9px;
+  color: #fcd34d;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
 .setor-modern-button {
   display: inline-flex;
   justify-content: center;

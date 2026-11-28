@@ -2,6 +2,7 @@ import { cn } from "@sagra/ui";
 import {
   Columns3,
   ExternalLink,
+  KeyRound,
   Monitor,
   Palette,
   RefreshCw,
@@ -44,6 +45,10 @@ import { PainelCardPreview } from "@/features/painel-admin/components/PainelCard
 import { PainelCardStyleForm } from "@/features/painel-admin/components/PainelCardStyleForm";
 import { PainelNotificationSoundField } from "@/features/painel-admin/components/PainelNotificationSoundField";
 import { PainelPresetsPanel } from "@/features/painel-admin/components/PainelPresetsPanel";
+import {
+  PainelTerminaisDialog,
+  usePainelTerminaisPendingCount,
+} from "@/features/painel-admin/components/PainelTerminaisDialog";
 import {
   listenPreviewRequests,
   publishPreviewConfig,
@@ -121,6 +126,9 @@ export function PainelAdminPage() {
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<AdminTab>("geral");
+  const [terminaisOpen, setTerminaisOpen] = useState(false);
+  const { count: pendingTerminais, refresh: refreshPendingTerminais } =
+    usePainelTerminaisPendingCount();
   const configRef = useRef(config);
   configRef.current = config;
   const profileRef = useRef({ nome, descricao });
@@ -303,10 +311,25 @@ export function PainelAdminPage() {
     <div className="configuracoes-page-shell flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <div className="mx-auto flex min-h-0 w-full max-w-none flex-1 flex-col gap-4 px-4 py-4 xl:px-6">
         <header className="configuracoes-page-header shrink-0">
-          <h1 className="flex items-center gap-2 text-lg font-bold text-slate-800">
-            <Monitor className="size-5 text-secondary-blue" />
-            Painéis OS
-          </h1>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="flex items-center gap-2 text-lg font-bold text-slate-800">
+              <Monitor className="size-5 text-secondary-blue" />
+              Painéis OS
+            </h1>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              onClick={() => setTerminaisOpen(true)}
+            >
+              <KeyRound className="size-3.5" />
+              Terminais sem login
+              {pendingTerminais > 0 ? (
+                <span className="rounded-full bg-amber-500 px-1.5 text-[10px] font-bold text-white">
+                  {pendingTerminais}
+                </span>
+              ) : null}
+            </button>
+          </div>
           <p className="mt-1 max-w-3xl text-xs leading-relaxed text-slate-600">
             Computadores exibindo /painel/setor, /painel/tablet ou
             /painel/setor-moderno. A configuração é a mesma nas três páginas e
@@ -613,6 +636,14 @@ export function PainelAdminPage() {
           </aside>
         </div>
       </div>
+      {terminaisOpen ? (
+        <PainelTerminaisDialog
+          onClose={() => {
+            setTerminaisOpen(false);
+            refreshPendingTerminais();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

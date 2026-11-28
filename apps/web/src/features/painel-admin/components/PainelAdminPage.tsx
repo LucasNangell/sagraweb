@@ -590,6 +590,7 @@ export function PainelAdminPage() {
                       andamentosList={andamentosList}
                       onChange={handleConfigChange}
                       showTimeOption
+                      cardLaunchOption
                       idPrefix="painel-admin"
                       variant="admin"
                     />

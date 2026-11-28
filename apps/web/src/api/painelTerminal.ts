@@ -1,4 +1,5 @@
-import { apiFetch } from "@/lib/api";
+import type { HistoryPayload } from "@/features/os/types";
+import { apiFetch, apiUrl } from "@/lib/api";
 
 /** Estado da chave deste terminal (painel aberto sem login). */
 export type PainelTerminalStatus = "ativa" | "pendente" | "negada" | "revogada";
@@ -10,6 +11,8 @@ export interface PainelTerminalChaveResponse {
   motivo?: string;
   aviso?: string;
   ipMigrado?: { de: string; para: string };
+  /** Chave ativa, IP do cadastro e permissão de painel tablet: pode lançar andamento. */
+  podeLancar?: boolean;
 }
 
 /** Valida, renova ou entrega a chave (cookie httpOnly); abre pedido se não houver. */
@@ -94,5 +97,77 @@ export function revogarPainelTerminal(
 ): Promise<{ status: string }> {
   return apiFetch(`/admin/painel/terminais/${chaveId}/revogar`, {
     method: "POST",
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Lançamento de andamento pelo terminal sem login
+// ---------------------------------------------------------------------------
+
+export interface TerminalIdentityResult {
+  ponto: number;
+  nome: string;
+  score?: number;
+  face_token: string;
+}
+
+/** Reconhece o operador pelo rosto (token preso a este terminal e à OS). */
+export async function verifyTerminalFace(
+  blob: Blob,
+  osAno: number,
+  osId: number,
+): Promise<TerminalIdentityResult> {
+  const form = new FormData();
+  form.append("file", blob, "capture.jpg");
+  form.append("os_ano", String(osAno));
+  form.append("os_id", String(osId));
+  const res = await fetch(apiUrl("/painel-terminal/face/verify"), {
+    method: "POST",
+    body: form,
+    credentials: "include",
+  });
+  if (!res.ok) {
+    let detail = "Falha no reconhecimento facial.";
+    try {
+      const body = (await res.json()) as { detail?: string };
+      if (body.detail) detail = body.detail;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as TerminalIdentityResult;
+}
+
+/** Identifica o operador pelo ponto digitado (usuário já cadastrado). */
+export function verifyTerminalPonto(
+  ponto: number,
+  osAno: number,
+  osId: number,
+): Promise<TerminalIdentityResult> {
+  return apiFetch("/painel-terminal/ponto/verify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ponto, os_ano: osAno, os_id: osId }),
+  });
+}
+
+/** Lança o andamento pelo terminal; o autor é o operador do token. */
+export function addTerminalAndamento(
+  osAno: number,
+  osId: number,
+  payload: HistoryPayload,
+): Promise<{ new_id?: string }> {
+  return apiFetch(`/painel-terminal/os/${osAno}/${osId}/andamento`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      situacao: payload.situacao,
+      setor: payload.setor,
+      obs: payload.obs,
+      face_token: payload.face_token,
+      confirm_main_os_target: payload.confirm_main_os_target ?? true,
+      protocolo_entrega: payload.protocolo_entrega ?? null,
+    }),
   });
 }

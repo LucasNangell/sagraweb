@@ -258,6 +258,7 @@ def create_face_token(
     os_id: int,
     tablet_ponto: int,
     ttl_sec: int = FACE_TOKEN_TTL_SEC,
+    terminal_id: Optional[int] = None,
 ) -> str:
     payload = {
         "ponto": int(ponto),
@@ -269,6 +270,9 @@ def create_face_token(
         "jti": uuid.uuid4().hex,
         "v": 1,
     }
+    if terminal_id is not None:
+        # Token emitido para um terminal de painel sem login (chave do terminal).
+        payload["terminal_id"] = int(terminal_id)
     payload_b64 = base64.urlsafe_b64encode(
         json.dumps(payload, separators=(",", ":")).encode("utf-8")
     ).decode("ascii")
@@ -287,6 +291,7 @@ def verify_face_token(
     os_id: int,
     tablet_ponto: Optional[int] = None,
     consume: bool = True,
+    terminal_id: Optional[int] = None,
 ) -> dict[str, Any]:
     if not token or "." not in token:
         raise HTTPException(status_code=401, detail="face_token inválido.")
@@ -307,6 +312,13 @@ def verify_face_token(
         raise HTTPException(status_code=401, detail="face_token expirado. Reconheça o rosto novamente.")
     if int(payload.get("os_ano")) != int(os_ano) or int(payload.get("os_id")) != int(os_id):
         raise HTTPException(status_code=401, detail="face_token não corresponde à OS.")
+    token_terminal = payload.get("terminal_id")
+    if terminal_id is None and token_terminal is not None:
+        raise HTTPException(status_code=401, detail="face_token de terminal não vale para o tablet.")
+    if terminal_id is not None and (
+        token_terminal is None or int(token_terminal) != int(terminal_id)
+    ):
+        raise HTTPException(status_code=401, detail="face_token não corresponde a este terminal.")
     if tablet_ponto is not None and int(payload.get("tablet_ponto")) != int(tablet_ponto):
         raise HTTPException(status_code=401, detail="face_token não corresponde à sessão do tablet.")
 

@@ -128,6 +128,17 @@ export interface DashboardConfig {
   notificationSound?: DashboardNotificationSound;
   /** Toque por prioridade da OS. Slot omitido herda `notificationSound` ou suave. */
   notificationSounds?: DashboardNotificationSounds;
+  /**
+   * Painel moderno sem login: tocar no card abre o lançamento de andamento.
+   * Só vale em terminal com chave ativa e permissão de painel tablet no IP.
+   */
+  cardLaunch?: DashboardCardLaunch;
+}
+
+export interface DashboardCardLaunch {
+  enabled: boolean;
+  /** Como o operador se identifica antes de salvar. */
+  identityMode: "face" | "ponto";
 }
 
 export type DashboardSoundSlot = "high" | "medium" | "normal";

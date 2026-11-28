@@ -1,5 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DashboardOsItem } from "@/features/dashboard-setor/types";
 import { ModernQueueCard } from "./ModernQueueCard";
@@ -131,5 +131,26 @@ describe("prioridades no painel de TV", () => {
     expect(card).toHaveAttribute("data-model", "v37");
     expect(card).toHaveStyle({ "--sm-beam-speed": "1.6" });
     expect(container.querySelector(".setor-modern-laser-orbit")).toBeNull();
+  });
+});
+
+describe("lançamento pelo card (terminal sem login)", () => {
+  it("sem onActivate o card continua só exibindo", () => {
+    render(<ModernQueueCard item={item} index={0} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByRole("article")).not.toHaveAttribute("tabindex");
+  });
+
+  it("com onActivate abre por clique, Enter e espaço", () => {
+    const onActivate = vi.fn();
+    render(<ModernQueueCard item={item} index={0} onActivate={onActivate} />);
+    const card = screen.getByRole("button", { name: /Lançar andamento/ });
+    expect(card).toHaveAttribute("tabindex", "0");
+    fireEvent.click(card);
+    fireEvent.keyDown(card, { key: "Enter" });
+    fireEvent.keyDown(card, { key: " " });
+    fireEvent.keyDown(card, { key: "a" });
+    expect(onActivate).toHaveBeenCalledTimes(3);
+    expect(onActivate).toHaveBeenCalledWith(item);
   });
 });

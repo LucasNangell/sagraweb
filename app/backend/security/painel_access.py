@@ -39,15 +39,21 @@ _PAINEL_API_POST_EXACT = frozenset({
 
 # Chave de terminal: aberta também a IP sem cadastro (abre pedido para o admin).
 # A rota só emite chave para IP cadastrado ou após aprovação do admin.
+# Rotas do terminal sem login: o próprio endpoint exige a chave do terminal
+# (cookie httpOnly) + IP do cadastro; o middleware só as deixa passar.
 _PAINEL_TERMINAL_PUBLIC_POST = frozenset({
     "/api/painel-terminal/chave",
+    "/api/painel-terminal/face/verify",
+    "/api/painel-terminal/ponto/verify",
 })
+_PAINEL_TERMINAL_ANDAMENTO_RE = re.compile(r"^/api/painel-terminal/os/\d{1,4}/\d{1,9}/andamento$")
 
 
 def is_painel_terminal_public_route(path: str, method: str) -> bool:
     if (method or "").upper() != "POST":
         return False
-    return _normalize_painel_api_path(path) in _PAINEL_TERMINAL_PUBLIC_POST
+    norm = _normalize_painel_api_path(path)
+    return norm in _PAINEL_TERMINAL_PUBLIC_POST or bool(_PAINEL_TERMINAL_ANDAMENTO_RE.match(norm))
 
 
 def _normalize_painel_api_path(path: str) -> str:

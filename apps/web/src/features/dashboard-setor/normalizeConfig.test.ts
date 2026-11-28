@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_DASHBOARD_CONFIG, INBOX_COLUMN_SOURCE } from "./constants";
 import {
+  normalizeDashboardCardLaunch,
   normalizeDashboardColumns,
   normalizeDashboardConfigFromRemote,
   resolveDashboardHeading,
@@ -162,5 +163,30 @@ describe("título do header", () => {
     expect(buildDashboardConfigSignature(base)).not.toBe(
       buildDashboardConfigSignature({ ...base, headerTitle: "Produção" }),
     );
+  });
+});
+
+describe("cardLaunch", () => {
+  it("só mantém quando ligado e normaliza o modo de identificação", () => {
+    expect(normalizeDashboardCardLaunch(undefined)).toBeUndefined();
+    expect(normalizeDashboardCardLaunch({ enabled: false })).toBeUndefined();
+    expect(normalizeDashboardCardLaunch({ enabled: true })).toEqual({
+      enabled: true,
+      identityMode: "face",
+    });
+    expect(
+      normalizeDashboardCardLaunch({ enabled: true, identityMode: "ponto" }),
+    ).toEqual({ enabled: true, identityMode: "ponto" });
+  });
+
+  it("sobrevive à normalização da configuração remota", () => {
+    const config = normalizeDashboardConfigFromRemote({
+      ...DEFAULT_DASHBOARD_CONFIG,
+      cardLaunch: { enabled: true, identityMode: "ponto" },
+    });
+    expect(config.cardLaunch).toEqual({ enabled: true, identityMode: "ponto" });
+    expect(
+      normalizeDashboardConfigFromRemote(DEFAULT_DASHBOARD_CONFIG).cardLaunch,
+    ).toBeUndefined();
   });
 });

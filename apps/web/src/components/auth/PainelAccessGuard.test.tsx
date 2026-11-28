@@ -65,7 +65,7 @@ describe("PainelAccessGuard", () => {
     expect(await screen.findByTestId("probe")).toHaveTextContent("ativa");
     expect(order[0]).toBe("chave");
     expect(order).toContain("ip");
-    expect(requestPainelTerminalChave.mock.calls[0][0]).toMatch(/^[A-Za-z0-9._-]{8,64}$/);
+    expect(requestPainelTerminalChave.mock.calls[0]?.[0]).toMatch(/^[A-Za-z0-9._-]{8,64}$/);
   });
 
   it("falha na chave não bloqueia: segue só pela regra de IP", async () => {

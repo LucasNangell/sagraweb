@@ -19,6 +19,8 @@ interface DashboardSetorSettingsModalProps {
   onClearCache: () => void;
   /** Só o painel moderno oferece o relógio nos cards. */
   showTimeOption?: boolean;
+  /** Só o painel moderno oferece o lançamento pelo card. */
+  cardLaunchOption?: boolean;
 }
 
 export function DashboardSetorSettingsModal({
@@ -30,6 +32,7 @@ export function DashboardSetorSettingsModal({
   onSave,
   onClearCache,
   showTimeOption = false,
+  cardLaunchOption = false,
 }: DashboardSetorSettingsModalProps) {
   const [tempConfig, setTempConfig] = useState(() => cloneConfig(config));
 
@@ -84,6 +87,7 @@ export function DashboardSetorSettingsModal({
           andamentosList={andamentosList}
           onChange={setTempConfig}
           showTimeOption={showTimeOption}
+          cardLaunchOption={cardLaunchOption}
         />
 
         <div className="dashboard-setor-modal-footer">

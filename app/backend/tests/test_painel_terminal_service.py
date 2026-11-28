@@ -499,7 +499,7 @@ def test_rota_chave_grava_cookie_httponly_e_nao_devolve_segredo(monkeypatch):
 
     response = _client().post("/api/painel-terminal/chave", json={"clientId": "client-0001"})
     assert response.status_code == 200
-    assert response.json() == {"status": "ativa"}
+    assert response.json() == {"status": "ativa", "podeLancar": False}
     cookie = response.headers["set-cookie"]
     assert svc.KEY_COOKIE_NAME in cookie and "HttpOnly" in cookie
     assert response.headers["cache-control"] == "no-store"

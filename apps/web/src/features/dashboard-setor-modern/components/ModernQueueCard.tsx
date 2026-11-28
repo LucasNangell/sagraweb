@@ -1,5 +1,5 @@
 import { Layers2, UserRound } from "lucide-react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, KeyboardEvent } from "react";
 
 import type {
   DashboardCardStyle,
@@ -23,12 +23,15 @@ export function ModernQueueCard({
   showTime = true,
   cardStyle,
   entryNonce,
+  onActivate,
 }: {
   item: DashboardOsItem;
   index: number;
   showTime?: boolean;
   cardStyle?: DashboardCardStyle;
   entryNonce?: number;
+  /** Lançamento pelo card (terminal sem login). Ausente = card só exibe. */
+  onActivate?: (item: DashboardOsItem) => void;
 }) {
   const registeredBy = item.andamento_usuario?.trim();
   const priority =
@@ -49,6 +52,21 @@ export function ModernQueueCard({
       ? cardStyle.entryAnimation
       : undefined;
   const entrySpeed = cardStyle?.entrySpeed ?? 1;
+  const cardLabel = `${displayLabel} · ${item.displaySituacao}${priority ? ` · ${priority}` : ""}`;
+  const activateProps = onActivate
+    ? {
+        role: "button" as const,
+        tabIndex: 0,
+        "data-launchable": "1",
+        onClick: () => onActivate(item),
+        onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onActivate(item);
+          }
+        },
+      }
+    : {};
   return (
     <div
       className="setor-modern-card-motion"
@@ -88,7 +106,8 @@ export function ModernQueueCard({
             ...cardSlotStyleVars(slot),
           } as CSSProperties
         }
-        aria-label={`${displayLabel} · ${item.displaySituacao}${priority ? ` · ${priority}` : ""}`}
+        aria-label={onActivate ? `Lançar andamento: ${cardLabel}` : cardLabel}
+        {...activateProps}
       >
         {htmlModel ? (
           <LabVidroFoscoCard

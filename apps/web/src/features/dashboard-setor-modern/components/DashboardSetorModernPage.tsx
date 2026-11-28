@@ -10,6 +10,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -17,6 +18,8 @@ import {
 } from "react";
 
 import { useAuthStore } from "@/features/auth/authStore";
+import { TabletOsModal } from "@/features/dashboard-tablet/components/TabletOsModal";
+import { isRecebimentoChapasTabletCard } from "@/features/dashboard-tablet/recebimentoChapas";
 import { DEFAULT_DASHBOARD_CONFIG } from "@/features/dashboard-setor/constants";
 import { DashboardSetorSettingsModal } from "@/features/dashboard-setor/components/DashboardSetorSettingsModal";
 import { useDashboardFreshness } from "@/features/dashboard-setor/hooks/useDashboardFreshness";
@@ -27,7 +30,10 @@ import {
   resolveDashboardHeading,
   showsAndamentoTime,
 } from "@/features/dashboard-setor/normalizeConfig";
-import type { DashboardConfig } from "@/features/dashboard-setor/types";
+import type {
+  DashboardConfig,
+  DashboardOsItem,
+} from "@/features/dashboard-setor/types";
 import {
   buildDashboardConfigSignature,
   getVisibleDashboardColumns,
@@ -51,6 +57,8 @@ import "../dashboard-setor-modern-cards.css";
 
 export function DashboardSetorModernPage() {
   const userSector = useAuthStore((s) => s.user?.setor);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const [launchItem, setLaunchItem] = useState<DashboardOsItem | null>(null);
   const [config, setConfig] = useState(() =>
     loadModernDashboardConfig(userSector),
   );
@@ -84,6 +92,19 @@ export function DashboardSetorModernPage() {
   const terminal = usePainelTerminalState();
   const terminalPendingCode =
     terminal?.status === "pendente" ? terminal.codigo : undefined;
+  // Lançamento pelo card: só no terminal sem login, com a opção ligada na
+  // configuração e chave ativa com permissão de painel tablet no IP.
+  const cardLaunch = config.cardLaunch;
+  const canLaunchFromCard =
+    cardLaunch?.enabled === true &&
+    !isAuthenticated &&
+    terminal?.status === "ativa" &&
+    terminal.podeLancar === true;
+  const handleCardActivate = useCallback((item: DashboardOsItem) => {
+    if (isRecebimentoChapasTabletCard(item)) return;
+    setLaunchItem(item);
+  }, []);
+  const modalOpen = settingsOpen || launchItem != null;
   const showTime = showsAndamentoTime(config);
   const heading = resolveDashboardHeading(config);
   const cardSkinKey = useMemo(
@@ -106,6 +127,22 @@ export function DashboardSetorModernPage() {
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
+
+  useEffect(() => {
+    if (!canLaunchFromCard) setLaunchItem(null);
+  }, [canLaunchFromCard]);
+
+  useEffect(() => {
+    if (!launchItem) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setLaunchItem(null);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [launchItem]);
 
   // O modal compartilhado mantém todas as configurações; o contêiner adiciona foco e Escape.
   useEffect(() => {
@@ -187,7 +224,7 @@ export function DashboardSetorModernPage() {
       data-custom-header={config.theme?.headerBg ? "1" : undefined}
       style={boardRootStyle(config)}
     >
-      <div className="setor-modern-workspace" inert={settingsOpen || undefined}>
+      <div className="setor-modern-workspace" inert={modalOpen || undefined}>
         <header className="setor-modern-header">
           <div className="setor-modern-identity">
             <div className="setor-modern-mark" aria-hidden="true">
@@ -344,6 +381,12 @@ export function DashboardSetorModernPage() {
                           index={cardIndex}
                           showTime={showTime}
                           cardStyle={config.cardStyle}
+                          onActivate={
+                            canLaunchFromCard &&
+                            !isRecebimentoChapasTabletCard(item)
+                              ? handleCardActivate
+                              : undefined
+                          }
                         />
                       ))
                     ) : null}
@@ -386,6 +429,7 @@ export function DashboardSetorModernPage() {
         onClose={() => setSettingsOpen(false)}
         onSave={applyConfig}
         showTimeOption
+        cardLaunchOption
         onClearCache={() =>
           applyConfig({
             ...DEFAULT_DASHBOARD_CONFIG,
@@ -393,6 +437,18 @@ export function DashboardSetorModernPage() {
           })
         }
       />
+
+      {launchItem && canLaunchFromCard ? (
+        <TabletOsModal
+          item={launchItem}
+          panelSector={config.sector}
+          terminalIdentity={cardLaunch?.identityMode ?? "face"}
+          onClose={() => setLaunchItem(null)}
+          onAndamentoSaved={() => {
+            void data.fetchData();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

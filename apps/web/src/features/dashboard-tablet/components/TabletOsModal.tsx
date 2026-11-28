@@ -3,6 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { fetchSetores } from "@/api/auxLookups";
 import { addOsHistory } from "@/api/os";
+import {
+  addTerminalAndamento,
+  verifyTerminalFace,
+  verifyTerminalPonto,
+} from "@/api/painelTerminal";
 import { fetchAndamentos } from "@/api/pcp";
 import { fetchUserNameByPonto } from "@/features/auth/api";
 import { useAuthStore } from "@/features/auth/authStore";
@@ -35,6 +40,12 @@ interface TabletOsModalProps {
   item: DashboardOsItem;
   panelSector: string;
   identityMode?: TabletIdentityMode;
+  /**
+   * Terminal sem login (/painel/setor-moderno): identifica o operador pelo
+   * rosto ou pelo ponto digitado (sem cadastro facial) e lança pelas rotas
+   * /painel-terminal. Ausente = comportamento do painel tablet.
+   */
+  terminalIdentity?: "face" | "ponto";
   onClose: () => void;
   onAndamentoSaved: () => void;
 }
@@ -78,11 +89,15 @@ export function TabletOsModal({
   item,
   panelSector,
   identityMode = "face",
+  terminalIdentity,
   onClose,
   onAndamentoSaved,
 }: TabletOsModalProps) {
   const sessionUser = useAuthStore((s) => s.user);
-  const useSessionIdentity = identityMode === "session";
+  const isTerminal = terminalIdentity != null;
+  const useSessionIdentity = !isTerminal && identityMode === "session";
+  // Terminal no modo "ponto": sem câmera, o operador digita o ponto.
+  const useFaceCamera = !useSessionIdentity && terminalIdentity !== "ponto";
   const [allSituacoes, setAllSituacoes] = useState<string[]>([]);
   const [allSetores, setAllSetores] = useState<string[]>([]);
   const [selectedSituacao, setSelectedSituacao] = useState<string | null>(null);
@@ -243,7 +258,10 @@ export function TabletOsModal({
   }, [stopCamera]);
 
   const runBackgroundFace = useCallback(async () => {
-    if (useSessionIdentity) return;
+    if (!useFaceCamera) {
+      if (isTerminal) setFaceStatus("failed");
+      return;
+    }
     const gen = ++identifyGenRef.current;
     setFaceStatus("identifying");
     setFaceToken(null);
@@ -273,7 +291,9 @@ export function TabletOsModal({
       while (gen === identifyGenRef.current) {
         try {
           const blob = await captureFrameBlob(video);
-          const result = await verifyTabletFace(blob, item.ano, item.nr_os);
+          const result = isTerminal
+            ? await verifyTerminalFace(blob, item.ano, item.nr_os)
+            : await verifyTabletFace(blob, item.ano, item.nr_os);
           if (gen !== identifyGenRef.current) return;
           stopCamera();
           setFaceToken(result.face_token);
@@ -292,7 +312,7 @@ export function TabletOsModal({
         stopCamera();
       }
     }
-  }, [item.ano, item.nr_os, stopCamera, useSessionIdentity]);
+  }, [isTerminal, item.ano, item.nr_os, stopCamera, useFaceCamera]);
 
   const bindSessionIdentity = useCallback(async () => {
     const gen = ++identifyGenRef.current;
@@ -351,7 +371,7 @@ export function TabletOsModal({
   }, []);
 
   useEffect(() => {
-    if (useSessionIdentity || !showPontoPad) {
+    if (useSessionIdentity || isTerminal || !showPontoPad) {
       stopEnrollCamera();
       return;
     }
@@ -361,11 +381,11 @@ export function TabletOsModal({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [showPontoPad, startEnrollCamera, stopEnrollCamera]);
+  }, [isTerminal, showPontoPad, startEnrollCamera, stopEnrollCamera]);
 
   useEffect(() => {
     const digits = pontoDigits.replace(/\D/g, "");
-    if (!showPontoPad || digits.length < 3) {
+    if (isTerminal || !showPontoPad || digits.length < 3) {
       setPontoExists(null);
       return;
     }
@@ -387,7 +407,7 @@ export function TabletOsModal({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [pontoDigits, showPontoPad]);
+  }, [isTerminal, pontoDigits, showPontoPad]);
 
   useEffect(() => {
     if (!needsEntrega) return;
@@ -492,7 +512,11 @@ export function TabletOsModal({
             from_tablet: true,
             confirm_main_os_target: true,
           };
-      await addOsHistory(item.ano, item.nr_os, payload);
+      if (isTerminal) {
+        await addTerminalAndamento(item.ano, item.nr_os, payload);
+      } else {
+        await addOsHistory(item.ano, item.nr_os, payload);
+      }
       const who = nome || matchedNameRef.current || `Ponto ${ponto}`;
       setDoneMessage(`Andamento “${selectedSituacao}” lançado por ${who}.`);
       setShowIdentityConfirm(false);
@@ -584,7 +608,38 @@ export function TabletOsModal({
     await postHistory(token, ponto);
   };
 
+  const submitTerminalPonto = async () => {
+    const digits = pontoDigits.replace(/\D/g, "");
+    if (!digits) {
+      setError("Informe o ponto.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await verifyTerminalPonto(Number(digits), item.ano, item.nr_os);
+      const nome = result.nome || `Ponto ${result.ponto}`;
+      setFaceToken(result.face_token);
+      setMatchedPonto(result.ponto);
+      setMatchedName(nome);
+      faceTokenRef.current = result.face_token;
+      matchedPontoRef.current = result.ponto;
+      matchedNameRef.current = nome;
+      setFaceStatus("ready");
+      setShowPontoPad(false);
+      setShowIdentityConfirm(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ponto não reconhecido.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submitPontoAndSave = async () => {
+    if (isTerminal) {
+      await submitTerminalPonto();
+      return;
+    }
     const digits = pontoDigits.replace(/\D/g, "");
     const nome = registerName.trim();
     if (!digits) {
@@ -642,7 +697,9 @@ export function TabletOsModal({
         : faceStatus === "ready"
           ? `Operador: ${matchedName}`
           : faceStatus === "failed"
-            ? "Câmera indisponível — informe o ponto ao confirmar"
+            ? useFaceCamera
+              ? "Câmera indisponível — informe o ponto ao confirmar"
+              : "Informe seu ponto ao confirmar"
             : "Identificando…";
 
   const keypadKeys = [
@@ -662,7 +719,7 @@ export function TabletOsModal({
 
   return (
     <div className="tablet-modal-overlay tablet-modal-overlay-fit" role="dialog" aria-modal="true">
-      {!useSessionIdentity ? (
+      {useFaceCamera ? (
         <video
           ref={videoRef}
           playsInline
@@ -1003,10 +1060,18 @@ export function TabletOsModal({
         <div className="tablet-ponto-overlay">
           <div className="tablet-ponto-card tablet-ponto-register-card">
             <p className="tablet-identity-confirm-title">Identificar operador</p>
-            <p className="tablet-identity-confirm-hint">
-              Informe o ponto e o nome. A foto será cadastrada para as próximas
-              identificações.
-            </p>
+            {isTerminal ? (
+              <p className="tablet-identity-confirm-hint">
+                Digite seu ponto para lançar o andamento.
+              </p>
+            ) : (
+              <p className="tablet-identity-confirm-hint">
+                Informe o ponto e o nome. A foto será cadastrada para as próximas
+                identificações.
+              </p>
+            )}
+            {!isTerminal ? (
+            <>
             <div className="tablet-enroll-camera-wrap">
               <video
                 ref={enrollVideoRef}
@@ -1046,6 +1111,8 @@ export function TabletOsModal({
                 </span>
               ) : null}
             </label>
+            </>
+            ) : null}
             <div className="tablet-ponto-display" aria-live="polite">
               {pontoDigits || "Ponto"}
             </div>
@@ -1077,8 +1144,8 @@ export function TabletOsModal({
                       disabled={
                         busy ||
                         !pontoDigits ||
-                        registerName.trim().length < 2 ||
-                        !enrollCameraReady
+                        (!isTerminal &&
+                          (registerName.trim().length < 2 || !enrollCameraReady))
                       }
                       onClick={() => void submitPontoAndSave()}
                     >

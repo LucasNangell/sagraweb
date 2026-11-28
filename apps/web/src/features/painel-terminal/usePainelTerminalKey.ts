@@ -21,6 +21,8 @@ export interface PainelTerminalState {
   codigo?: string;
   aviso?: string;
   motivo?: string;
+  /** Chave ativa no IP do cadastro com permissão de painel tablet. */
+  podeLancar?: boolean;
   /** Aumenta a cada mudança que pode alterar o acesso por IP (liberação, troca de IP). */
   revision: number;
 }
@@ -44,6 +46,7 @@ function nextState(
     codigo: res.codigo,
     aviso: res.aviso,
     motivo: res.motivo,
+    podeLancar: res.status === "ativa" && res.podeLancar === true,
     revision: accessMayChange ? prev.revision + 1 : prev.revision,
   };
 }

@@ -89,9 +89,14 @@ class TerminalResult:
     ip_migrado: Optional[tuple[str, str]] = None
     key_id: Optional[int] = None
     invalidate_ips: list[str] = field(default_factory=list)
+    # Terminal pode lançar andamento: chave ativa, IP igual ao cadastro e
+    # permissão sb_dashboard_tablet no cadastro do IP.
+    pode_lancar: bool = False
 
     def to_public(self) -> dict:
         body: dict[str, Any] = {"status": self.status}
+        if self.status == STATUS_ATIVA:
+            body["podeLancar"] = bool(self.pode_lancar)
         if self.codigo:
             body["codigo"] = self.codigo
         if self.motivo:
@@ -160,6 +165,24 @@ def clip(value: Any, size: int) -> str:
 
 def is_wildcard_ip_pattern(ip_pattern: str) -> bool:
     return "%" in (ip_pattern or "") or "*" in (ip_pattern or "")
+
+
+def ip_matches_row(ip: str, registered_ip: str) -> bool:
+    """IP igual ao cadastro, ou dentro do padrão (``%``/``*``) do cadastro."""
+    registered_ip = str(registered_ip or "")
+    if not is_wildcard_ip_pattern(registered_ip):
+        return registered_ip == ip
+    import re
+
+    parts = re.split(r"[%*]", registered_ip)
+    pattern = ".*".join(re.escape(part) for part in parts)
+    return bool(re.fullmatch(pattern, ip or ""))
+
+
+def row_pode_lancar(row: Optional[dict], ip: str) -> bool:
+    if not row or not bool(row.get("ativo", 1)):
+        return False
+    return bool(row.get("sb_dashboard_tablet")) and ip_matches_row(ip, str(row.get("ip") or ""))
 
 
 def ip_row_has_painel_access(row: dict) -> bool:
@@ -260,7 +283,11 @@ def _check_existing_key(
             if same_ip and in_grace:
                 # Corrida entre duas requisições da mesma aba durante a troca:
                 # a primeira resposta já gravou a chave nova no navegador.
-                return TerminalResult(status=STATUS_ATIVA, key_id=int(prev["Id"]))
+                prev_row = repo.get_ip_row(int(prev["IpPermissionId"]))
+                return TerminalResult(
+                    status=STATUS_ATIVA, key_id=int(prev["Id"]),
+                    pode_lancar=row_pode_lancar(prev_row, ip),
+                )
             repo.revoke_key(int(prev["Id"]), "clone_detectado", now)
             repo.add_event(
                 chave_id=int(prev["Id"]), tipo="clone_detectado",
@@ -287,9 +314,11 @@ def _check_existing_key(
         return None
 
     registered_ip = str(ip_row.get("ip") or "")
-    if registered_ip == ip:
+    if ip_matches_row(ip, registered_ip):
         repo.touch_key(key_id, ip, now)
-        return TerminalResult(status=STATUS_ATIVA, key_id=key_id)
+        return TerminalResult(
+            status=STATUS_ATIVA, key_id=key_id, pode_lancar=row_pode_lancar(ip_row, ip),
+        )
 
     return _handle_ip_change(
         row=row, ip_row=ip_row, registered_ip=registered_ip, ip=ip,
@@ -331,9 +360,11 @@ def _handle_ip_change(
     repo.rotate_key(key_id, hash_secret(secret), key_hash, ip, now)
     repo.add_event(chave_id=key_id, tipo="ip_migrado", ip_anterior=registered_ip, ip_novo=ip)
     logger.info("Terminal de painel #%s: IP %s -> %s", key_id, registered_ip, ip)
+    migrated_row = dict(ip_row, ip=ip)
     return TerminalResult(
         status=STATUS_ATIVA, key_id=key_id, set_key=secret,
         ip_migrado=(registered_ip, ip), invalidate_ips=[registered_ip, ip],
+        pode_lancar=row_pode_lancar(migrated_row, ip),
     )
 
 
@@ -364,9 +395,10 @@ def _check_pedido(
             ip_novo=ip, detalhe="Aprovação do admin.",
             por=str(pedido.get("AprovadoPor") or ""),
         )
+        approved_row = repo.get_ip_row(int(pedido["IpPermissionId"]))
         return TerminalResult(
             status=STATUS_ATIVA, key_id=key_id, set_key=secret, clear_pedido=True,
-            invalidate_ips=[ip],
+            invalidate_ips=[ip], pode_lancar=row_pode_lancar(approved_row, ip),
         )
     if status == STATUS_PENDENTE and not _pedido_expired(pedido, now):
         return TerminalResult(status=STATUS_PENDENTE, codigo=str(pedido.get("Codigo") or ""))
@@ -396,7 +428,10 @@ def _try_auto_emissao(
     )
     repo.add_event(chave_id=key_id, tipo="chave_emitida", ip_novo=ip,
                    detalhe="Emissão automática pelo IP cadastrado.")
-    return TerminalResult(status=STATUS_ATIVA, key_id=key_id, set_key=secret)
+    return TerminalResult(
+        status=STATUS_ATIVA, key_id=key_id, set_key=secret,
+        pode_lancar=row_pode_lancar(ip_row, ip),
+    )
 
 
 def _open_pedido(
@@ -416,6 +451,66 @@ def _open_pedido(
     )
     repo.add_event(pedido_id=pedido_id, tipo="pedido_aberto", ip_novo=ip)
     return TerminalResult(status=STATUS_PENDENTE, set_pedido=secret, codigo=codigo)
+
+
+# ---------------------------------------------------------------------------
+# Lançamento de andamento pelo terminal
+# ---------------------------------------------------------------------------
+
+class TerminalAccessError(Exception):
+    def __init__(self, status_code: int, detail: str):
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+@dataclass
+class TerminalLaunchContext:
+    key_id: int
+    ip_permission_id: int
+    ip: str
+    client_id: str
+
+
+def resolve_terminal_for_launch(
+    *,
+    key_secret: Optional[str],
+    ip: str,
+    repo: Optional[TerminalRepo] = None,
+    now: Optional[datetime] = None,
+) -> TerminalLaunchContext:
+    """Terminal apto a identificar operador e lançar andamento, ou erro 403.
+
+    Não migra IP nem emite chave (isso é só em ``POST /painel-terminal/chave``):
+    exige chave ativa, IP igual ao cadastro e ``sb_dashboard_tablet`` no cadastro.
+    """
+    repo = repo or MySqlTerminalRepo()
+    now = now or datetime.now()
+    if not key_secret:
+        raise TerminalAccessError(403, "Terminal sem chave. Recarregue o painel.")
+    row = repo.find_key_by_hash(hash_secret(key_secret))
+    if row is None or row.get("Status") != STATUS_ATIVA or _key_is_idle(row, now):
+        raise TerminalAccessError(403, "Chave do terminal inválida ou revogada. Recarregue o painel.")
+    ip_row = repo.get_ip_row(int(row["IpPermissionId"]))
+    if ip_row is None or not bool(ip_row.get("ativo", 1)):
+        raise TerminalAccessError(403, "Cadastro do terminal removido ou inativo.")
+    if not ip_matches_row(ip, str(ip_row.get("ip") or "")):
+        raise TerminalAccessError(403, "IP do terminal diferente do cadastro. Recarregue o painel.")
+    if not bool(ip_row.get("sb_dashboard_tablet")):
+        raise TerminalAccessError(403, "Lançamento de andamento não liberado para este terminal.")
+    repo.touch_key(int(row["Id"]), ip, now)
+    return TerminalLaunchContext(
+        key_id=int(row["Id"]),
+        ip_permission_id=int(ip_row["id"]),
+        ip=ip,
+        client_id=str(row.get("ClientId") or ""),
+    )
+
+
+def log_terminal_event(key_id: int, tipo: str, detalhe: str = "", *, ip: str = "",
+                       por: str = "", repo: Optional[TerminalRepo] = None) -> None:
+    repo = repo or MySqlTerminalRepo()
+    repo.add_event(chave_id=key_id, tipo=tipo, ip_novo=ip, detalhe=detalhe, por=por)
 
 
 # ---------------------------------------------------------------------------

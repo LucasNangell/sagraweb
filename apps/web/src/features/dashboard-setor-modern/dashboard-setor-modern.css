@@ -428,6 +428,17 @@
     var(--card-index) * 55ms + var(--column-index) * 75ms + 180ms
   );
 }
+.setor-modern-card[data-launchable] {
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 120ms ease, border-color 120ms ease;
+}
+.setor-modern-card[data-launchable]:hover {
+  border-color: color-mix(in srgb, var(--sm-accent) 45%, transparent);
+}
+.setor-modern-card[data-launchable]:active {
+  transform: scale(0.985);
+}
 .setor-modern-card-motion:last-child .setor-modern-card {
   margin-bottom: 0;
 }

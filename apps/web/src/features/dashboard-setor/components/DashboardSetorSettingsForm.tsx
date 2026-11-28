@@ -35,6 +35,8 @@ export interface DashboardSetorSettingsFormProps {
   andamentosList: string[];
   onChange: (config: DashboardConfig) => void;
   showTimeOption?: boolean;
+  /** Painel moderno: lançar andamento tocando no card (terminal sem login). */
+  cardLaunchOption?: boolean;
   idPrefix?: string;
   variant?: "panel" | "admin";
 }
@@ -117,6 +119,7 @@ export function DashboardSetorSettingsForm({
   andamentosList,
   onChange,
   showTimeOption = false,
+  cardLaunchOption = false,
   idPrefix = "dashboard",
   variant = "panel",
 }: DashboardSetorSettingsFormProps) {
@@ -349,6 +352,59 @@ export function DashboardSetorSettingsForm({
           />
           Exibir o tempo da OS nos cards
         </label>
+      )}
+
+      {cardLaunchOption && (
+        <div className={ui.group}>
+          <label className={ui.check}>
+            <input
+              type="checkbox"
+              checked={config.cardLaunch?.enabled === true}
+              onChange={(event) =>
+                setConfig((prev) => {
+                  const next = { ...prev };
+                  if (event.target.checked) {
+                    next.cardLaunch = {
+                      enabled: true,
+                      identityMode: prev.cardLaunch?.identityMode ?? "face",
+                    };
+                  } else {
+                    delete next.cardLaunch;
+                  }
+                  return next;
+                })
+              }
+            />
+            Lançar andamento tocando no card (painel setor moderno sem login)
+          </label>
+          {config.cardLaunch?.enabled && (
+            <label className={ui.label || undefined}>
+              <span>Identificação do operador</span>
+              <select
+                id={`${idPrefix}-card-launch-identity`}
+                className={ui.control}
+                value={config.cardLaunch.identityMode}
+                onChange={(event) =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    cardLaunch: {
+                      enabled: true,
+                      identityMode:
+                        event.target.value === "ponto" ? "ponto" : "face",
+                    },
+                  }))
+                }
+              >
+                <option value="face">Reconhecimento facial (ou ponto)</option>
+                <option value="ponto">Digitar o ponto</option>
+              </select>
+            </label>
+          )}
+          <p className={ui.hint}>
+            Só funciona no terminal com chave ativa e permissão de painel tablet
+            no IP (Painéis OS → Terminais sem login).
+          </p>
+        </div>
       )}
 
       <div className={ui.columns}>

@@ -6,6 +6,7 @@ import {
   normalizeNotificationSounds,
 } from "./notificationSounds";
 import type {
+  DashboardCardLaunch,
   DashboardColumnConfig,
   DashboardConfig,
   DashboardTheme,
@@ -107,6 +108,18 @@ export function showsAndamentoTime(
   return config.showAndamentoTime !== false;
 }
 
+export function normalizeDashboardCardLaunch(
+  raw: unknown,
+): DashboardCardLaunch | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const value = raw as Partial<DashboardCardLaunch>;
+  if (value.enabled !== true) return undefined;
+  return {
+    enabled: true,
+    identityMode: value.identityMode === "ponto" ? "ponto" : "face",
+  };
+}
+
 export function normalizeDashboardConfigFromRemote(
   remote: unknown,
   fallbackSector?: string | null,
@@ -120,6 +133,7 @@ export function normalizeDashboardConfigFromRemote(
     parsed.notificationSounds,
   );
   const headerTitle = normalizeDashboardHeaderTitle(parsed.headerTitle);
+  const cardLaunch = normalizeDashboardCardLaunch(parsed.cardLaunch);
   return {
     sector:
       parsed.sector ||
@@ -133,5 +147,6 @@ export function normalizeDashboardConfigFromRemote(
     ...(theme ? { theme } : {}),
     ...(notificationSound ? { notificationSound } : {}),
     ...(notificationSounds ? { notificationSounds } : {}),
+    ...(cardLaunch ? { cardLaunch } : {}),
   };
 }

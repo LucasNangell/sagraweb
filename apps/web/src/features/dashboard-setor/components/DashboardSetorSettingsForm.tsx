@@ -375,7 +375,7 @@ export function DashboardSetorSettingsForm({
                 })
               }
             />
-            Lançar andamento tocando no card (painel setor moderno sem login)
+            Lançar andamento tocando no card (painel setor moderno)
           </label>
           {config.cardLaunch?.enabled && (
             <label className={ui.label || undefined}>
@@ -401,8 +401,9 @@ export function DashboardSetorSettingsForm({
             </label>
           )}
           <p className={ui.hint}>
-            Só funciona no terminal com chave ativa e permissão de painel tablet
-            no IP (Painéis OS → Terminais sem login).
+            Com login: exige a permissão de painel tablet do usuário. Sem login:
+            exige a chave do terminal ativa e a permissão de painel tablet no IP
+            (Painéis OS → Terminais sem login).
           </p>
         </div>
       )}

@@ -11,6 +11,7 @@ const verifyTerminalPonto = vi.fn();
 const verifyTerminalFace = vi.fn();
 const lookupTabletPonto = vi.fn();
 const registerTabletPonto = vi.fn();
+const verifyTabletPonto = vi.fn();
 
 vi.mock("@/api/os", () => ({
   addOsHistory: (...args: unknown[]) => addOsHistory(...args),
@@ -22,7 +23,7 @@ vi.mock("@/api/painelTerminal", () => ({
 }));
 vi.mock("../api", () => ({
   verifyTabletFace: vi.fn(),
-  verifyTabletPonto: vi.fn(),
+  verifyTabletPonto: (...args: unknown[]) => verifyTabletPonto(...args),
   lookupTabletPonto: (...args: unknown[]) => lookupTabletPonto(...args),
   registerTabletPonto: (...args: unknown[]) => registerTabletPonto(...args),
 }));
@@ -64,6 +65,12 @@ describe("TabletOsModal no terminal sem login", () => {
     verifyTerminalFace.mockReset();
     lookupTabletPonto.mockReset();
     registerTabletPonto.mockReset();
+    verifyTabletPonto.mockReset().mockResolvedValue({
+      ponto: 456,
+      nome: "Operador Logado",
+      face_token: "tab.sig",
+    });
+    addOsHistory.mockResolvedValue({ new_id: "2" });
   });
 
   it("modo ponto: digita o ponto, confirma e lança pela rota do terminal", async () => {
@@ -73,7 +80,8 @@ describe("TabletOsModal no terminal sem login", () => {
       <TabletOsModal
         item={item}
         panelSector="SEFOC"
-        terminalIdentity="ponto"
+        cardIdentity="ponto"
+        channel="terminal"
         onClose={onClose}
         onAndamentoSaved={onSaved}
       />,
@@ -114,7 +122,8 @@ describe("TabletOsModal no terminal sem login", () => {
       <TabletOsModal
         item={item}
         panelSector="SEFOC"
-        terminalIdentity="ponto"
+        cardIdentity="ponto"
+        channel="terminal"
         onClose={() => {}}
         onAndamentoSaved={() => {}}
       />,
@@ -125,5 +134,41 @@ describe("TabletOsModal no terminal sem login", () => {
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
     expect((await screen.findAllByText("Ponto não encontrado.")).length).toBeGreaterThan(0);
     expect(addTerminalAndamento).not.toHaveBeenCalled();
+  });
+
+  it("com login (canal tablet): identifica pelo ponto e lança pelas rotas do tablet", async () => {
+    const onClose = vi.fn();
+    render(
+      <TabletOsModal
+        item={item}
+        panelSector="SEFOC"
+        cardIdentity="ponto"
+        channel="tablet"
+        onClose={onClose}
+        onAndamentoSaved={() => {}}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Recebido" }));
+    fireEvent.click(screen.getByRole("button", { name: /Confirmar andamento/ }));
+    expect(await screen.findByText("Digite seu ponto para lançar o andamento.")).toBeInTheDocument();
+    for (const digit of ["4", "5", "6"]) {
+      fireEvent.click(screen.getByRole("button", { name: digit }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    await waitFor(() => expect(verifyTabletPonto).toHaveBeenCalledWith(456, 2026, 10));
+    fireEvent.click(await screen.findByRole("button", { name: /Confirmar e salvar/ }));
+
+    await waitFor(() => expect(addOsHistory).toHaveBeenCalledTimes(1));
+    const [, , payload] = addOsHistory.mock.calls[0] ?? [];
+    expect(payload).toMatchObject({
+      situacao: "Recebido",
+      usuario: "456",
+      face_token: "tab.sig",
+      from_tablet: true,
+    });
+    expect(addTerminalAndamento).not.toHaveBeenCalled();
+    expect(verifyTerminalPonto).not.toHaveBeenCalled();
+    expect(registerTabletPonto).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -19,6 +19,7 @@ import {
 } from "react";
 
 import { useAuthStore } from "@/features/auth/authStore";
+import { hasPainelTabletAccess } from "@/features/auth/permissions";
 import { TabletOsModal } from "@/features/dashboard-tablet/components/TabletOsModal";
 import { isRecebimentoChapasTabletCard } from "@/features/dashboard-tablet/recebimentoChapas";
 import { DEFAULT_DASHBOARD_CONFIG } from "@/features/dashboard-setor/constants";
@@ -58,22 +59,34 @@ import "../dashboard-setor-modern-cards.css";
 
 function TerminalStatusSection({
   isAuthenticated,
+  sessionHasTablet,
+  sessionName,
   terminal,
   cardLaunchEnabled,
 }: {
   isAuthenticated: boolean;
+  sessionHasTablet: boolean;
+  sessionName?: string;
   terminal: ReturnType<typeof usePainelTerminalState>;
   cardLaunchEnabled: boolean;
 }) {
   let tone: "info" | "pending" | "ok" | "warn" = "info";
   let body: ReactNode;
   if (isAuthenticated) {
-    body = (
+    tone = sessionHasTablet ? "ok" : "warn";
+    body = sessionHasTablet ? (
       <p>
-        Este navegador está <strong>logado</strong> no SAGRA. O código do
-        terminal e o lançamento pelo card só aparecem com o painel aberto{" "}
-        <strong>sem login</strong> (no computador do setor, ou numa janela
-        anônima).
+        Painel aberto com login{sessionName ? ` (${sessionName})` : ""}: o
+        código de terminal não é necessário.{" "}
+        {cardLaunchEnabled
+          ? "Toque no card para lançar andamento; o operador confirma pelo rosto ou pelo ponto."
+          : "Para lançar andamento pelo card, marque a opção abaixo."}
+      </p>
+    ) : (
+      <p>
+        Painel aberto com login{sessionName ? ` (${sessionName})` : ""}, mas
+        este usuário não tem a permissão de <strong>painel tablet</strong>: o
+        lançamento pelo card fica desligado. Libere em Controle de Acesso.
       </p>
     );
   } else if (!terminal || terminal.status === "idle") {
@@ -124,7 +137,8 @@ function TerminalStatusSection({
   return (
     <section className="setor-modern-terminal-info" data-tone={tone}>
       <h3>
-        <KeyRound size={15} aria-hidden="true" /> Terminal sem login
+        <KeyRound size={15} aria-hidden="true" />{" "}
+        {isAuthenticated ? "Lançamento pelo card" : "Terminal sem login"}
       </h3>
       {body}
     </section>
@@ -134,6 +148,12 @@ function TerminalStatusSection({
 export function DashboardSetorModernPage() {
   const userSector = useAuthStore((s) => s.user?.setor);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const sessionPermissions = useAuthStore((s) => s.permissions);
+  const sessionName = useAuthStore((s) => s.user?.nome);
+  const sessionHasTablet =
+    isAuthenticated &&
+    sessionPermissions != null &&
+    hasPainelTabletAccess(sessionPermissions);
   const [launchItem, setLaunchItem] = useState<DashboardOsItem | null>(null);
   const [config, setConfig] = useState(() =>
     loadModernDashboardConfig(userSector),
@@ -168,14 +188,19 @@ export function DashboardSetorModernPage() {
   const terminal = usePainelTerminalState();
   const terminalPendingCode =
     terminal?.status === "pendente" ? terminal.codigo : undefined;
-  // Lançamento pelo card: só no terminal sem login, com a opção ligada na
-  // configuração e chave ativa com permissão de painel tablet no IP.
+  // Lançamento pelo card (opção ligada na configuração):
+  // - com login: usuário com permissão de painel tablet (rotas do tablet);
+  // - sem login: chave do terminal ativa com permissão de painel tablet no IP.
   const cardLaunch = config.cardLaunch;
+  const launchChannel: "tablet" | "terminal" | null = isAuthenticated
+    ? sessionHasTablet
+      ? "tablet"
+      : null
+    : terminal?.status === "ativa" && terminal.podeLancar === true
+      ? "terminal"
+      : null;
   const canLaunchFromCard =
-    cardLaunch?.enabled === true &&
-    !isAuthenticated &&
-    terminal?.status === "ativa" &&
-    terminal.podeLancar === true;
+    cardLaunch?.enabled === true && launchChannel != null;
   const handleCardActivate = useCallback((item: DashboardOsItem) => {
     if (isRecebimentoChapasTabletCard(item)) return;
     setLaunchItem(item);
@@ -516,6 +541,8 @@ export function DashboardSetorModernPage() {
         topSection={
           <TerminalStatusSection
             isAuthenticated={isAuthenticated}
+            sessionHasTablet={sessionHasTablet}
+            sessionName={sessionName}
             terminal={terminal}
             cardLaunchEnabled={cardLaunch?.enabled === true}
           />
@@ -532,7 +559,8 @@ export function DashboardSetorModernPage() {
         <TabletOsModal
           item={launchItem}
           panelSector={config.sector}
-          terminalIdentity={cardLaunch?.identityMode ?? "face"}
+          cardIdentity={cardLaunch?.identityMode ?? "face"}
+          channel={launchChannel ?? "terminal"}
           onClose={() => setLaunchItem(null)}
           onAndamentoSaved={() => {
             void data.fetchData();

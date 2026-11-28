@@ -41,11 +41,17 @@ interface TabletOsModalProps {
   panelSector: string;
   identityMode?: TabletIdentityMode;
   /**
-   * Terminal sem login (/painel/setor-moderno): identifica o operador pelo
-   * rosto ou pelo ponto digitado (sem cadastro facial) e lança pelas rotas
-   * /painel-terminal. Ausente = comportamento do painel tablet.
+   * Lançamento pelo card do painel setor-moderno: identifica o operador pelo
+   * rosto ou pelo ponto digitado (sem cadastro facial) e volta direto ao
+   * painel depois de salvar. Ausente = comportamento do painel tablet.
    */
-  terminalIdentity?: "face" | "ponto";
+  cardIdentity?: "face" | "ponto";
+  /**
+   * Rotas usadas no lançamento pelo card: `terminal` (sem login, chave do
+   * terminal → /painel-terminal) ou `tablet` (usuário logado com permissão de
+   * painel tablet → /tablet e /os/history). Padrão: `tablet`.
+   */
+  channel?: "tablet" | "terminal";
   onClose: () => void;
   onAndamentoSaved: () => void;
 }
@@ -89,15 +95,17 @@ export function TabletOsModal({
   item,
   panelSector,
   identityMode = "face",
-  terminalIdentity,
+  cardIdentity,
+  channel = "tablet",
   onClose,
   onAndamentoSaved,
 }: TabletOsModalProps) {
   const sessionUser = useAuthStore((s) => s.user);
-  const isTerminal = terminalIdentity != null;
-  const useSessionIdentity = !isTerminal && identityMode === "session";
+  const isCardLaunch = cardIdentity != null;
+  const isTerminal = isCardLaunch && channel === "terminal";
+  const useSessionIdentity = !isCardLaunch && identityMode === "session";
   // Terminal no modo "ponto": sem câmera, o operador digita o ponto.
-  const useFaceCamera = !useSessionIdentity && terminalIdentity !== "ponto";
+  const useFaceCamera = !useSessionIdentity && cardIdentity !== "ponto";
   const [allSituacoes, setAllSituacoes] = useState<string[]>([]);
   const [allSetores, setAllSetores] = useState<string[]>([]);
   const [selectedSituacao, setSelectedSituacao] = useState<string | null>(null);
@@ -259,7 +267,7 @@ export function TabletOsModal({
 
   const runBackgroundFace = useCallback(async () => {
     if (!useFaceCamera) {
-      if (isTerminal) setFaceStatus("failed");
+      if (isCardLaunch) setFaceStatus("failed");
       return;
     }
     const gen = ++identifyGenRef.current;
@@ -371,7 +379,7 @@ export function TabletOsModal({
   }, []);
 
   useEffect(() => {
-    if (useSessionIdentity || isTerminal || !showPontoPad) {
+    if (useSessionIdentity || isCardLaunch || !showPontoPad) {
       stopEnrollCamera();
       return;
     }
@@ -381,11 +389,11 @@ export function TabletOsModal({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [isTerminal, showPontoPad, startEnrollCamera, stopEnrollCamera]);
+  }, [isCardLaunch, showPontoPad, startEnrollCamera, stopEnrollCamera]);
 
   useEffect(() => {
     const digits = pontoDigits.replace(/\D/g, "");
-    if (isTerminal || !showPontoPad || digits.length < 3) {
+    if (isCardLaunch || !showPontoPad || digits.length < 3) {
       setPontoExists(null);
       return;
     }
@@ -407,7 +415,7 @@ export function TabletOsModal({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isTerminal, pontoDigits, showPontoPad]);
+  }, [isCardLaunch, pontoDigits, showPontoPad]);
 
   useEffect(() => {
     if (!needsEntrega) return;
@@ -517,8 +525,8 @@ export function TabletOsModal({
       } else {
         await addOsHistory(item.ano, item.nr_os, payload);
       }
-      if (isTerminal) {
-        // Terminal sem login: volta direto para o painel, sem tela de confirmação.
+      if (isCardLaunch) {
+        // Lançamento pelo card: volta direto para o painel, sem tela de confirmação.
         onAndamentoSaved();
         onClose();
         return;
@@ -614,7 +622,7 @@ export function TabletOsModal({
     await postHistory(token, ponto);
   };
 
-  const submitTerminalPonto = async () => {
+  const submitCardPonto = async () => {
     const digits = pontoDigits.replace(/\D/g, "");
     if (!digits) {
       setError("Informe o ponto.");
@@ -623,7 +631,9 @@ export function TabletOsModal({
     setBusy(true);
     setError(null);
     try {
-      const result = await verifyTerminalPonto(Number(digits), item.ano, item.nr_os);
+      const result = isTerminal
+        ? await verifyTerminalPonto(Number(digits), item.ano, item.nr_os)
+        : await verifyTabletPonto(Number(digits), item.ano, item.nr_os);
       const nome = result.nome || `Ponto ${result.ponto}`;
       setFaceToken(result.face_token);
       setMatchedPonto(result.ponto);
@@ -642,8 +652,8 @@ export function TabletOsModal({
   };
 
   const submitPontoAndSave = async () => {
-    if (isTerminal) {
-      await submitTerminalPonto();
+    if (isCardLaunch) {
+      await submitCardPonto();
       return;
     }
     const digits = pontoDigits.replace(/\D/g, "");
@@ -1066,7 +1076,7 @@ export function TabletOsModal({
         <div className="tablet-ponto-overlay">
           <div className="tablet-ponto-card tablet-ponto-register-card">
             <p className="tablet-identity-confirm-title">Identificar operador</p>
-            {isTerminal ? (
+            {isCardLaunch ? (
               <p className="tablet-identity-confirm-hint">
                 Digite seu ponto para lançar o andamento.
               </p>
@@ -1076,7 +1086,7 @@ export function TabletOsModal({
                 identificações.
               </p>
             )}
-            {!isTerminal ? (
+            {!isCardLaunch ? (
             <>
             <div className="tablet-enroll-camera-wrap">
               <video
@@ -1150,7 +1160,7 @@ export function TabletOsModal({
                       disabled={
                         busy ||
                         !pontoDigits ||
-                        (!isTerminal &&
+                        (!isCardLaunch &&
                           (registerName.trim().length < 2 || !enrollCameraReady))
                       }
                       onClick={() => void submitPontoAndSave()}

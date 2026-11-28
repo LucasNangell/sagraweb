@@ -1218,6 +1218,7 @@ def ensure_analise(req: AnalysisEnsureRequest):
     return {"id": new_rec[0]['ID'], "new": True}
 
 @router.patch("/analise/{ano}/{os_id}/meta")
+@router.post("/analise/{ano}/{os_id}/meta")
 def update_analise_meta(ano: int, os_id: int, req: AnaliseMetaUpdateRequest):
     """Persiste versão analisada e componente enquanto o analista trabalha na OS."""
     header = db.execute_query(

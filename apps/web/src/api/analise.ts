@@ -83,7 +83,7 @@ export async function updateAnaliseMeta(
   payload: { versao?: string; componente?: string },
 ): Promise<{ status: string }> {
   return apiFetch(`/analise/${ano}/${osId}/meta`, {
-    method: "PATCH",
+    method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });

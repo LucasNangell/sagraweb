@@ -1,5 +1,5 @@
 import { Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import type { DashboardConfig } from "../types";
 import { DashboardSetorSettingsForm } from "./DashboardSetorSettingsForm";
@@ -21,6 +21,8 @@ interface DashboardSetorSettingsModalProps {
   showTimeOption?: boolean;
   /** Só o painel moderno oferece o lançamento pelo card. */
   cardLaunchOption?: boolean;
+  /** Bloco extra no topo (painel moderno: situação do terminal sem login). */
+  topSection?: ReactNode;
 }
 
 export function DashboardSetorSettingsModal({
@@ -33,6 +35,7 @@ export function DashboardSetorSettingsModal({
   onClearCache,
   showTimeOption = false,
   cardLaunchOption = false,
+  topSection,
 }: DashboardSetorSettingsModalProps) {
   const [tempConfig, setTempConfig] = useState(() => cloneConfig(config));
 
@@ -80,6 +83,8 @@ export function DashboardSetorSettingsModal({
             <X className="size-5" />
           </button>
         </div>
+
+        {topSection}
 
         <DashboardSetorSettingsForm
           config={tempConfig}

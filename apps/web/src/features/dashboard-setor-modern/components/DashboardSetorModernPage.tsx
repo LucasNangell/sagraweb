@@ -10,6 +10,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import {
+  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -54,6 +55,81 @@ import { AndamentoClock } from "./AndamentoTimer";
 import { ModernQueueCard } from "./ModernQueueCard";
 import "../dashboard-setor-modern.css";
 import "../dashboard-setor-modern-cards.css";
+
+function TerminalStatusSection({
+  isAuthenticated,
+  terminal,
+  cardLaunchEnabled,
+}: {
+  isAuthenticated: boolean;
+  terminal: ReturnType<typeof usePainelTerminalState>;
+  cardLaunchEnabled: boolean;
+}) {
+  let tone: "info" | "pending" | "ok" | "warn" = "info";
+  let body: ReactNode;
+  if (isAuthenticated) {
+    body = (
+      <p>
+        Este navegador está <strong>logado</strong> no SAGRA. O código do
+        terminal e o lançamento pelo card só aparecem com o painel aberto{" "}
+        <strong>sem login</strong> (no computador do setor, ou numa janela
+        anônima).
+      </p>
+    );
+  } else if (!terminal || terminal.status === "idle") {
+    body = <p>Consultando a chave deste terminal…</p>;
+  } else if (terminal.status === "pendente") {
+    tone = "pending";
+    body = (
+      <>
+        <p>Código para liberar este terminal:</p>
+        <p className="setor-modern-terminal-info-code">
+          {terminal.codigo ?? "—"}
+        </p>
+        <p>
+          No admin: <strong>Painéis OS → Terminais sem login</strong>, digite
+          este código e clique em Aprovar. Para lançar andamento pelo card,
+          marque também a permissão de painel tablet.
+        </p>
+      </>
+    );
+  } else if (terminal.status === "ativa") {
+    tone = terminal.podeLancar ? "ok" : "warn";
+    body = terminal.podeLancar ? (
+      <p>
+        Terminal liberado.{" "}
+        {cardLaunchEnabled
+          ? "Toque no card para lançar andamento."
+          : "Para lançar andamento pelo card, marque a opção abaixo."}
+      </p>
+    ) : (
+      <p>
+        Terminal liberado, mas o IP não tem a permissão de painel tablet: o
+        lançamento pelo card fica desligado. Libere em Controle de Acesso.
+      </p>
+    );
+  } else if (terminal.status === "erro") {
+    tone = "warn";
+    body = <p>Não foi possível consultar a chave deste terminal agora.</p>;
+  } else {
+    tone = "warn";
+    body = (
+      <p>
+        Terminal {terminal.status === "revogada" ? "revogado" : "sem liberação"}
+        {terminal.motivo ? `: ${terminal.motivo}` : "."} Recarregue o painel para
+        gerar um novo código.
+      </p>
+    );
+  }
+  return (
+    <section className="setor-modern-terminal-info" data-tone={tone}>
+      <h3>
+        <KeyRound size={15} aria-hidden="true" /> Terminal sem login
+      </h3>
+      {body}
+    </section>
+  );
+}
 
 export function DashboardSetorModernPage() {
   const userSector = useAuthStore((s) => s.user?.setor);
@@ -251,14 +327,21 @@ export function DashboardSetorModernPage() {
           </div>
           <div className="setor-modern-actions">
             {terminalPendingCode && (
-              <span
+              <button
+                type="button"
                 className="setor-modern-terminal-chip"
-                role="status"
-                title="Terminal aguardando aprovação no admin dos painéis. Informe este código para aprovar."
+                title="Terminal aguardando liberação. No admin: Painéis OS → Terminais sem login → informe este código."
+                aria-label={`Código para liberar este terminal: ${terminalPendingCode}`}
+                onClick={() => setSettingsOpen(true)}
               >
                 <KeyRound size={14} aria-hidden="true" />
-                <span>{terminalPendingCode}</span>
-              </span>
+                <span className="setor-modern-terminal-chip-label">
+                  Liberar terminal
+                </span>
+                <span className="setor-modern-terminal-chip-code">
+                  {terminalPendingCode}
+                </span>
+              </button>
             )}
             {document.fullscreenEnabled && (
               <button
@@ -430,6 +513,13 @@ export function DashboardSetorModernPage() {
         onSave={applyConfig}
         showTimeOption
         cardLaunchOption
+        topSection={
+          <TerminalStatusSection
+            isAuthenticated={isAuthenticated}
+            terminal={terminal}
+            cardLaunchEnabled={cardLaunch?.enabled === true}
+          />
+        }
         onClearCache={() =>
           applyConfig({
             ...DEFAULT_DASHBOARD_CONFIG,

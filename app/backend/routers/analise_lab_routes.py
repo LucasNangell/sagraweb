@@ -471,6 +471,7 @@ def save_analise_lab(ano: int, os_id: int, body: AnaliseLabSave, request: Reques
 
 
 @router.patch("/os/{ano}/{os_id}/analise-lab/crop")
+@router.post("/os/{ano}/{os_id}/analise-lab/crop/atualizar")
 def patch_analise_lab_crop(
     ano: int, os_id: int, body: AnaliseLabCropPatch, request: Request
 ):
@@ -879,6 +880,7 @@ def create_marca(
 
 
 @router.patch("/os/{ano}/{os_id}/analise-lab/marcas/{mark_id}")
+@router.post("/os/{ano}/{os_id}/analise-lab/marcas/{mark_id}/atualizar")
 def patch_marca(
     ano: int,
     os_id: int,
@@ -992,6 +994,7 @@ def create_item(ano: int, os_id: int, body: AnaliseLabItemCreate, request: Reque
 
 
 @router.patch("/os/{ano}/{os_id}/analise-lab/itens/{item_id}")
+@router.post("/os/{ano}/{os_id}/analise-lab/itens/{item_id}/atualizar")
 def patch_item(
     ano: int,
     os_id: int,

@@ -254,8 +254,8 @@ export async function patchAnaliseLabCrop(
   partial?: boolean;
   dirtyPages?: number[];
 }> {
-  return apiFetch(`/os/${ano}/${osId}/analise-lab/crop`, {
-    method: "PATCH",
+  return apiFetch(`/os/${ano}/${osId}/analise-lab/crop/atualizar`, {
+    method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
@@ -329,8 +329,8 @@ export async function updateAnaliseLabMark(
   markId: number,
   payload: UpdateAnaliseLabMarkPayload,
 ): Promise<{ ok: boolean; mark: AnaliseLabMark }> {
-  return apiFetch(`/os/${ano}/${osId}/analise-lab/marcas/${markId}`, {
-    method: "PATCH",
+  return apiFetch(`/os/${ano}/${osId}/analise-lab/marcas/${markId}/atualizar`, {
+    method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
@@ -403,8 +403,8 @@ export async function updateAnaliseLabItem(
   itemId: number,
   payload: UpdateAnaliseLabItemPayload,
 ): Promise<{ ok: boolean; item: AnaliseLabItem }> {
-  return apiFetch(`/os/${ano}/${osId}/analise-lab/itens/${itemId}`, {
-    method: "PATCH",
+  return apiFetch(`/os/${ano}/${osId}/analise-lab/itens/${itemId}/atualizar`, {
+    method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });

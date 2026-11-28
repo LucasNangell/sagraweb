@@ -538,6 +538,10 @@ def put_gravacao_pendente_config_fornecedor_cotas(
     "/gravacao-pendente/controle/{gravacao_externa_id}/pagamento-nf",
     response_model=GravacaoPendentePagamentoNfResponse,
 )
+@router.post(
+    "/gravacao-pendente/controle/{gravacao_externa_id}/pagamento-nf/atualizar",
+    response_model=GravacaoPendentePagamentoNfResponse,
+)
 def patch_gravacao_pendente_pagamento_nf(
     request: Request,
     gravacao_externa_id: int,
@@ -556,6 +560,10 @@ def patch_gravacao_pendente_pagamento_nf(
 
 @router.patch(
     "/gravacao-pendente/controle/{gravacao_pendente_id}",
+    response_model=GravacaoPendenteControleUpdateResponse,
+)
+@router.post(
+    "/gravacao-pendente/controle/{gravacao_pendente_id}/atualizar",
     response_model=GravacaoPendenteControleUpdateResponse,
 )
 def patch_gravacao_pendente_controle(
@@ -705,6 +713,10 @@ def put_gravacao_pendente_arquivos(
 
 @router.patch(
     "/gravacao-pendente/{ano}/{id}/observacao",
+    response_model=GravacaoPendenteDetailResponse,
+)
+@router.post(
+    "/gravacao-pendente/{ano}/{id}/observacao/atualizar",
     response_model=GravacaoPendenteDetailResponse,
 )
 def patch_gravacao_pendente_observacao(

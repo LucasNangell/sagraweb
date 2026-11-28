@@ -315,9 +315,9 @@ export async function patchGravacaoPendentePagamentoNf(
   pagamento_nf_em: string | null,
 ) {
   return apiFetch<{ gravacao_externa_id: number; pagamento_nf_em?: string | null }>(
-    `/gravacao-pendente/controle/${gravacaoExternaId}/pagamento-nf`,
+    `/gravacao-pendente/controle/${gravacaoExternaId}/pagamento-nf/atualizar`,
     {
-      method: "PATCH",
+      method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pagamento_nf_em }),
     },
@@ -329,9 +329,9 @@ export async function patchGravacaoPendenteControle(
   body: GravacaoPendenteControleUpdateBody,
 ) {
   return apiFetch<GravacaoPendenteControleUpdateResponse>(
-    `/gravacao-pendente/controle/${gravacaoPendenteId}`,
+    `/gravacao-pendente/controle/${gravacaoPendenteId}/atualizar`,
     {
-      method: "PATCH",
+      method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     },
@@ -407,9 +407,9 @@ export async function patchGravacaoPendenteObservacao(
   gravacaoPendenteId?: number | null,
 ) {
   return apiFetch<GravacaoPendenteDetail>(
-    withPendenteId(`/gravacao-pendente/${ano}/${nrOs}/observacao`, gravacaoPendenteId),
+    withPendenteId(`/gravacao-pendente/${ano}/${nrOs}/observacao/atualizar`, gravacaoPendenteId),
     {
-      method: "PATCH",
+      method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ observacao }),
     },

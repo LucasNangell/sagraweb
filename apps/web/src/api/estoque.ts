@@ -124,8 +124,9 @@ export function updateEstoqueSku(
     ativo: boolean;
   }>,
 ) {
-  return apiFetch<EstoqueSku>(`/estoque/skus/${id}`, {
-    method: "PATCH",
+  return apiFetch<EstoqueSku>(`/estoque/skus/${id}/atualizar`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
 }

@@ -247,6 +247,7 @@ def get_pedido(pedido_id: int, request: Request) -> dict[str, Any]:
 
 
 @router.patch("/pedidos/{pedido_id}")
+@router.post("/pedidos/{pedido_id}/atualizar")
 def patch_pedido(
     pedido_id: int, payload: PatchPedidoPayload, request: Request
 ) -> dict[str, Any]:

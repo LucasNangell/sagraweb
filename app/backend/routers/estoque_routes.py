@@ -173,6 +173,7 @@ def post_sku(body: SkuCreate, request: Request):
 
 
 @router.patch("/estoque/skus/{sku_id}")
+@router.post("/estoque/skus/{sku_id}/atualizar")
 def patch_sku(sku_id: int, body: SkuUpdate, request: Request):
     _require_gerente(request)
     try:

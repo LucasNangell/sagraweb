@@ -91,7 +91,8 @@ class TestResolveClientIpCloudflare:
             "path": "/",
             "headers": [
                 (b"host", b"cgrafsysvm.camara.leg.br"),
-                (b"x-forwarded-for", b"104.28.193.83, 10.1.1.73"),
+                # Borda Cloudflare (172.64.0.0/13) -> salto no servidor -> Nginx
+                (b"x-forwarded-for", b"172.70.100.5, 10.1.1.73"),
                 (b"cf-connecting-ip", b"203.0.113.40"),
             ],
             "client": ("127.0.0.1", 50000),

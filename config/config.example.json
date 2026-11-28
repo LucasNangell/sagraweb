@@ -9,6 +9,10 @@
         "master": "10.120.2.11",
         "local_network": "10.1.1.73"
     },
+    "trusted_proxies": [],
+    "cloudflare_proxies": [],
+    "_trusted_proxies": "X-Forwarded-For/X-Real-IP só valem quando o peer é proxy confiável: loopback, server_host/local_network e esta lista (IP ou CIDR; ex.: PC que roda o zrok). Também SAGRA_TRUSTED_PROXIES no .env.",
+    "_cloudflare_proxies": "CF-Connecting-IP só vale quando o salto anterior aos proxies confiáveis é borda Cloudflare (faixas publicadas, embutidas) ou um conector desta lista (PC com cloudflared). Também SAGRA_CLOUDFLARE_PROXIES no .env.",
     "db_host": "10.1.1.73",
     "db_port": 3306,
     "db_user": "usr_sagraweb",

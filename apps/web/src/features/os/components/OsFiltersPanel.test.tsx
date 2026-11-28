@@ -63,8 +63,9 @@ describe("OsFiltersPanel layout responsivo", () => {
     expect(section?.className).toContain("z-30");
     expect(section?.className).toContain("overflow-visible");
     const grid = container.querySelector(".os-filter-group-grid");
-    expect(grid?.className).toContain("sm:flex-wrap");
-    expect(grid?.className).not.toContain("xl:flex-nowrap");
+    expect(grid?.className).toContain("grid");
+    expect(grid?.className).toContain("@min-[52rem]/os-groups:grid-cols-3");
+    expect(grid?.parentElement?.className).toContain("@container/os-groups");
     const group = container.querySelector(".os-filter-group");
     expect(group?.className).toContain("overflow-visible");
     expect(group?.className).not.toContain("overflow-hidden");

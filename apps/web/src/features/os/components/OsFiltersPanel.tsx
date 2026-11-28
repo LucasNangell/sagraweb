@@ -185,14 +185,19 @@ export function OsFiltersPanel({
           </div>
         </div>
 
-        <div className="os-filter-groups flex flex-col gap-3 px-3 py-3 @min-[48rem]/os-filters:flex-row @min-[48rem]/os-filters:items-stretch @min-[48rem]/os-filters:gap-4">
-          <div className="os-filter-rail flex w-full shrink-0 flex-col gap-2 border-b border-sagra-border pb-3 @min-[48rem]/os-filters:w-[11rem] @min-[48rem]/os-filters:border-b-0 @min-[48rem]/os-filters:border-r @min-[48rem]/os-filters:pb-0 @min-[48rem]/os-filters:pr-4">
+        {/*
+          Layout (container os-filters = largura do painel):
+          - < 64rem: filtros salvos + ações numa linha no topo; grupos ocupam a largura toda abaixo.
+          - >= 64rem: filtros salvos à esquerda, grupos no meio, ações à direita.
+        */}
+        <div className="os-filter-groups grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-3 py-3 @min-[64rem]/os-filters:grid-cols-[11rem_minmax(0,1fr)_auto] @min-[64rem]/os-filters:gap-4">
+          <div className="os-filter-rail col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2 @min-[64rem]/os-filters:flex-col @min-[64rem]/os-filters:flex-nowrap @min-[64rem]/os-filters:items-stretch @min-[64rem]/os-filters:border-r @min-[64rem]/os-filters:border-sagra-border @min-[64rem]/os-filters:pr-4">
             {onOpenSettings ? (
               <button
                 type="button"
                 title="Preferências de filtros"
                 onClick={onOpenSettings}
-              className="sagra-btn sagra-btn--outline sagra-btn--sm h-8 w-full"
+                className="sagra-btn sagra-btn--outline sagra-btn--sm h-8 shrink-0 @min-[64rem]/os-filters:w-full"
                 aria-label="Abrir preferências de filtros"
                 data-testid={homeTestIds.osFiltersCreate}
               >
@@ -203,7 +208,7 @@ export function OsFiltersPanel({
             <select
               value={savedFilterId}
               onChange={(e) => onSavedFilterChange(e.target.value)}
-              className="h-8 w-full rounded border border-sagra-border bg-white px-2 text-sm"
+              className="h-8 min-w-[10rem] max-w-[20rem] flex-1 rounded border border-sagra-border bg-white px-2 text-sm @min-[64rem]/os-filters:w-full @min-[64rem]/os-filters:max-w-none @min-[64rem]/os-filters:flex-none"
               aria-label="Filtros salvos"
               data-testid={homeTestIds.osFiltersSaved}
             >
@@ -222,7 +227,7 @@ export function OsFiltersPanel({
                 onClick={() =>
                   onSavedFilterChange(String(defaultSavedFilter.id))
                 }
-                className="sagra-btn sagra-btn--outline sagra-btn--sm h-8 w-full"
+                className="sagra-btn sagra-btn--outline sagra-btn--sm h-8 shrink-0 @min-[64rem]/os-filters:w-full"
                 data-testid={homeTestIds.osFiltersBackToDefault}
               >
                 <Undo2 className="size-3.5" aria-hidden />
@@ -231,10 +236,18 @@ export function OsFiltersPanel({
             ) : null}
           </div>
 
-          <div className="os-filter-group-grid flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:flex-wrap">
+          {/*
+            Grupos (container os-groups = largura disponível para os grupos):
+            - base: 1 coluna.
+            - >= 34rem: 2 colunas; Dados da OS e Andamento na largura toda.
+            - >= 52rem: OS | Solicitante | Andamento; Dados da OS embaixo em 4 colunas.
+            - >= 74rem: tudo numa linha só (Dados da OS em 2x2).
+          */}
+          <div className="@container/os-groups col-span-2 row-start-2 min-w-0 border-t border-sagra-border pt-3 @min-[64rem]/os-filters:col-span-1 @min-[64rem]/os-filters:col-start-2 @min-[64rem]/os-filters:row-start-1 @min-[64rem]/os-filters:border-t-0 @min-[64rem]/os-filters:pt-0">
+          <div className="os-filter-group-grid grid min-w-0 grid-cols-1 gap-3 @min-[34rem]/os-groups:grid-cols-2 @min-[34rem]/os-groups:gap-x-4 @min-[52rem]/os-groups:grid-cols-3 @min-[74rem]/os-groups:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)]">
             <FilterGroup
               title="Ordem de serviço"
-              className="min-w-0 w-full max-w-full basis-[15rem] sm:max-w-[18rem] sm:flex-none @min-[72rem]/os-filters:border-r @min-[72rem]/os-filters:border-sagra-border @min-[72rem]/os-filters:pr-4"
+              className="@min-[52rem]/os-groups:border-r @min-[52rem]/os-groups:border-sagra-border @min-[52rem]/os-groups:pr-4"
             >
               <FilterField label="Nr OS/Ano" labelWidth="os">
                 <div className="flex min-w-0 w-full items-center gap-1.5">
@@ -311,7 +324,7 @@ export function OsFiltersPanel({
 
             <FilterGroup
               title="Solicitante"
-              className="min-w-[13.5rem] flex-1 basis-[13.5rem] @min-[72rem]/os-filters:border-r @min-[72rem]/os-filters:border-sagra-border @min-[72rem]/os-filters:px-4"
+              className="@min-[52rem]/os-groups:border-r @min-[52rem]/os-groups:border-sagra-border @min-[52rem]/os-groups:pr-4"
             >
               <FilterField label="Categoria" labelWidth="pair">
                 <MultiSelect
@@ -365,8 +378,8 @@ export function OsFiltersPanel({
 
             <FilterGroup
               title="Dados da OS"
-              className="@container min-w-[13.5rem] flex-[2] basis-[18rem] @min-[72rem]/os-filters:border-r @min-[72rem]/os-filters:border-sagra-border @min-[72rem]/os-filters:px-4"
-              fieldsClassName="grid w-full grid-cols-1 gap-2 @min-[26rem]:grid-cols-2"
+              className="@min-[34rem]/os-groups:col-span-2 @min-[52rem]/os-groups:order-last @min-[52rem]/os-groups:col-span-3 @min-[52rem]/os-groups:border-t @min-[52rem]/os-groups:border-sagra-border @min-[52rem]/os-groups:pt-3 @min-[74rem]/os-groups:order-none @min-[74rem]/os-groups:col-span-1 @min-[74rem]/os-groups:border-t-0 @min-[74rem]/os-groups:border-r @min-[74rem]/os-groups:pt-0 @min-[74rem]/os-groups:pr-4"
+              fieldsClassName="grid w-full grid-cols-1 gap-2 @min-[26rem]/os-groups:grid-cols-2 @min-[52rem]/os-groups:grid-cols-4 @min-[74rem]/os-groups:grid-cols-2"
             >
               <FilterField label="Título" labelWidth="pair">
                 <input
@@ -428,7 +441,8 @@ export function OsFiltersPanel({
 
             <FilterGroup
               title="Andamento"
-              className="min-w-[13.5rem] flex-1 basis-[13.5rem] @min-[72rem]/os-filters:pl-4"
+              className="@min-[34rem]/os-groups:col-span-2 @min-[52rem]/os-groups:col-span-1"
+              fieldsClassName="grid w-full grid-cols-1 gap-2 @min-[34rem]/os-groups:grid-cols-2 @min-[52rem]/os-groups:grid-cols-1"
             >
               <FilterField label="Setor" labelWidth="pair">
                 <MultiSelect
@@ -458,9 +472,10 @@ export function OsFiltersPanel({
               </FilterField>
             </FilterGroup>
           </div>
+          </div>
 
-          <div className="os-filter-actions flex w-full shrink-0 items-center justify-end gap-1.5 border-t border-sagra-border pt-3 @min-[48rem]/os-filters:w-auto @min-[48rem]/os-filters:flex-col @min-[48rem]/os-filters:justify-center @min-[48rem]/os-filters:border-t-0 @min-[48rem]/os-filters:border-l @min-[48rem]/os-filters:pl-4 @min-[48rem]/os-filters:pt-0">
-            <div className="flex flex-col gap-1.5">
+          <div className="os-filter-actions col-start-2 row-start-1 flex items-start justify-end gap-1.5 @min-[64rem]/os-filters:col-start-3 @min-[64rem]/os-filters:flex-col @min-[64rem]/os-filters:items-center @min-[64rem]/os-filters:justify-center @min-[64rem]/os-filters:border-l @min-[64rem]/os-filters:border-sagra-border @min-[64rem]/os-filters:pl-4">
+            <div className="flex gap-1.5 @min-[64rem]/os-filters:flex-col">
               <button
                 type="button"
                 title="Limpar filtros"
@@ -657,6 +672,7 @@ function FilterField({
   children,
   className,
   labelWidth,
+  inGroups = labelWidth !== "advanced",
 }: {
   label: string;
   children: ReactNode;
@@ -666,7 +682,33 @@ function FilterField({
    * texto alinhado à direita (espaço sobra à esquerda) para os campos ficarem alinhados.
    */
   labelWidth?: "os" | "pair" | "advanced";
+  /**
+   * Campo dentro da grade de grupos: o rótulo vai para o lado conforme a largura
+   * da grade (os-groups), não do painel inteiro — assim tablets também ficam compactos.
+   */
+  inGroups?: boolean;
 }) {
+  if (inGroups) {
+    return (
+      <div
+        className={cn(
+          "flex min-w-0 flex-col items-stretch gap-1 @min-[40rem]/os-groups:flex-row @min-[40rem]/os-groups:items-center @min-[40rem]/os-groups:gap-2",
+          className,
+        )}
+      >
+        <label
+          className={cn(
+            "text-xs font-semibold text-neutral-600 @min-[40rem]/os-groups:shrink-0 @min-[40rem]/os-groups:whitespace-nowrap @min-[40rem]/os-groups:text-right",
+            labelWidth === "os" && "@min-[40rem]/os-groups:w-[4.75rem]",
+            labelWidth === "pair" && "@min-[40rem]/os-groups:w-[5.25rem]",
+          )}
+        >
+          {label}:
+        </label>
+        <div className="min-w-0 w-full flex-1">{children}</div>
+      </div>
+    );
+  }
   return (
     <div
       className={cn(

@@ -68,12 +68,13 @@ describe("TabletOsModal no terminal sem login", () => {
 
   it("modo ponto: digita o ponto, confirma e lança pela rota do terminal", async () => {
     const onSaved = vi.fn();
+    const onClose = vi.fn();
     render(
       <TabletOsModal
         item={item}
         panelSector="SEFOC"
         terminalIdentity="ponto"
-        onClose={() => {}}
+        onClose={onClose}
         onAndamentoSaved={onSaved}
       />,
     );
@@ -102,7 +103,9 @@ describe("TabletOsModal no terminal sem login", () => {
     expect(addOsHistory).not.toHaveBeenCalled();
     expect(registerTabletPonto).not.toHaveBeenCalled();
     expect(onSaved).toHaveBeenCalled();
-    expect(await screen.findByText(/lançado por Operador Teste/)).toBeInTheDocument();
+    // Volta direto para o painel, sem a tela "Andamento … lançado por …".
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/lançado por/)).not.toBeInTheDocument();
   });
 
   it("ponto não reconhecido mostra o erro e não lança", async () => {

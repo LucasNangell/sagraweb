@@ -517,6 +517,12 @@ export function TabletOsModal({
       } else {
         await addOsHistory(item.ano, item.nr_os, payload);
       }
+      if (isTerminal) {
+        // Terminal sem login: volta direto para o painel, sem tela de confirmação.
+        onAndamentoSaved();
+        onClose();
+        return;
+      }
       const who = nome || matchedNameRef.current || `Ponto ${ponto}`;
       setDoneMessage(`Andamento “${selectedSituacao}” lançado por ${who}.`);
       setShowIdentityConfirm(false);

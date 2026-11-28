@@ -2,7 +2,10 @@ import { ChevronDown, Bell, BellOff, Settings } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PainelOsInstallButton } from "@/components/pwa/PainelOsInstallButton";
-import { usePainelOsRemoteConfig } from "@/features/dashboard-setor/hooks/usePainelOsRemoteConfig";
+import {
+  persistPainelDeviceConfig,
+  usePainelOsRemoteConfig,
+} from "@/features/dashboard-setor/hooks/usePainelOsRemoteConfig";
 import { useWebPush } from "@/hooks/useWebPush";
 import { useAuthStore } from "@/features/auth/authStore";
 import {
@@ -220,6 +223,7 @@ export function DashboardTabletPage({
         columnCount: next.columns.length,
       };
       saveTabletDashboardConfig(normalized);
+      void persistPainelDeviceConfig(normalized);
       setConfig(normalized);
       resetDataState();
     },

@@ -41,7 +41,10 @@ import {
   getVisibleDashboardColumns,
 } from "@/features/dashboard-setor/utils";
 import { useSyncAndamentosServiceAlert } from "@/features/sync-andamentos/useSyncAndamentosServiceAlert";
-import { usePainelOsRemoteConfig } from "@/features/dashboard-setor/hooks/usePainelOsRemoteConfig";
+import {
+  persistPainelDeviceConfig,
+  usePainelOsRemoteConfig,
+} from "@/features/dashboard-setor/hooks/usePainelOsRemoteConfig";
 import { usePainelTerminalState } from "@/features/painel-terminal/usePainelTerminalKey";
 
 import {
@@ -284,6 +287,7 @@ export function DashboardSetorModernPage() {
   const applyConfig = (next: DashboardConfig) => {
     const normalized = normalizeDashboardConfigFromRemote(next, userSector);
     saveModernDashboardConfig(normalized);
+    void persistPainelDeviceConfig(normalized);
     setConfig(normalized);
     setSettingsOpen(false);
   };

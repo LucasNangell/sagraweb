@@ -46,6 +46,9 @@ def test_painel_remote_hello_and_config_are_painel_anonymous():
     assert is_painel_api_route("/api/painel/hello", "POST") is True
     assert is_painel_api_route("/sagra/api/painel/hello", "POST") is True
     assert is_painel_api_route("/api/painel/hello", "GET") is False
+    assert is_painel_api_route("/api/painel/bye", "POST") is True
+    assert is_painel_api_route("/api/painel/config", "POST") is True
+    assert is_painel_api_route("/api/admin/painel/config/client-abc-1234", "PUT") is False
     assert is_painel_api_route("/api/admin/painel/instances", "GET") is False
 
 

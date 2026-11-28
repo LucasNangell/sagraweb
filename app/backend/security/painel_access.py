@@ -35,6 +35,9 @@ _PAINEL_API_GET_EXACT = frozenset({
 _PAINEL_API_GET_PREFIXES = _PAINEL_DATA_GET_PREFIXES
 _PAINEL_API_POST_EXACT = frozenset({
     "/api/painel/hello",
+    "/api/painel/bye",
+    # ⚙ do painel grava a config do próprio dispositivo (clientId).
+    "/api/painel/config",
 })
 
 # Chave de terminal: aberta também a IP sem cadastro (abre pedido para o admin).

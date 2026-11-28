@@ -14,7 +14,10 @@ import { useSyncAndamentosServiceAlert } from "@/features/sync-andamentos/useSyn
 
 import { useDashboardFreshness } from "../hooks/useDashboardFreshness";
 import { useDashboardSetorData } from "../hooks/useDashboardSetorData";
-import { usePainelOsRemoteConfig } from "../hooks/usePainelOsRemoteConfig";
+import {
+  persistPainelDeviceConfig,
+  usePainelOsRemoteConfig,
+} from "../hooks/usePainelOsRemoteConfig";
 import { usePriorityAlert } from "../hooks/usePriorityAlert";
 import { useScreenWakeLock } from "../hooks/useScreenWakeLock";
 import { formatQueueDisplayLabel, getVisibleDashboardColumns } from "../utils";
@@ -97,6 +100,7 @@ export function DashboardSetorPage() {
         columnCount: next.columns.length,
       };
       saveDashboardConfig(normalized);
+      void persistPainelDeviceConfig(normalized);
       setConfig(normalized);
       resetDataState();
     },

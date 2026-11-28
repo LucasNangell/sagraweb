@@ -148,6 +148,7 @@ class ConnectionManager:
             "painel_route": "",
             "painel_setor": "",
             "painel_ip": "",
+            "painel_slot": 1,
         })
 
         if ponto and scope == "authenticated":
@@ -198,6 +199,19 @@ class ConnectionManager:
                     if not bucket:
                         del self._ticket_conn_subscribers[int(tid)]
         self.active_connections = [c for c in self.active_connections if c["ws"] != websocket]
+        painel_cid = str((conn or {}).get("painel_client_id") or "").strip()
+        if painel_cid and not any(
+            str(c.get("painel_client_id") or "").strip() == painel_cid
+            for c in self.active_connections
+        ):
+            # Aba do painel fechada: sai da lista do admin na hora. Se foi só
+            # queda de rede, o próximo heartbeat HTTP (30 s) devolve o painel.
+            try:
+                from services import painel_presence
+
+                painel_presence.remove(painel_cid)
+            except Exception:
+                pass
         logger.info("WebSocket desconectado. Total: %s", len(self.active_connections))
 
     def stats(self) -> Dict[str, Any]:
@@ -255,6 +269,7 @@ class ConnectionManager:
                 "route": str(conn.get("painel_route") or ""),
                 "sector": str(conn.get("painel_setor") or ""),
                 "ip": ip,
+                "slot": int(conn.get("painel_slot") or 1),
             }
         return list(seen.values())
 
@@ -815,16 +830,26 @@ async def _handle_websocket(websocket: WebSocket) -> None:
                 sector = clip(payload.get("sector"), 128)
                 ip = ""
                 try:
-                    if websocket.client:
-                        ip = websocket.client.host or ""
+                    # Atrás do Nginx/Cloudflare: IP real (X-Forwarded-For etc.).
+                    from security.api_auth import resolve_client_ip
+
+                    ip = resolve_client_ip(websocket)  # type: ignore[arg-type]
                 except Exception:
-                    ip = ""
+                    try:
+                        ip = websocket.client.host if websocket.client else ""
+                    except Exception:
+                        ip = ""
+                try:
+                    slot = max(1, min(99, int(payload.get("slot") or 1)))
+                except (TypeError, ValueError):
+                    slot = 1
                 conn = manager._find_conn(websocket)
                 if conn is not None:
                     conn["painel_client_id"] = client_id
                     conn["painel_route"] = route
                     conn["painel_setor"] = sector
                     conn["painel_ip"] = ip
+                    conn["painel_slot"] = slot
                 try:
                     await asyncio.to_thread(
                         upsert_instance,

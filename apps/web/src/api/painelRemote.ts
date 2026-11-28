@@ -14,6 +14,10 @@ export interface PainelRemoteInstance {
   descricao: string;
   ip: string;
   route: string;
+  /** Aba/janela do painel no mesmo navegador (1 = primeira). */
+  slot?: number;
+  /** Como o painel está conectado: WebSocket ou só heartbeat HTTP. */
+  via?: "ws" | "http";
   lastSeen: string | null;
 }
 
@@ -27,12 +31,39 @@ export function postPainelHello(body: {
   clientId: string;
   route: PainelOsRoute;
   sector: string;
+  slot?: number;
 }): Promise<{ status: string; clientId: string }> {
   return apiFetch("/painel/hello", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+/** ⚙ do painel: grava a config deste dispositivo (mesma que o admin edita). */
+export function savePainelDeviceConfig(
+  clientId: string,
+  payload: DashboardConfig,
+): Promise<PainelRemoteConfigResponse & { status: string }> {
+  return apiFetch("/painel/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ clientId, payload }),
+  });
+}
+
+/** Aba fechando: `keepalive` deixa o POST sair mesmo com a página descarregando. */
+export function postPainelBye(clientId: string): void {
+  try {
+    void apiFetch("/painel/bye", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId }),
+      keepalive: true,
+    }).catch(() => undefined);
+  } catch {
+    // ignore
+  }
 }
 
 export function fetchPainelRemoteConfig(

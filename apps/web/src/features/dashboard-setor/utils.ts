@@ -688,6 +688,11 @@ export function buildDashboardConfigSignature(config: DashboardConfig): string {
     headerTitle: config.headerTitle ?? null,
     columnCount: config.columnCount,
     showAndamentoTime: config.showAndamentoTime !== false,
+    // Admin liga/desliga o lançamento pelo card remotamente: precisa contar
+    // na assinatura para o painel aplicar a mudança.
+    cardLaunch: config.cardLaunch?.enabled
+      ? config.cardLaunch.identityMode
+      : null,
     cardStyle: config.cardStyle ?? null,
     theme: config.theme ?? null,
     notificationSound: config.notificationSound ?? null,

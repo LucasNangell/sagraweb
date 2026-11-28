@@ -80,7 +80,10 @@ const ROUTE_LABELS: Record<string, string> = {
 };
 
 function instanceTitle(row: PainelRemoteInstance): string {
-  return row.nome.trim() || row.ip.trim() || row.clientId;
+  const base = row.nome.trim() || row.ip.trim() || row.clientId;
+  const slot = row.slot ?? 1;
+  // 2º painel aberto no mesmo computador/navegador.
+  return slot > 1 && !row.nome.trim() ? `${base} · janela ${slot}` : base;
 }
 
 const THEME_DEFAULTS = {
@@ -381,7 +384,14 @@ export function PainelAdminPage() {
                       >
                         <span className="flex items-center gap-2 text-sm font-semibold text-slate-800">
                           <span
-                            className="inline-block size-2 rounded-full bg-emerald-500"
+                            className={`inline-block size-2 rounded-full ${
+                              row.via === "http" ? "bg-sky-500" : "bg-emerald-500"
+                            }`}
+                            title={
+                              row.via === "http"
+                                ? "Conectado sem WebSocket (ex.: pela internet): mudanças chegam em até 8 s"
+                                : "Conectado em tempo real (WebSocket)"
+                            }
                             aria-hidden
                           />
                           {title}
@@ -505,6 +515,67 @@ export function PainelAdminPage() {
                       </label>
                     </div>
 
+                    <fieldset
+                      className="rounded-md border border-slate-200 p-3"
+                      aria-label="Lançamento pelo card"
+                    >
+                      <legend className="px-1 text-xs font-semibold text-slate-700">
+                        Lançamento pelo card
+                      </legend>
+                      <label className="flex items-center gap-2 text-sm text-slate-800">
+                        <input
+                          type="checkbox"
+                          checked={config.cardLaunch?.enabled === true}
+                          onChange={(e) => {
+                            const current = configRef.current;
+                            const next: DashboardConfig = { ...current };
+                            if (e.target.checked) {
+                              next.cardLaunch = {
+                                enabled: true,
+                                identityMode:
+                                  current.cardLaunch?.identityMode ?? "face",
+                              };
+                            } else {
+                              delete next.cardLaunch;
+                            }
+                            handleConfigChange(next);
+                          }}
+                        />
+                        Lançar andamento tocando no card da OS
+                      </label>
+                      {config.cardLaunch?.enabled ? (
+                        <label className="mt-2 flex flex-col gap-1 text-xs font-semibold text-slate-700">
+                          Identificação do operador
+                          <select
+                            className="rounded border border-slate-300 px-2 py-1.5 text-sm font-normal text-slate-800"
+                            value={config.cardLaunch.identityMode}
+                            onChange={(e) =>
+                              handleConfigChange({
+                                ...configRef.current,
+                                cardLaunch: {
+                                  enabled: true,
+                                  identityMode:
+                                    e.target.value === "ponto" ? "ponto" : "face",
+                                },
+                              })
+                            }
+                          >
+                            <option value="face">
+                              Reconhecimento facial (ou ponto)
+                            </option>
+                            <option value="ponto">Digitar o ponto</option>
+                          </select>
+                        </label>
+                      ) : null}
+                      <p className="mt-2 text-[11px] text-slate-500">
+                        Vale para este dispositivo no painel setor moderno e fica
+                        gravado no servidor (também ao salvar pelo ⚙ do próprio
+                        painel). Com login: exige a permissão de painel tablet do
+                        usuário. Sem login: exige a chave do terminal ativa e a
+                        permissão de painel tablet no IP (Terminais sem login).
+                      </p>
+                    </fieldset>
+
                     <fieldset className="rounded-md border border-slate-200 p-3">
                       <legend className="px-1 text-xs font-semibold text-slate-700">
                         Aparência do board
@@ -590,7 +661,6 @@ export function PainelAdminPage() {
                       andamentosList={andamentosList}
                       onChange={handleConfigChange}
                       showTimeOption
-                      cardLaunchOption
                       idPrefix="painel-admin"
                       variant="admin"
                     />

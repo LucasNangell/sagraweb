@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -12,8 +13,22 @@ from painel_remote_schema import (
     CREATE_TAB_PAINEL_PRESET,
 )
 from routers import painel_remote_routes
+from services import painel_presence
 from security.painel_config_admin import is_painel_config_admin_ponto
 from security.session_auth import SESSION_COOKIE_NAME, SessionData, create_session_token
+
+
+@pytest.fixture(autouse=True)
+def _clear_presence():
+    painel_presence.clear()
+    yield
+    painel_presence.clear()
+
+
+class _NoWsManager:
+    @staticmethod
+    def get_painel_instances():
+        return []
 
 
 def _client():
@@ -290,3 +305,171 @@ def test_preset_crud(monkeypatch):
     assert len(listed.json()["presets"]) == 1
     deleted = client.delete("/api/admin/painel/presets/1", cookies=_cookies())
     assert deleted.status_code == 200
+
+
+def test_hello_http_heartbeat_lists_panel_without_websocket(monkeypatch):
+    """Painel pela internet (sem WS) aparece pela presença do hello HTTP."""
+    upserts = []
+    monkeypatch.setattr(
+        painel_remote_routes.svc,
+        "upsert_instance",
+        lambda cid, **kw: upserts.append((cid, kw)),
+    )
+    monkeypatch.setattr("routers.realtime.manager", _NoWsManager(), raising=False)
+    monkeypatch.setattr(painel_remote_routes.svc, "fetch_instances_map", lambda ids: {})
+    client = _client()
+    body = {"clientId": "client-web-1234", "route": "setor-moderno", "sector": "SEFOC"}
+    assert client.post("/api/painel/hello", json=body).status_code == 200
+    # Heartbeat repetido sem mudança não grava de novo no MySQL.
+    assert client.post("/api/painel/hello", json=body).status_code == 200
+    assert len(upserts) == 1
+
+    response = client.get("/api/admin/painel/instances", cookies=_cookies())
+    rows = response.json()["instances"]
+    assert [row["clientId"] for row in rows] == ["client-web-1234"]
+    assert rows[0]["online"] is True
+    assert rows[0]["via"] == "http"
+    assert rows[0]["route"] == "setor-moderno"
+    assert rows[0]["setor"] == "SEFOC"
+
+
+def test_two_panels_same_computer_listed_separately(monkeypatch):
+    monkeypatch.setattr(painel_remote_routes.svc, "upsert_instance", lambda *a, **k: None)
+    monkeypatch.setattr("routers.realtime.manager", _NoWsManager(), raising=False)
+    monkeypatch.setattr(painel_remote_routes.svc, "fetch_instances_map", lambda ids: {})
+    client = _client()
+    client.post(
+        "/api/painel/hello",
+        json={"clientId": "client-pc1-1234", "route": "setor-moderno", "sector": "SEFOC", "slot": 1},
+    )
+    client.post(
+        "/api/painel/hello",
+        json={"clientId": "client-pc1-1234-p2", "route": "tablet", "sector": "SEIMP", "slot": 2},
+    )
+    rows = client.get("/api/admin/painel/instances", cookies=_cookies()).json()["instances"]
+    assert [(row["clientId"], row["slot"]) for row in rows] == [
+        ("client-pc1-1234", 1),
+        ("client-pc1-1234-p2", 2),
+    ]
+    assert {row["ip"] for row in rows} == {"testclient"}
+
+
+def test_bye_removes_panel_from_list(monkeypatch):
+    monkeypatch.setattr(painel_remote_routes.svc, "upsert_instance", lambda *a, **k: None)
+    monkeypatch.setattr("routers.realtime.manager", _NoWsManager(), raising=False)
+    monkeypatch.setattr(painel_remote_routes.svc, "fetch_instances_map", lambda ids: {})
+    client = _client()
+    client.post("/api/painel/hello", json={"clientId": "client-bye-1234", "route": "setor"})
+    assert client.post("/api/painel/bye", json={"clientId": "client-bye-1234"}).status_code == 200
+    rows = client.get("/api/admin/painel/instances", cookies=_cookies()).json()["instances"]
+    assert rows == []
+
+
+def test_ws_and_http_presence_merge_into_one_row(monkeypatch):
+    class WsManager:
+        @staticmethod
+        def get_painel_instances():
+            return [
+                {"clientId": "client-mix-1234", "route": "setor", "sector": "SEFOC", "ip": "127.0.0.1", "slot": 1}
+            ]
+
+    monkeypatch.setattr(painel_remote_routes.svc, "upsert_instance", lambda *a, **k: None)
+    monkeypatch.setattr("routers.realtime.manager", WsManager(), raising=False)
+    monkeypatch.setattr(painel_remote_routes.svc, "fetch_instances_map", lambda ids: {})
+    client = _client()
+    client.post("/api/painel/hello", json={"clientId": "client-mix-1234", "route": "setor"})
+    rows = client.get("/api/admin/painel/instances", cookies=_cookies()).json()["instances"]
+    assert len(rows) == 1
+    assert rows[0]["via"] == "ws"
+    # IP do hello HTTP (resolvido pelo proxy) prevalece sobre o do socket.
+    assert rows[0]["ip"] == "testclient"
+
+
+def test_presence_expires_after_ttl():
+    painel_presence.record("client-old-1234", route="setor", now=1000.0)
+    assert painel_presence.list_recent(now=1000.0 + painel_presence.PRESENCE_TTL_SECONDS - 1)
+    assert painel_presence.list_recent(now=1000.0 + painel_presence.PRESENCE_TTL_SECONDS + 1) == []
+
+
+def test_presence_persists_on_change_or_interval():
+    assert painel_presence.record("client-per-1234", route="setor", now=0.0) is True
+    assert painel_presence.record("client-per-1234", route="setor", now=30.0) is False
+    assert painel_presence.record("client-per-1234", route="tablet", now=60.0) is True
+    assert painel_presence.record("client-per-1234", route="tablet", now=90.0) is False
+    assert (
+        painel_presence.record(
+            "client-per-1234",
+            route="tablet",
+            now=60.0 + painel_presence.PERSIST_INTERVAL_SECONDS,
+        )
+        is True
+    )
+
+
+def test_ws_disconnect_drops_http_presence():
+    from routers.realtime import ConnectionManager
+
+    mgr = ConnectionManager()
+    ws = object()
+    mgr.active_connections.append({"ws": ws, "painel_client_id": "client-ws-1234"})
+    painel_presence.record("client-ws-1234", route="setor")
+    mgr.disconnect(ws)  # type: ignore[arg-type]
+    assert painel_presence.list_recent() == []
+
+
+def test_panel_self_config_saves_device_config(monkeypatch):
+    saved = []
+    pushed = []
+    monkeypatch.setattr(
+        painel_remote_routes.svc,
+        "upsert_config",
+        lambda cid, payload, actor: saved.append((cid, payload, actor))
+        or {"payload": payload, "updatedAt": None, "updatedBy": actor},
+    )
+    monkeypatch.setattr(painel_remote_routes.svc, "upsert_instance", lambda *a, **k: None)
+    monkeypatch.setattr(
+        painel_remote_routes.svc,
+        "push_config_update",
+        lambda cid, payload=None, sector=None: pushed.append(cid),
+    )
+    painel_remote_routes._self_config_hits.clear()
+    payload = {
+        "sector": "SEFOC",
+        "columns": [],
+        "cardLaunch": {"enabled": True, "identityMode": "ponto"},
+    }
+    response = _client().post(
+        "/api/painel/config",
+        json={"clientId": "client-dev-1234", "payload": payload},
+    )
+    assert response.status_code == 200
+    assert saved[0][0] == "client-dev-1234"
+    assert saved[0][1]["cardLaunch"] == {"enabled": True, "identityMode": "ponto"}
+    assert saved[0][2].startswith("painel@")
+    assert pushed == ["client-dev-1234"]
+
+
+def test_panel_self_config_rejects_bad_payload_and_rate_limits(monkeypatch):
+    monkeypatch.setattr(
+        painel_remote_routes.svc,
+        "upsert_config",
+        lambda cid, payload, actor: {"payload": payload, "updatedAt": None, "updatedBy": actor},
+    )
+    monkeypatch.setattr(painel_remote_routes.svc, "upsert_instance", lambda *a, **k: None)
+    monkeypatch.setattr(painel_remote_routes.svc, "push_config_update", lambda *a, **k: None)
+    painel_remote_routes._self_config_hits.clear()
+    client = _client()
+    assert client.post("/api/painel/config", json={"clientId": "abc", "payload": {"sector": "X"}}).status_code == 400
+    assert client.post("/api/painel/config", json={"clientId": "client-rl-1234", "payload": []}).status_code == 400
+    assert client.post("/api/painel/config", json={"clientId": "client-rl-1234", "payload": {"sector": ""}}).status_code == 400
+    big = {"sector": "SEFOC", "x": "a" * (painel_remote_routes._SELF_CONFIG_MAX_BYTES + 1)}
+    assert client.post("/api/painel/config", json={"clientId": "client-rl-1234", "payload": big}).status_code == 413
+    codes = [
+        client.post(
+            "/api/painel/config",
+            json={"clientId": "client-rl-1234", "payload": {"sector": "SEFOC"}},
+        ).status_code
+        for _ in range(painel_remote_routes._SELF_CONFIG_PER_MINUTE + 1)
+    ]
+    assert codes[-1] == 429
+    assert codes[:-1] == [200] * painel_remote_routes._SELF_CONFIG_PER_MINUTE

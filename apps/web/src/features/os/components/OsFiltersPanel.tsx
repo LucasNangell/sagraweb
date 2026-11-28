@@ -239,12 +239,12 @@ export function OsFiltersPanel({
           {/*
             Grupos (container os-groups = largura disponível para os grupos):
             - base: 1 coluna.
-            - >= 34rem: 2 colunas; Dados da OS e Andamento na largura toda.
-            - >= 52rem: OS | Solicitante | Andamento; Dados da OS embaixo em 4 colunas.
-            - >= 74rem: tudo numa linha só (Dados da OS em 2x2).
+            - >= 34rem: 2 colunas; Andamento na largura toda.
+            - >= 52rem: OS | Solicitante | Andamento numa linha só.
+            Campos de "Dados da OS" ficam nos filtros avançados (recolhíveis).
           */}
           <div className="@container/os-groups col-span-2 row-start-2 min-w-0 border-t border-sagra-border pt-3 @min-[64rem]/os-filters:col-span-1 @min-[64rem]/os-filters:col-start-2 @min-[64rem]/os-filters:row-start-1 @min-[64rem]/os-filters:border-t-0 @min-[64rem]/os-filters:pt-0">
-          <div className="os-filter-group-grid grid min-w-0 grid-cols-1 gap-3 @min-[34rem]/os-groups:grid-cols-2 @min-[34rem]/os-groups:gap-x-4 @min-[52rem]/os-groups:grid-cols-3 @min-[74rem]/os-groups:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="os-filter-group-grid grid min-w-0 grid-cols-1 gap-3 @min-[34rem]/os-groups:grid-cols-2 @min-[34rem]/os-groups:gap-x-4 @min-[52rem]/os-groups:grid-cols-3">
             <FilterGroup
               title="Ordem de serviço"
               className="@min-[52rem]/os-groups:border-r @min-[52rem]/os-groups:border-sagra-border @min-[52rem]/os-groups:pr-4"
@@ -377,69 +377,6 @@ export function OsFiltersPanel({
             </FilterGroup>
 
             <FilterGroup
-              title="Dados da OS"
-              className="@min-[34rem]/os-groups:col-span-2 @min-[52rem]/os-groups:order-last @min-[52rem]/os-groups:col-span-3 @min-[52rem]/os-groups:border-t @min-[52rem]/os-groups:border-sagra-border @min-[52rem]/os-groups:pt-3 @min-[74rem]/os-groups:order-none @min-[74rem]/os-groups:col-span-1 @min-[74rem]/os-groups:border-t-0 @min-[74rem]/os-groups:border-r @min-[74rem]/os-groups:pt-0 @min-[74rem]/os-groups:pr-4"
-              fieldsClassName="grid w-full grid-cols-1 gap-2 @min-[26rem]/os-groups:grid-cols-2 @min-[52rem]/os-groups:grid-cols-4 @min-[74rem]/os-groups:grid-cols-2"
-            >
-              <FilterField label="Título" labelWidth="pair">
-                <input
-                  type="text"
-                  value={filters.titulo ?? ""}
-                  onChange={(e) =>
-                    onPatchFilters({ titulo: e.target.value, page: 1 })
-                  }
-                  className={cn(inputClass, "min-w-0 flex-1")}
-                  data-testid={homeTestIds.osFiltersTitulo}
-                />
-              </FilterField>
-              <FilterField label="Máquina" labelWidth="pair">
-                <MultiSelect
-                  label="Máquina"
-                  hideLabel
-                  aria-label="Máquina"
-                  className="min-w-0 w-full flex-1"
-                  testId={homeTestIds.osFiltersMaquina}
-                  options={maquinasQuery.data ?? []}
-                  value={filters.maquinas}
-                  onChange={(maquinas) => onPatchFilters({ maquinas, page: 1 })}
-                  disabled={maquinasQuery.isLoading}
-                />
-              </FilterField>
-              <FilterField label="Produto" labelWidth="pair">
-                <SearchableMultiSelect
-                  label="Produto"
-                  hideLabel
-                  aria-label="Produto"
-                  className="min-w-0 w-full flex-1"
-                  testId={homeTestIds.osFiltersProduto}
-                  value={filters.produtos}
-                  onChange={(produtos) =>
-                    onPatchFilters({ produtos, produto: "", page: 1 })
-                  }
-                  options={productsQuery.data?.data ?? []}
-                  isLoading={productsQuery.isFetching}
-                  searchQuery={productSearch}
-                  onSearchChange={setProductSearch}
-                  onOpen={() => setProductsOpen(true)}
-                />
-              </FilterField>
-              <FilterField label="Prioridade" labelWidth="pair">
-                <MultiSelect
-                  label="Prioridade"
-                  hideLabel
-                  aria-label="Prioridade"
-                  className="min-w-0 w-full flex-1"
-                  testId={homeTestIds.osFiltersPrioridade}
-                  options={PRIORIDADE_OPTIONS}
-                  value={filters.prioridade}
-                  onChange={(prioridade) =>
-                    onPatchFilters({ prioridade, page: 1 })
-                  }
-                />
-              </FilterField>
-            </FilterGroup>
-
-            <FilterGroup
               title="Andamento"
               className="@min-[34rem]/os-groups:col-span-2 @min-[52rem]/os-groups:col-span-1"
               fieldsClassName="grid w-full grid-cols-1 gap-2 @min-[34rem]/os-groups:grid-cols-2 @min-[52rem]/os-groups:grid-cols-1"
@@ -518,7 +455,63 @@ export function OsFiltersPanel({
         </div>
 
         {advancedOpen ? (
-          <div className="grid grid-cols-1 gap-3 border-t border-sagra-border bg-slate-50/50 px-3 py-3 @min-[40rem]/os-filters:grid-cols-2 @min-[56rem]/os-filters:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 border-t border-sagra-border bg-slate-50/50 px-3 py-3 @min-[40rem]/os-filters:grid-cols-2 @min-[56rem]/os-filters:grid-cols-3 @min-[80rem]/os-filters:grid-cols-4">
+            <FilterField label="Título" labelWidth="advanced">
+              <input
+                type="text"
+                value={filters.titulo ?? ""}
+                onChange={(e) =>
+                  onPatchFilters({ titulo: e.target.value, page: 1 })
+                }
+                className={cn(inputClass, "min-w-0 flex-1")}
+                data-testid={homeTestIds.osFiltersTitulo}
+              />
+            </FilterField>
+            <FilterField label="Máquina" labelWidth="advanced">
+              <MultiSelect
+                label="Máquina"
+                hideLabel
+                aria-label="Máquina"
+                className="min-w-0 w-full flex-1"
+                testId={homeTestIds.osFiltersMaquina}
+                options={maquinasQuery.data ?? []}
+                value={filters.maquinas}
+                onChange={(maquinas) => onPatchFilters({ maquinas, page: 1 })}
+                disabled={maquinasQuery.isLoading}
+              />
+            </FilterField>
+            <FilterField label="Produto" labelWidth="advanced">
+              <SearchableMultiSelect
+                label="Produto"
+                hideLabel
+                aria-label="Produto"
+                className="min-w-0 w-full flex-1"
+                testId={homeTestIds.osFiltersProduto}
+                value={filters.produtos}
+                onChange={(produtos) =>
+                  onPatchFilters({ produtos, produto: "", page: 1 })
+                }
+                options={productsQuery.data?.data ?? []}
+                isLoading={productsQuery.isFetching}
+                searchQuery={productSearch}
+                onSearchChange={setProductSearch}
+                onOpen={() => setProductsOpen(true)}
+              />
+            </FilterField>
+            <FilterField label="Prioridade" labelWidth="advanced">
+              <MultiSelect
+                label="Prioridade"
+                hideLabel
+                aria-label="Prioridade"
+                className="min-w-0 w-full flex-1"
+                testId={homeTestIds.osFiltersPrioridade}
+                options={PRIORIDADE_OPTIONS}
+                value={filters.prioridade}
+                onChange={(prioridade) =>
+                  onPatchFilters({ prioridade, page: 1 })
+                }
+              />
+            </FilterField>
             <FilterField label="Data de entrada" labelWidth="advanced">
               <div className="flex min-w-0 flex-1 items-center gap-1.5">
                 <input
@@ -616,7 +609,7 @@ export function OsFiltersPanel({
         <button
           type="button"
           onClick={() => setAdvancedOpen((open) => !open)}
-          className="flex h-6 w-full items-center justify-center border-t border-sagra-border bg-slate-50/80 text-neutral-500 hover:bg-slate-100"
+          className="flex h-6 w-full items-center justify-center gap-1 border-t border-sagra-border bg-slate-50/80 text-[0.7rem] font-medium text-neutral-500 hover:bg-slate-100"
           aria-expanded={advancedOpen}
           aria-label={
             advancedOpen
@@ -628,7 +621,18 @@ export function OsFiltersPanel({
           {advancedOpen ? (
             <ChevronUp className="size-4" />
           ) : (
-            <ChevronDown className="size-4" />
+            <>
+              <span>Mais filtros</span>
+              {hasAdvanced ? (
+                <span
+                  className="text-primary-green"
+                  data-testid="os-filters-advanced-active"
+                >
+                  (em uso)
+                </span>
+              ) : null}
+              <ChevronDown className="size-4" />
+            </>
           )}
         </button>
       </div>

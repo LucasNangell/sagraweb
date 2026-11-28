@@ -42,7 +42,12 @@ export type OsHomeDebouncedText = Pick<
 /** Campos extras da faixa avançada (home). */
 export function hasOsHomeAdvancedFilters(filters: OsSearchFilters): boolean {
   return Boolean(
-    (filters.formatos?.length ?? 0) > 0 ||
+    (filters.titulo ?? "").trim() ||
+      (filters.maquinas?.length ?? 0) > 0 ||
+      (filters.produtos?.length ?? 0) > 0 ||
+      (filters.produto ?? "").trim() ||
+      (filters.prioridade?.length ?? 0) > 0 ||
+      (filters.formatos?.length ?? 0) > 0 ||
       (filters.papel ?? "").trim() ||
       (filters.cores ?? "").trim() ||
       (filters.acabamento ?? "").trim() ||

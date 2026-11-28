@@ -114,6 +114,27 @@ describe("OsFiltersPanel advanced filters", () => {
     expect(screen.getByTestId("os-filters-papel")).toHaveValue("couché");
   });
 
+  it("campos de Dados da OS ficam recolhidos junto com os avançados", () => {
+    renderPanel();
+    expect(screen.queryByText("Dados da OS")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("os-filters-titulo")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("os-filters-maquina")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("os-filters-advanced-toggle"));
+    expect(screen.getByTestId("os-filters-titulo")).toBeInTheDocument();
+    expect(screen.getByTestId("os-filters-maquina")).toBeInTheDocument();
+    expect(screen.getByTestId("os-filters-produto")).toBeInTheDocument();
+    expect(screen.getByTestId("os-filters-prioridade")).toBeInTheDocument();
+  });
+
+  it("abre automaticamente quando há título filtrado", () => {
+    useOsFiltersStore.setState({
+      filters: { ...defaultOsFilters(), titulo: "convite" },
+    });
+    renderPanel();
+    expect(screen.getByTestId("os-filters-titulo")).toHaveValue("convite");
+  });
+
   it("não dispara patch da busca ao digitar no dropdown de formato", () => {
     const onPatchFilters = vi.fn();
     renderPanel(onPatchFilters);

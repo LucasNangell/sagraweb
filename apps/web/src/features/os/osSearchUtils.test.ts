@@ -149,7 +149,23 @@ describe("hasOsHomeAdvancedFilters", () => {
     expect(
       hasOsHomeAdvancedFilters({ ...baseFilters, dataEntradaDe: "2026-01-01" }),
     ).toBe(true);
-    expect(hasOsHomeAdvancedFilters(baseFilters)).toBe(false);
+    expect(
+      hasOsHomeAdvancedFilters({ ...baseFilters, prioridade: [] }),
+    ).toBe(false);
+  });
+
+  it("inclui os campos de Dados da OS (ficam nos filtros avançados)", () => {
+    const vazio = { ...baseFilters, prioridade: [] };
+    expect(hasOsHomeAdvancedFilters({ ...vazio, titulo: "convite" })).toBe(true);
+    expect(hasOsHomeAdvancedFilters({ ...vazio, maquinas: ["Digital"] })).toBe(
+      true,
+    );
+    expect(hasOsHomeAdvancedFilters({ ...vazio, produtos: ["Cartão"] })).toBe(
+      true,
+    );
+    expect(hasOsHomeAdvancedFilters({ ...vazio, prioridade: ["Urgente"] })).toBe(
+      true,
+    );
   });
 });
 

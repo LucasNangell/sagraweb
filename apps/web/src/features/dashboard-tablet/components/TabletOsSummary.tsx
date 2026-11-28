@@ -1,7 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { useOsDetails } from "@/api/hooks/useOsDetails";
+import { fetchTerminalOsResumo } from "@/api/painelTerminal";
 import type { DashboardOsItem } from "@/features/dashboard-setor/types";
 import { formatQueueDisplayLabel } from "@/features/dashboard-setor/utils";
 import type { GerenciaOsDetails } from "@/features/gerencia/types";
@@ -17,6 +19,8 @@ type TabletOsDetails = GerenciaOsDetails & {
 
 interface TabletOsSummaryProps {
   item: DashboardOsItem;
+  /** Terminal sem login: busca o resumo pela rota protegida pela chave do terminal. */
+  terminal?: boolean;
 }
 
 function text(value: unknown): string {
@@ -93,13 +97,21 @@ function Section({
   );
 }
 
-export function TabletOsSummary({ item }: TabletOsSummaryProps) {
+export function TabletOsSummary({ item, terminal = false }: TabletOsSummaryProps) {
   const isSubOs = item.row_kind === "sub_os";
   const ano = isSubOs ? (item.parent_ano ?? item.ano) : item.ano;
   const id = isSubOs ? (item.parent_nr_os ?? item.nr_os) : item.nr_os;
 
   const [showMore, setShowMore] = useState(false);
-  const detailsQuery = useOsDetails(ano, id);
+  const tabletQuery = useOsDetails(terminal ? null : ano, terminal ? null : id);
+  const terminalQuery = useQuery({
+    queryKey: ["painel-terminal", "os-resumo", ano, id],
+    queryFn: () => fetchTerminalOsResumo(ano, id),
+    enabled: terminal,
+    staleTime: 30_000,
+    retry: 1,
+  });
+  const detailsQuery = terminal ? terminalQuery : tabletQuery;
   const details = detailsQuery.data as TabletOsDetails | undefined;
 
   const osLabel = useMemo(() => formatQueueDisplayLabel(item), [item]);

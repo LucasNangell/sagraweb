@@ -762,7 +762,7 @@ export function TabletOsModal({
         ) : (
           <div className="tablet-split-body">
             <section className="tablet-ficha-pane" aria-label="Resumo da OS">
-              <TabletOsSummary item={item} />
+              <TabletOsSummary item={item} terminal={isTerminal} />
             </section>
 
             <section

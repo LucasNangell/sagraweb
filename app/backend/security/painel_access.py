@@ -46,7 +46,9 @@ _PAINEL_TERMINAL_PUBLIC_POST = frozenset({
     "/api/painel-terminal/face/verify",
     "/api/painel-terminal/ponto/verify",
 })
-_PAINEL_TERMINAL_ANDAMENTO_RE = re.compile(r"^/api/painel-terminal/os/\d{1,4}/\d{1,9}/andamento$")
+_PAINEL_TERMINAL_ANDAMENTO_RE = re.compile(
+    r"^/api/painel-terminal/os/\d{1,4}/\d{1,9}/(?:andamento|resumo)$"
+)
 
 
 def is_painel_terminal_public_route(path: str, method: str) -> bool:

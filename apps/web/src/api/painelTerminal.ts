@@ -171,3 +171,13 @@ export function addTerminalAndamento(
     }),
   });
 }
+
+/** Resumo da OS para o modal do terminal (só os campos exibidos). */
+export function fetchTerminalOsResumo(
+  osAno: number,
+  osId: number,
+): Promise<Record<string, unknown>> {
+  return apiFetch(`/painel-terminal/os/${osAno}/${osId}/resumo`, {
+    method: "POST",
+  });
+}

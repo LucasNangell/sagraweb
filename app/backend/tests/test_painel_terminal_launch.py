@@ -291,3 +291,38 @@ def test_rotas_de_identificacao_exigem_chave(terminal_env):
         files={"file": ("f.jpg", b"123", "image/jpeg")},
     )
     assert face.status_code == 403
+
+
+def test_resumo_da_os_devolve_so_os_campos_do_modal(terminal_env, monkeypatch):
+    env = terminal_env
+    from schemas.os import OsDetailsResponse
+
+    monkeypatch.setattr(
+        "routers.os_routes.get_os_details",
+        lambda ano, id: OsDetailsResponse.model_validate({
+            "Titulo": "Cartão", "Tiragem": 500, "NomeUsuario": "Fulano",
+            "CotaAtualSaldo": 123.4, "CodUsuarioLink": "999", "Observ": "interna",
+        }),
+    )
+    response = env["client"].post("/api/painel-terminal/os/2026/10/resumo")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["Titulo"] == "Cartão" and body["Tiragem"] == 500
+    assert set(body) == set(routes.TERMINAL_RESUMO_FIELDS)
+    assert "CotaAtualSaldo" not in body and "CodUsuarioLink" not in body and "Observ" not in body
+    assert response.headers["cache-control"] == "no-store"
+
+    env["client"].cookies.clear()
+    assert env["client"].post("/api/painel-terminal/os/2026/10/resumo").status_code == 403
+
+
+def test_middleware_libera_resumo_so_por_post():
+    no_perms = lambda _ip: None  # noqa: E731
+    assert allow_painel_anonymous_api(
+        "/api/painel-terminal/os/2026/10/resumo", "POST", client_ip="10.9.9.9",
+        get_client_permissions=no_perms,
+    )
+    assert not allow_painel_anonymous_api(
+        "/api/painel-terminal/os/2026/10/resumo", "GET", client_ip="10.9.9.9",
+        get_client_permissions=no_perms,
+    )

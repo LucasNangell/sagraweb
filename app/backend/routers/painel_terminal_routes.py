@@ -148,7 +148,7 @@ TERMINAL_DESKTOP_ONLY_SITUACOES = frozenset({
 })
 
 _RATE_WINDOW_SEC = 60.0
-_RATE_LIMITS = {"ponto": 10, "face": 30, "andamento": 20}
+_RATE_LIMITS = {"ponto": 10, "face": 30, "andamento": 20, "resumo": 60}
 _rate_hits: dict[tuple[str, int], list[float]] = {}
 _rate_lock = threading.Lock()
 
@@ -263,6 +263,34 @@ def terminal_ponto_verify(body: TerminalPontoVerifyBody, request: Request):
         terminal_id=terminal.key_id,
     )
     return _no_store({"ponto": ponto, "nome": nome, "face_token": token})
+
+
+# Só os campos que o resumo do modal exibe (TabletOsSummary), nada além.
+TERMINAL_RESUMO_FIELDS = (
+    "Titulo", "TipoPublicacaoLink", "MaquinaLink", "Pags", "FrenteVerso",
+    "FormatoLink", "ModelosArq", "Tiragem", "Cores", "CoresDescricao",
+    "PapelLink", "PapelDescricao", "DescAcabamento",
+    "DataEntrada", "ProcessoSolicit", "CSnro",
+    "CategoriaLink", "NomeUsuario", "SiglaOrgao", "RamalUsuario",
+    "GabSalaUsuario", "OrgInteressado", "ContatoTrab",
+    "EntregPrazoLink", "EntregData", "EntregPeriodo", "EntregaFormaLink",
+    "ResponsavelGrafLink",
+)
+
+
+@router.post("/api/painel-terminal/os/{ano}/{id}/resumo")
+def terminal_os_resumo(ano: int, id: int, request: Request):
+    """Resumo da OS para o modal de lançamento (POST: rota pública só para o terminal)."""
+    from fastapi.encoders import jsonable_encoder
+
+    from routers import os_routes
+
+    terminal = _require_terminal(request)
+    _check_terminal_rate("resumo", terminal.key_id)
+    details = os_routes.get_os_details(ano, id)
+    raw = details.model_dump() if hasattr(details, "model_dump") else dict(details)
+    body = {field: raw.get(field) for field in TERMINAL_RESUMO_FIELDS}
+    return _no_store(jsonable_encoder(body))
 
 
 class TerminalAndamentoBody(BaseModel):

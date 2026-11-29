@@ -314,6 +314,7 @@ Write-Step "Arquivos raiz do pacote"
 Copy-Item (Join-Path $Root "app\backend\requirements.txt") (Join-Path $Release "requirements.txt") -Force
 Copy-Item (Join-Path $PSScriptRoot "..\templates\requirements-ocr.txt") (Join-Path $Release "requirements-ocr.txt") -Force
 Copy-Item (Join-Path $PSScriptRoot "..\templates\requirements-tiff.txt") (Join-Path $Release "requirements-tiff.txt") -Force
+Copy-Item (Join-Path $PSScriptRoot "..\templates\requirements-face.txt") (Join-Path $Release "requirements-face.txt") -Force
 Copy-Item (Join-Path $PSScriptRoot "check_tiff_runtime.py") (Join-Path $Release "check_tiff_runtime.py") -Force
 Copy-Item (Join-Path $PSScriptRoot "check_release_runtime.py") (Join-Path $Release "check_release_runtime.py") -Force
 Copy-Item (Join-Path $PSScriptRoot "..\templates\LEIA-ME-DEPLOY.md") (Join-Path $Release "LEIA-ME.md") -Force
@@ -492,6 +493,30 @@ if ($LASTEXITCODE -ne 0) { throw "Falha ao embutir tifffile/imagecodecs. Release
     Set-Content (Join-Path $Release "tiff-runtime.json") -Encoding UTF8
 & $py (Join-Path $Release "check_tiff_runtime.py") --release-root $Release --package-only
 if ($LASTEXITCODE -ne 0) { throw "Pacote TIFF incompleto ou ABI incorreto. Release abortada." }
+
+Write-Step "OpenCV embutido para reconhecimento facial (sem alterar NumPy da API)"
+# OpenCV 5 removeu cv2.CascadeClassifier: sem isto o cadastro de foto e o painel
+# setor-moderno dariam erro 500 se o servidor tiver OpenCV 5 no site-packages.
+# python_pkgs vem antes no PYTHONPATH, entao este cv2 prevalece sobre o do servidor.
+$faceRequirements = Join-Path $Release "requirements-face.txt"
+& $py -m pip download --python-version $prodPyTag --only-binary=:all: `
+    --platform win_amd64 --implementation cp --abi $prodAbi --no-deps `
+    -d $wheelsDir -r $faceRequirements
+if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar wheel OpenCV para $prodAbi. Release abortada." }
+& $py -m pip install --target $vendorDir --no-compile --no-deps --no-index --find-links $wheelsDir `
+    --platform win_amd64 --python-version $prodPyTag --implementation cp --abi $prodAbi `
+    --only-binary=:all: -r $faceRequirements
+if ($LASTEXITCODE -ne 0) { throw "Falha ao embutir OpenCV em python_pkgs. Release abortada." }
+$cvNative = Get-ChildItem -LiteralPath (Join-Path $vendorDir "cv2") -Filter "cv2*.pyd" -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+$haarXml = Join-Path $vendorDir "cv2\data\haarcascade_frontalface_default.xml"
+if (-not $cvNative -or -not (Test-Path -LiteralPath $haarXml -PathType Leaf)) {
+    throw "python_pkgs/cv2 incompleto (cv2*.pyd ou haarcascade_frontalface_default.xml ausente). Release abortada."
+}
+if (Test-Path -LiteralPath (Join-Path $vendorDir "numpy")) {
+    throw "python_pkgs nao pode conter NumPy (pandas/ONNX usam o NumPy da instalacao da API). Release abortada."
+}
+Write-Host "python_pkgs/cv2 OK ($($cvNative.Name))"
 
 $version = Get-Date -Format "yyyy-MM-dd HH:mm"
 @"

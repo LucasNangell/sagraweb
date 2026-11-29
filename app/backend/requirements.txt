@@ -22,7 +22,8 @@ fpdf2>=2.7.0
 pymupdf>=1.24.0
 pytesseract>=0.3.10
 Pillow>=10.0.0
-# OpenCV 5 removeu cv2.CascadeClassifier (deteccao facial do painel tablet)
+# OpenCV 5 removeu cv2.CascadeClassifier (deteccao facial do painel tablet).
+# Na release o OpenCV vai embutido em python_pkgs (deploy/templates/requirements-face.txt).
 opencv-python-headless>=4.8.0,<5.0
 numpy>=1.24.0
 tifffile>=2024.8.30

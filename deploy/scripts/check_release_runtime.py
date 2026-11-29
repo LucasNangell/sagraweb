@@ -5,6 +5,7 @@ Verifica:
   1) Dependencias de requirements.txt instaladas (site-packages + python_pkgs)
   2) Sintaxe compilavel (compileall) no interpretador atual (deve ser 3.10 em prod)
   3) Import smoke de routers.api em subprocesso
+  4) Detector facial (OpenCV com CascadeClassifier) no mesmo PYTHONPATH da API
 
 Uso:
   set PYTHONNOUSERSITE=1
@@ -214,6 +215,60 @@ def _smoke_import_api(release_root: Path, timeout: int) -> list[str]:
     return []
 
 
+_FACE_DETECTOR_CODE = """
+import json
+from pathlib import Path
+import cv2
+import numpy as np
+cls = getattr(cv2, "CascadeClassifier", None)
+if cls is None:
+    raise SystemExit(
+        f"cv2 {cv2.__version__} ({cv2.__file__}) sem CascadeClassifier (OpenCV 5?). "
+        "Esperado o OpenCV 4.x embutido em python_pkgs (requirements-face.txt)."
+    )
+xml = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+cascade = cls(str(xml))
+if cascade.empty():
+    raise SystemExit(f"Haar cascade nao carregou: {xml}")
+gray = np.zeros((160, 160), dtype=np.uint8)
+cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(80, 80))
+info = {"opencv": cv2.__version__, "numpy": np.__version__, "cv2": cv2.__file__}
+print("face_ok " + json.dumps(info))
+"""
+
+
+def _check_face_detector(release_root: Path, timeout: int) -> list[str]:
+    """Cadastro de foto / painel setor-moderno: o cv2 da API precisa do detector Haar."""
+    pkgs = release_root / "python_pkgs"
+    env = os.environ.copy()
+    env["PYTHONNOUSERSITE"] = "1"
+    env["PYTHONUTF8"] = "1"
+    pp = [
+        str(pkgs) if pkgs.is_dir() else "",
+        str(release_root / "app" / "backend"),
+        str(release_root / "app" / "services"),
+    ]
+    env["PYTHONPATH"] = ";".join(p for p in pp if p)
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", _FACE_DETECTOR_CODE],
+            cwd=str(release_root),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return [f"detector facial excedeu {timeout}s"]
+    out = (proc.stdout or "").strip()
+    if proc.returncode != 0 or "face_ok" not in out:
+        detail = re.sub(r"\s+", " ", (proc.stderr or out).strip())[:800]
+        return [f"detector facial indisponivel (exit={proc.returncode}): {detail}"]
+    print("  " + out.splitlines()[-1])
+    return []
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Preflight runtime da release SAGRA")
     parser.add_argument("--release-root", required=True, help="Pasta da release")
@@ -285,6 +340,15 @@ def main() -> int:
             print("  OK")
     else:
         print("==> Import smoke ignorado (--skip-import)")
+
+    print("==> Detector facial (OpenCV)")
+    face_errors = _check_face_detector(release, args.import_timeout)
+    if face_errors:
+        for e in face_errors:
+            print(f"  ERRO: {e}")
+        errors.extend(face_errors)
+    else:
+        print("  OK")
 
     if errors:
         print(f"\nFALHA: {len(errors)} problema(s) no preflight de runtime.", file=sys.stderr)

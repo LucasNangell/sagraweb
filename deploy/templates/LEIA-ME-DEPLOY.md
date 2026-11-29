@@ -44,6 +44,12 @@ instalar-dependencias.bat
 2. O pacote já traz **`python_pkgs/`** com `pytesseract` e `Pillow` (gerado no build). A API carrega via `PYTHONPATH` — **não depende de pip no servidor** para essas duas libs.
 3. `instalar-dependencias.bat` é opcional para OCR; use se quiser atualizar o restante do `requirements.txt` (há também `wheels/` para instalação offline).
 
+**Reconhecimento facial (foto em Usuários + painel setor-moderno):**
+
+1. O pacote já traz o **OpenCV 4.x em `python_pkgs/cv2`** (`requirements-face.txt`). Como `python_pkgs` vem antes no `PYTHONPATH`, ele prevalece sobre qualquer OpenCV instalado no servidor (o OpenCV 5 removeu o detector de rosto `CascadeClassifier` e causava erro 500 no envio de foto).
+2. **Não é preciso `pip install` no servidor** para isso. O NumPy continua sendo o da instalação Python da API (o OpenCV embutido aceita NumPy 1.21+ e 2.x).
+3. A publicação valida o detector no Python de produção (`check_release_runtime.py`, etapa «Detector facial») antes de parar a API atual.
+
 **Prévia Papelaria (imagens base por modelo):**
 
 1. O JSON da prévia fica no **MySQL** (`PreviewConfigJson` em `tabPapelariaModelos`).

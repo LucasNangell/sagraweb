@@ -1,0 +1,6 @@
+# Reconhecimento facial (cadastro de foto em Usuarios + painel setor-moderno).
+# Embutido em python_pkgs/ no pacote de release (sem pip no servidor), --no-deps.
+# - OpenCV 5 removeu cv2.CascadeClassifier (detector de rosto usado pela API).
+# - 4.11.0.86 e a ultima 4.x que aceita NumPy 1.21+ E 2.x; as 4.12+ exigem NumPy>=2.
+#   Assim o NumPy da instalacao da API (pandas/ONNX) nao precisa mudar.
+opencv-python-headless==4.11.0.86

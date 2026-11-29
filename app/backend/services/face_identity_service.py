@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import logging
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ logger = logging.getLogger(__name__)
 FACE_TOKEN_TTL_SEC = 90
 MATCH_THRESHOLD = 0.72
 EMBEDDING_DIM = 128
+_MAX_IMAGE_SIDE = 1600
 
 _onnx_session = None
 _onnx_checked = False
@@ -47,14 +49,134 @@ def _decode_image(image_bytes: bytes) -> np.ndarray:
     img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
     if img is None:
         raise HTTPException(status_code=400, detail="Imagem inválida.")
+    # Fotos de celular (12MP+) deixam a detecção lenta sem ganho de precisão.
+    ih, iw = img.shape[:2]
+    longest = max(ih, iw)
+    if longest > _MAX_IMAGE_SIDE:
+        scale = _MAX_IMAGE_SIDE / float(longest)
+        img = cv2.resize(
+            img,
+            (max(1, int(iw * scale)), max(1, int(ih * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
     return img
 
 
+_FACE_ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets" / "face"
+_YUNET_SCORE_THRESHOLD = 0.8
+_MIN_FACE_PX = 80
+
+_detector_lock = threading.Lock()
+_detector_checked = False
+_haar_cascade: Any = None
+_yunet_model_path: Optional[Path] = None
+_yunet_local = threading.local()
+
+
+def _find_yunet_model() -> Optional[Path]:
+    """Modelo YuNet opcional (face_detection_yunet*.onnx) em assets/face."""
+    if not hasattr(cv2, "FaceDetectorYN"):
+        return None
+    try:
+        candidates = sorted(_FACE_ASSETS_DIR.glob("face_detection_yunet*.onnx"))
+    except OSError:
+        return None
+    return candidates[-1] if candidates else None
+
+
+def _load_haar_cascade() -> Any:
+    """Haar cascade do OpenCV 4.x. O OpenCV 5 removeu ``cv2.CascadeClassifier``."""
+    classifier_cls = getattr(cv2, "CascadeClassifier", None)
+    data_mod = getattr(cv2, "data", None)
+    haar_dir = getattr(data_mod, "haarcascades", None) if data_mod is not None else None
+    if classifier_cls is None or not haar_dir:
+        return None
+    cascade_path = Path(haar_dir) / "haarcascade_frontalface_default.xml"
+    if not cascade_path.is_file():
+        return None
+    cascade = classifier_cls(str(cascade_path))
+    if cascade.empty():
+        return None
+    return cascade
+
+
+def _ensure_detector() -> None:
+    global _detector_checked, _haar_cascade, _yunet_model_path
+    if _detector_checked:
+        return
+    with _detector_lock:
+        if _detector_checked:
+            return
+        _yunet_model_path = _find_yunet_model()
+        if _yunet_model_path is not None:
+            logger.info("Detector facial: YuNet (%s)", _yunet_model_path)
+        else:
+            try:
+                _haar_cascade = _load_haar_cascade()
+            except Exception as exc:
+                logger.error("Falha ao carregar Haar cascade facial: %s", exc)
+                _haar_cascade = None
+            if _haar_cascade is not None:
+                logger.info("Detector facial: Haar cascade (OpenCV %s)", cv2.__version__)
+            else:
+                logger.error(
+                    "Nenhum detector facial disponível no OpenCV %s: sem cv2.CascadeClassifier "
+                    "(removido no OpenCV 5) e sem modelo YuNet em %s. "
+                    "Instale opencv-python-headless<5 (ver requirements.txt).",
+                    cv2.__version__,
+                    _FACE_ASSETS_DIR,
+                )
+        _detector_checked = True
+
+
+def face_detector_backend() -> str:
+    """'yunet', 'haar' ou '' (indisponível)."""
+    _ensure_detector()
+    if _yunet_model_path is not None:
+        return "yunet"
+    if _haar_cascade is not None:
+        return "haar"
+    return ""
+
+
+def _detect_with_yunet(bgr: np.ndarray) -> list[tuple[int, int, int, int]]:
+    ih, iw = bgr.shape[:2]
+    detector = getattr(_yunet_local, "detector", None)
+    if detector is None:
+        detector = cv2.FaceDetectorYN.create(
+            str(_yunet_model_path), "", (iw, ih), _YUNET_SCORE_THRESHOLD
+        )
+        _yunet_local.detector = detector
+    detector.setInputSize((iw, ih))
+    _, faces = detector.detect(bgr)
+    if faces is None:
+        return []
+    out: list[tuple[int, int, int, int]] = []
+    for row in faces:
+        x, y, w, h = (int(round(float(v))) for v in row[:4])
+        if w >= _MIN_FACE_PX and h >= _MIN_FACE_PX:
+            out.append((max(0, x), max(0, y), w, h))
+    return out
+
+
 def _detect_face_bbox(bgr: np.ndarray) -> tuple[int, int, int, int]:
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    cascade_path = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
-    cascade = cv2.CascadeClassifier(str(cascade_path))
-    faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(80, 80))
+    backend = face_detector_backend()
+    if not backend:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Detector facial indisponível no servidor (OpenCV "
+                f"{cv2.__version__} sem CascadeClassifier). "
+                "Instale opencv-python-headless<5 no servidor da API."
+            ),
+        )
+    if backend == "yunet":
+        faces = _detect_with_yunet(bgr)
+    else:
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        faces = _haar_cascade.detectMultiScale(
+            gray, scaleFactor=1.1, minNeighbors=5, minSize=(_MIN_FACE_PX, _MIN_FACE_PX)
+        )
     if len(faces) == 0:
         raise HTTPException(status_code=400, detail="Nenhum rosto detectado na imagem.")
     # Maior face
@@ -125,8 +247,12 @@ def _try_onnx_embedding(face_bgr: np.ndarray) -> Optional[np.ndarray]:
     blob = resized.astype(np.float32) / 255.0
     blob = (blob - 0.5) / 0.5
     blob = np.transpose(blob, (2, 0, 1))[None, ...]
-    input_name = _onnx_session.get_inputs()[0].name
-    out = _onnx_session.run(None, {input_name: blob})[0]
+    try:
+        input_name = _onnx_session.get_inputs()[0].name
+        out = _onnx_session.run(None, {input_name: blob})[0]
+    except Exception as exc:
+        logger.warning("Falha no embedding ONNX facial — usando OpenCV: %s", exc)
+        return None
     vec = np.asarray(out, dtype=np.float32).reshape(-1)
     norm = np.linalg.norm(vec)
     if norm < 1e-8:
@@ -134,13 +260,15 @@ def _try_onnx_embedding(face_bgr: np.ndarray) -> Optional[np.ndarray]:
     return vec / norm
 
 
-def compute_embedding_from_bytes(image_bytes: bytes) -> np.ndarray:
-    bgr = _decode_image(image_bytes)
-    face = _crop_face(bgr)
+def _embedding_from_face(face: np.ndarray) -> np.ndarray:
     onnx_emb = _try_onnx_embedding(face)
     if onnx_emb is not None:
         return onnx_emb
     return _opencv_embedding(face)
+
+
+def compute_embedding_from_bytes(image_bytes: bytes) -> np.ndarray:
+    return _embedding_from_face(_crop_face(_decode_image(image_bytes)))
 
 
 def embedding_to_json(emb: np.ndarray) -> str:
@@ -164,12 +292,15 @@ def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def enroll_user_face(ponto: int, image_bytes: bytes) -> dict[str, Any]:
-    emb = compute_embedding_from_bytes(image_bytes)
+    face = _crop_face(_decode_image(image_bytes))
+    emb = _embedding_from_face(face)
     dest = face_images_dir() / f"{ponto}.jpg"
-    # Regrava JPEG do rosto cropeado para auditoria
-    bgr = _decode_image(image_bytes)
-    face = _crop_face(bgr)
-    cv2.imwrite(str(dest), face)
+    # Regrava JPEG do rosto cropeado para auditoria (falha aqui não impede o cadastro)
+    try:
+        if not cv2.imwrite(str(dest), face):
+            logger.warning("cv2.imwrite não gravou %s", dest)
+    except Exception as exc:
+        logger.warning("Falha ao gravar foto facial %s: %s", dest, exc)
 
     db.execute_query(
         """

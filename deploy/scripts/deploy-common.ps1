@@ -531,6 +531,24 @@ function Invoke-SafeRobocopy {
         }
         throw ('Robocopy falhou com codigo {0}: {1} -> {2}' -f $code, $Source, $Dest)
     }
+
+    # python_pkgs: bibliotecas embutidas tem subpastas com nomes de pastas mutaveis
+    # (ex.: cv2\data com o detector facial Haar). As exclusoes /XD por nome valem em
+    # qualquer nivel, entao copia python_pkgs de novo so com as exclusoes genericas.
+    $pkgSource = Join-Path $Source "python_pkgs"
+    if (Test-Path -LiteralPath $pkgSource -PathType Container) {
+        $pkgDest = Join-Path $Dest "python_pkgs"
+        $pkgXd = @("__pycache__", ".git", ".pytest_cache", ".cache")
+        $pkgLog = Join-Path $env:TEMP ("sagra_robocopy_pkgs_{0}.log" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
+        $pkgArgs = @($pkgSource, $pkgDest, $copyMode, "/Z", "/FFT", "/R:3", "/W:5", "/NP", "/NDL", "/NJS", "/NJH", "/XD") + $pkgXd + @("/UNILOG:$pkgLog")
+        Write-Host ("robocopy " + ($pkgArgs -join " ")) -ForegroundColor DarkGray
+        & robocopy @pkgArgs | Out-Host
+        $pkgCode = $LASTEXITCODE
+        if ($pkgCode -ge 8) {
+            Write-Host ("Robocopy log: {0}" -f $pkgLog) -ForegroundColor Yellow
+            throw ('Robocopy python_pkgs falhou com codigo {0}: {1} -> {2}' -f $pkgCode, $pkgSource, $pkgDest)
+        }
+    }
     return $code
 }
 
@@ -837,6 +855,21 @@ function Test-ReleaseIntegrity {
             $failed = $true
         } else {
             Write-DeployOk $c.Label
+        }
+    }
+
+    # OpenCV embutido (reconhecimento facial): se a release traz o pacote, exige o
+    # modulo nativo e o detector Haar (cv2\data ja foi perdido por exclusao /XD).
+    $pkgsDir = Join-Path $ReleasePath "python_pkgs"
+    $cvDist = @(Get-ChildItem -LiteralPath $pkgsDir -Filter "opencv_python_headless-*.dist-info" -Directory -ErrorAction SilentlyContinue)
+    if ($cvDist.Count -gt 0) {
+        $cvPyd = @(Get-ChildItem -LiteralPath (Join-Path $pkgsDir "cv2") -Filter "cv2*.pyd" -ErrorAction SilentlyContinue)
+        $haarXml = Join-Path $pkgsDir "cv2\data\haarcascade_frontalface_default.xml"
+        if ($cvPyd.Count -lt 1 -or -not (Test-Path -LiteralPath $haarXml -PathType Leaf)) {
+            Write-DeployErr "OpenCV embutido incompleto (python_pkgs\cv2: cv2*.pyd ou data\haarcascade_frontalface_default.xml)"
+            $failed = $true
+        } else {
+            Write-DeployOk "OpenCV embutido (detector facial)"
         }
     }
 

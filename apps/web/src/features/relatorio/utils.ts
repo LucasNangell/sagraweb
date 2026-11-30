@@ -1,22 +1,8 @@
-import { AVAILABLE_FIELDS, DEFAULT_SORT_BY } from "./constants";
-import type { RelatorioFilters, ReportColumn } from "./types";
+import { AVAILABLE_FIELDS } from "./constants";
+import type { ReportColumn } from "./types";
+import { buildOsSearchQueryString } from "@/api/os";
+import { buildOsHomeSearchFilters, normalizeOsSearchFilters } from "@/features/os/osSearchUtils";
 import type { OsSearchFilters } from "@/features/os/types";
-
-export function defaultRelatorioFilters(): RelatorioFilters {
-  return {
-    nrOs: "",
-    ano: "",
-    produto: "",
-    titulo: "",
-    solicitante: "",
-    situacao: [],
-    setor: [],
-    prioridade: [],
-    includeFinished: false,
-    sortBy: DEFAULT_SORT_BY,
-    sortOrder: "DESC",
-  };
-}
 
 export function getDefaultFieldSelection(): Record<string, boolean> {
   const selection: Record<string, boolean> = {};
@@ -42,75 +28,26 @@ export function getSortOptions(): { value: string; label: string }[] {
   return options;
 }
 
-export function parseStringArray(value: unknown): string[] {
-  if (Array.isArray(value)) {
-    return value.filter((v): v is string => typeof v === "string" && v.length > 0);
-  }
-  if (typeof value === "string") {
-    try {
-      const parsed = JSON.parse(value) as unknown;
-      if (Array.isArray(parsed)) {
-        return parsed.filter((v): v is string => typeof v === "string" && v.length > 0);
-      }
-    } catch {
-      return value.trim() ? [value] : [];
+/** Compartilha os critérios efetivos da busca da home com prévia e exportação. */
+export function reportSearchFilters(filters: OsSearchFilters): OsSearchFilters {
+  return normalizeOsSearchFilters(buildOsHomeSearchFilters(filters, filters));
+}
+
+export function buildReportFilters(filters: OsSearchFilters): Record<string, unknown> {
+  const params = new URLSearchParams(buildOsSearchQueryString(reportSearchFilters(filters)));
+  const lists = new Set(["nros", "anos", "produtos", "solicitantes", "categorias", "maquinas", "situacao", "setor", "prioridade", "formatos"]);
+  const result: Record<string, unknown> = { home_search: true };
+  for (const [key, value] of params) {
+    if (lists.has(key)) {
+      result[key] ??= [];
+      (result[key] as string[]).push(value);
+    } else if (["include_finished", "include_os", "include_sp", "exact_os_lookup"].includes(key)) {
+      result[key] = value === "true";
+    } else if (!["page", "limit", "fetch_all", "simple_pagination", "include_total", "sorts", "sort_by", "sort_dir"].includes(key)) {
+      result[key] = value;
     }
   }
-  return [];
-}
-
-/** Monta o objeto de filtros enviado ao POST /reports/custom (espelha getFilters legado). */
-export function buildReportFilters(filters: RelatorioFilters): Record<string, unknown> {
-  const out: Record<string, unknown> = { include_finished: filters.includeFinished };
-
-  const nrOs = filters.nrOs.trim();
-  if (nrOs) out.nr_os = nrOs;
-
-  const ano = filters.ano.trim();
-  if (ano) out.ano = ano;
-
-  if (filters.produto.trim()) out.produto = filters.produto.trim();
-  if (filters.titulo.trim()) out.titulo = filters.titulo.trim();
-  if (filters.solicitante.trim()) out.solicitante = filters.solicitante.trim();
-
-  if (filters.situacao.length > 0) out.situacao = filters.situacao;
-  if (filters.setor.length > 0) out.setor = filters.setor;
-  if (filters.prioridade.length > 0) out.prioridade = filters.prioridade;
-
-  return out;
-}
-
-/** Converte filtros do relatório para busca OS (contagem de preview). */
-export function toOsSearchFiltersForPreview(filters: RelatorioFilters): OsSearchFilters {
-  const parseOptionalInt = (raw: string): number | undefined => {
-    const trimmed = raw.trim();
-    if (!trimmed) return undefined;
-    const n = Number.parseInt(trimmed, 10);
-    return Number.isNaN(n) ? undefined : n;
-  };
-
-  return {
-    nrOs: parseOptionalInt(filters.nrOs),
-    ano: parseOptionalInt(filters.ano),
-    anoMode: "specific",
-    anos: [],
-    produto: filters.produto.trim(),
-    produtos: [],
-    titulo: filters.titulo.trim(),
-    processo: "",
-    solicitante: filters.solicitante.trim(),
-    solicitantes: [],
-    categorias: [],
-    maquinas: [],
-    situacao: filters.situacao,
-    setor: filters.setor,
-    prioridade: filters.prioridade,
-    includeFinished: filters.includeFinished,
-    includeOs: true,
-    includeSp: true,
-    page: 1,
-    limit: 1,
-  };
+  return result;
 }
 
 export function buildSelectedColumns(

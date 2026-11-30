@@ -1,27 +1,22 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-
-import { searchOs } from "@/api/os";
+import { apiUrl } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
-import {
-  buildOsHomeSearchFilters,
-  normalizeOsSearchFilters,
-} from "@/features/os/osSearchUtils";
-import type { RelatorioFilters } from "@/features/relatorio/types";
-import { toOsSearchFiltersForPreview } from "@/features/relatorio/utils";
+import type { OsSearchFilters } from "@/features/os/types";
+import { buildReportFilters, reportSearchFilters } from "@/features/relatorio/utils";
 
-export function useReportPreviewCount(filters: RelatorioFilters) {
-  const base = toOsSearchFiltersForPreview(filters);
-  const osFilters = normalizeOsSearchFilters(
-    buildOsHomeSearchFilters(base, {
-      nrOs: base.nrOs,
-      titulo: base.titulo ?? "",
-    }),
-  );
+export function useReportPreviewCount(filters: OsSearchFilters) {
+  const osFilters = reportSearchFilters(filters);
   return useQuery({
     queryKey: queryKeys.relatorio.previewCount(osFilters),
     queryFn: async ({ signal }) => {
-      const data = await searchOs(osFilters, { signal });
-      return data.meta?.total_records ?? data.data?.length ?? 0;
+      const response = await fetch(apiUrl("/reports/preview-count"), {
+        method: "POST", credentials: "include", signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildReportFilters(filters)),
+      });
+      if (!response.ok) throw new Error("Falha ao contar registros");
+      const data = await response.json() as { count: number };
+      return data.count;
     },
     staleTime: 0,
     retry: 1,

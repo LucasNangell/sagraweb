@@ -1,7 +1,8 @@
 from fastapi import APIRouter, HTTPException, Body
 from fastapi.responses import HTMLResponse, StreamingResponse
 from typing import List, Optional, Any, Dict, Union
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from services.os_search_service import OS_SEARCH_MAX_LIMIT, execute_os_search
 from database import db
 import logging
 import datetime
@@ -24,92 +25,157 @@ class ReportRequest(BaseModel):
     sort_by: Optional[str] = None
     sort_order: Optional[str] = "DESC"
 
+
+class HomeSearchFilters(BaseModel):
+    nr_os: Optional[int] = None
+    nros: List[int] = Field(default_factory=list)
+    anos: List[int] = Field(default_factory=list)
+    produtos: List[str] = Field(default_factory=list)
+    titulo: Optional[str] = None
+    solicitantes: List[str] = Field(default_factory=list)
+    situacao: List[str] = Field(default_factory=list)
+    setor: List[str] = Field(default_factory=list)
+    prioridade: List[str] = Field(default_factory=list)
+    processo: Optional[str] = None
+    categorias: List[str] = Field(default_factory=list)
+    maquinas: List[str] = Field(default_factory=list)
+    formatos: List[str] = Field(default_factory=list)
+    papel: Optional[str] = None
+    cores: Optional[str] = None
+    acabamento: Optional[str] = None
+    observacao: Optional[str] = None
+    data_entrada_de: Optional[str] = None
+    data_entrada_ate: Optional[str] = None
+    include_finished: bool = True
+    include_os: bool = True
+    include_sp: bool = True
+    exact_os_lookup: bool = False
+
+
+def _home_search_report_keys(filters: dict) -> list:
+    """Usa a mesma busca da home para selecionar os protocolos do relatório."""
+    from pydantic import ValidationError
+    try:
+        search = HomeSearchFilters.model_validate(filters).model_dump()
+        # O atalho exato da API ignora parte dos filtros, aplicados localmente na home.
+        search['exact_os_lookup'] = False
+        keys = set()
+        page = 1
+        while True:
+            result = execute_os_search(**search, page=page, limit=OS_SEARCH_MAX_LIMIT,
+                                       simple_pagination=True, include_total=False)
+            for row in result.get('data') or []:
+                if row.get('nr_os') is not None and row.get('ano') is not None:
+                    keys.add((int(row['nr_os']), int(row['ano'])))
+            if not result.get('meta', {}).get('has_next'):
+                break
+            if page >= 100:
+                raise ValueError('O relatório excede o limite de registros; refine os filtros.')
+            page += 1
+        return sorted(keys)
+    except (ValidationError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
 def fetch_report_data(req: ReportRequest) -> List[dict]:
     # 1. Build Query
     select_parts = []
     for col in req.columns:
         select_parts.append(f"{col.db_field} AS `{col.label}`")
-    
+
     base_query = """
         FROM tabProtocolos AS p
         LEFT JOIN tabDetalhesServico AS d ON (p.NroProtocolo = d.NroProtocoloLinkDet) AND (p.AnoProtocolo = d.AnoProtocoloLinkDet)
         LEFT JOIN tabAndamento AS a ON (p.NroProtocolo = a.NroProtocoloLink) AND (p.AnoProtocolo = a.AnoProtocoloLink)
         LEFT JOIN tabMidiaDigital AS md ON (p.NroProtocolo = md.NroProtocoloLinkMidia) AND (p.AnoProtocolo = md.AnoProtocoloLinkMidia)
     """
-    
+
     filters = " WHERE a.UltimoStatus = 1"
     params = {}
-    
-    # Apply Filters (Same logic as search_os)
+
     f = req.filters
-    if isinstance(f.get('include_finished'), str):
-            include_finished = f.get('include_finished').lower() == 'true'
+    if f.get('home_search') is True:
+        base_query = base_query.replace('LEFT JOIN tabAndamento AS a ON (p.NroProtocolo = a.NroProtocoloLink) AND (p.AnoProtocolo = a.AnoProtocoloLink)', 'LEFT JOIN tabAndamento AS a ON (p.NroProtocolo = a.NroProtocoloLink) AND (p.AnoProtocolo = a.AnoProtocoloLink) AND a.UltimoStatus = 1')
+        filters = ' WHERE 1=1'
+        keys = _home_search_report_keys(f)
+        if not keys:
+            return []
+        placeholders = []
+        for i, (nr_os, ano) in enumerate(keys):
+            placeholders.append(f"(%(nr_{i})s, %(ano_{i})s)")
+            params[f'nr_{i}'] = nr_os
+            params[f'ano_{i}'] = ano
+        filters += f" AND (p.NroProtocolo, p.AnoProtocolo) IN ({', '.join(placeholders)})"
     else:
-            include_finished = bool(f.get('include_finished'))
-            
-    if not include_finished:
-        filters += " AND a.SituacaoLink NOT IN ('Entregue', 'Cancelada', 'Cancelado')"
+        # Apply Filters (Same logic as search_os)
+        f = req.filters
+        if isinstance(f.get('include_finished'), str):
+                include_finished = f.get('include_finished').lower() == 'true'
+        else:
+                include_finished = bool(f.get('include_finished'))
 
-    if f.get('nr_os'):
-        filters += " AND p.NroProtocolo = %(nr_os)s"
-        params['nr_os'] = f.get('nr_os')
-    if f.get('ano'):
-        filters += " AND p.AnoProtocolo = %(ano)s"
-        params['ano'] = f.get('ano')
-    if f.get('produto'):
-        filters += " AND d.TipoPublicacaoLink LIKE %(produto)s"
-        params['produto'] = f"%{f.get('produto')}%"
-    if f.get('titulo'):
-        filters += " AND d.Titulo LIKE %(titulo)s"
-        params['titulo'] = f"%{f.get('titulo')}%"
-    if f.get('solicitante'):
-        filters += " AND p.NomeUsuario LIKE %(solicitante)s"
-        params['solicitante'] = f"%{f.get('solicitante')}%"
+        if not include_finished:
+            filters += " AND a.SituacaoLink NOT IN ('Entregue', 'Cancelada', 'Cancelado')"
 
-    # List filters
-    situacao = f.get('situacao')
-    if situacao:
-        if isinstance(situacao, str): situacao = [situacao]
-        if len(situacao) > 0:
-            clean_list = [s for s in situacao if s] # Basic cleanup
-            if clean_list:
-                placeholders = ', '.join([f'%(situacao_{i})s' for i in range(len(clean_list))])
-                filters += f" AND a.SituacaoLink IN ({placeholders})"
-                for i, s in enumerate(clean_list):
-                    params[f'situacao_{i}'] = s
+        if f.get('nr_os'):
+            filters += " AND p.NroProtocolo = %(nr_os)s"
+            params['nr_os'] = f.get('nr_os')
+        if f.get('ano'):
+            filters += " AND p.AnoProtocolo = %(ano)s"
+            params['ano'] = f.get('ano')
+        if f.get('produto'):
+            filters += " AND d.TipoPublicacaoLink LIKE %(produto)s"
+            params['produto'] = f"%{f.get('produto')}%"
+        if f.get('titulo'):
+            filters += " AND d.Titulo LIKE %(titulo)s"
+            params['titulo'] = f"%{f.get('titulo')}%"
+        if f.get('solicitante'):
+            filters += " AND p.NomeUsuario LIKE %(solicitante)s"
+            params['solicitante'] = f"%{f.get('solicitante')}%"
 
-    setor = f.get('setor')
-    if setor:
-        if isinstance(setor, str): setor = [setor]
-        if len(setor) > 0:
-            clean_list = [s for s in setor if s]
-            if clean_list:
-                placeholders = ', '.join([f'%(setor_{i})s' for i in range(len(clean_list))])
-                filters += f" AND a.SetorLink IN ({placeholders})"
-                for i, s in enumerate(clean_list):
-                    params[f'setor_{i}'] = s
-    
-    prioridade = f.get('prioridade')
-    if prioridade:
-        if isinstance(prioridade, str): prioridade = [prioridade]
-        if len(prioridade) > 0:
-            clean_list = [s for s in prioridade if s]
-            if clean_list:
-                placeholders = ', '.join([f'%(prio_{i})s' for i in range(len(clean_list))])
-                filters += f" AND p.EntregPrazoLink IN ({placeholders})"
-                for i, s in enumerate(clean_list):
-                    params[f'prio_{i}'] = s
-    
+        # List filters
+        situacao = f.get('situacao')
+        if situacao:
+            if isinstance(situacao, str): situacao = [situacao]
+            if len(situacao) > 0:
+                clean_list = [s for s in situacao if s] # Basic cleanup
+                if clean_list:
+                    placeholders = ', '.join([f'%(situacao_{i})s' for i in range(len(clean_list))])
+                    filters += f" AND a.SituacaoLink IN ({placeholders})"
+                    for i, s in enumerate(clean_list):
+                        params[f'situacao_{i}'] = s
+
+        setor = f.get('setor')
+        if setor:
+            if isinstance(setor, str): setor = [setor]
+            if len(setor) > 0:
+                clean_list = [s for s in setor if s]
+                if clean_list:
+                    placeholders = ', '.join([f'%(setor_{i})s' for i in range(len(clean_list))])
+                    filters += f" AND a.SetorLink IN ({placeholders})"
+                    for i, s in enumerate(clean_list):
+                        params[f'setor_{i}'] = s
+
+        prioridade = f.get('prioridade')
+        if prioridade:
+            if isinstance(prioridade, str): prioridade = [prioridade]
+            if len(prioridade) > 0:
+                clean_list = [s for s in prioridade if s]
+                if clean_list:
+                    placeholders = ', '.join([f'%(prio_{i})s' for i in range(len(clean_list))])
+                    filters += f" AND p.EntregPrazoLink IN ({placeholders})"
+                    for i, s in enumerate(clean_list):
+                        params[f'prio_{i}'] = s
+
     # Ordering
     sort_by = req.sort_by
     sort_order = req.sort_order if req.sort_order in ['ASC', 'DESC'] else 'DESC'
-    
+
     if sort_by and sort_by.strip():
          # Basic sanitization to prevent injection if it's not a known field
          # Ideally we validate against a whitelist of columns, but for now specific characters check
          # or rely on frontend sending valid "table.column"
          safe_sort = sort_by.replace(';', '').replace('DROP', '').replace('DELETE', '').strip()
-         
+
          # Special case: default composite sort
          if 'Num' in safe_sort or 'Ano' in safe_sort:
              order_by = f" ORDER BY {safe_sort} {sort_order}"
@@ -119,8 +185,13 @@ def fetch_report_data(req: ReportRequest) -> List[dict]:
         order_by = " ORDER BY p.AnoProtocolo DESC, p.NroProtocolo DESC, p.DataEntrada DESC"
 
     full_query = f"SELECT {', '.join(select_parts)} {base_query} {filters} {order_by}"
-    
+
     return db.execute_query(full_query, params)
+
+
+@router.post("/reports/preview-count")
+def report_preview_count(filters: Dict[str, Any] = Body(...)):
+    return {"count": len(_home_search_report_keys(filters))}
 
 
 @router.post("/reports/custom")
@@ -128,6 +199,8 @@ def generate_custom_report(req: ReportRequest):
     try:
         rows = fetch_report_data(req)
         return HTMLResponse(content=render_report_html(rows, req.columns, req.generated_by))
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error generating HTML report: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -136,35 +209,35 @@ def generate_custom_report(req: ReportRequest):
 def generate_custom_report_xlsx(req: ReportRequest):
     try:
         rows = fetch_report_data(req)
-        
+
         # Create Excel
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = "Relatório"
-        
+
         # Headers
         header_font = Font(bold=True, color="FFFFFF")
         header_fill = PatternFill(start_color="4CAF50", end_color="4CAF50", fill_type="solid")
-        
+
         for col_idx, col in enumerate(req.columns, 1):
             cell = ws.cell(row=1, column=col_idx, value=col.label)
             cell.font = header_font
             cell.fill = header_fill
             cell.alignment = Alignment(horizontal='center')
-            
+
         # Data
         for row_idx, row_data in enumerate(rows, 2):
             for col_idx, col in enumerate(req.columns, 1):
                 val = row_data.get(col.label)
-                
+
                 # Format dates
                 if isinstance(val, (datetime.date, datetime.datetime)):
-                     # Excel handles date objects natively if we keep them as objects, 
+                     # Excel handles date objects natively if we keep them as objects,
                      # but string format is safer for consistency unless we set number_format
                      val = val.strftime("%d/%m/%Y")
-                     
+
                 ws.cell(row=row_idx, column=col_idx, value=val)
-        
+
         # Auto-adjust column widths
         for col in ws.columns:
             max_length = 0
@@ -182,15 +255,17 @@ def generate_custom_report_xlsx(req: ReportRequest):
         output = BytesIO()
         wb.save(output)
         output.seek(0)
-        
+
         filename = f"Relatorio_Sagra_{datetime.datetime.now().strftime('%Y%m%d_%H%M')}.xlsx"
-        
+
         headers = {
             'Content-Disposition': f'attachment; filename="{filename}"'
         }
-        
+
         return StreamingResponse(output, headers=headers, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error generating XLSX report: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -212,25 +287,25 @@ def render_report_html(rows: List[dict], columns: List[ReportColumn], user: str)
         body { margin: 0; -webkit-print-color-adjust: exact; }
     }
     """
-    
+
     headers = "".join([f"<th>{col.label}</th>" for col in columns])
-    
+
     rows_html = ""
     for row in rows:
         cells = ""
         for col in columns:
             val = row.get(col.label)
-            
+
             # Format dates nicely
             if isinstance(val, datetime.date) or isinstance(val, datetime.datetime):
                 val = val.strftime("%d/%m/%Y")
-            
+
             # None to empty
             if val is None: val = ""
-            
+
             cells += f"<td>{val}</td>"
         rows_html += f"<tr>{cells}</tr>"
-        
+
     date_str = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
     user_str = f"Gerado por: {user} - " if user else ""
     total = len(rows)

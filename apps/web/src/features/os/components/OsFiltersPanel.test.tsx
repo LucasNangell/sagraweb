@@ -56,6 +56,17 @@ describe("OsFiltersPanel layout responsivo", () => {
     });
   });
 
+  it("usa estado independente e aceita vários números de OS", () => {
+    const onPatch = vi.fn();
+    const reportFilters = { ...defaultOsFilters(), nrOs: 111, nrOsList: [111, 222] };
+    renderPanel(onPatch, vi.fn(), { filtersOverride: reportFilters });
+    const input = screen.getByTestId("os-filters-nr-os");
+    expect(input).toHaveValue("111, 222");
+    fireEvent.change(input, { target: { value: "111, 222, 333" } });
+    expect(onPatch).toHaveBeenCalledWith({ nrOs: 111, nrOsList: [111, 222, 333], page: 1 });
+    expect(useOsFiltersStore.getState().filters.nrOs).toBeUndefined();
+  });
+
   it("declara container de filtros e permite wrap dos grupos", () => {
     const { container } = renderPanel();
     const section = container.querySelector("section");

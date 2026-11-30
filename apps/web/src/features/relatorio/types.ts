@@ -1,19 +1,5 @@
 export type RelatorioSortOrder = "ASC" | "DESC";
 
-export interface RelatorioFilters {
-  nrOs: string;
-  ano: string;
-  produto: string;
-  titulo: string;
-  solicitante: string;
-  situacao: string[];
-  setor: string[];
-  prioridade: string[];
-  includeFinished: boolean;
-  sortBy: string;
-  sortOrder: RelatorioSortOrder;
-}
-
 export interface ReportColumn {
   id: string;
   label: string;

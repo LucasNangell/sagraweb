@@ -39,6 +39,7 @@ import { PRIORIDADE_OPTIONS } from "../types";
 import type { OsSearchFilters, SavedFilter } from "../types";
 
 interface OsFiltersPanelProps {
+  filtersOverride?: OsSearchFilters;
   onRefresh: () => void;
   isFetching?: boolean;
   savedFilters: SavedFilter[];
@@ -52,6 +53,7 @@ interface OsFiltersPanelProps {
 }
 
 export function OsFiltersPanel({
+  filtersOverride,
   onRefresh,
   isFetching,
   savedFilters,
@@ -63,7 +65,8 @@ export function OsFiltersPanel({
   onOpenSettings,
   onSaveCurrentFilters,
 }: OsFiltersPanelProps) {
-  const filters = useOsFiltersStore((s) => s.filters);
+  const homeFilters = useOsFiltersStore((s) => s.filters);
+  const filters = filtersOverride ?? homeFilters;
   const [mobileExpanded, setMobileExpanded] = useState(false);
 
   const [productsOpen, setProductsOpen] = useState(false);

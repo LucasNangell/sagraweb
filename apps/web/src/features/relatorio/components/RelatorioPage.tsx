@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { useReportPreviewCount } from "@/api/hooks/useRelatorioQueries";
 import { useSavedFilters } from "@/api/hooks/useSavedFilters";
@@ -9,25 +9,29 @@ import {
   openReportHtml,
 } from "@/api/reports";
 import { useAuthStore } from "@/features/auth/authStore";
-import type { SavedFilter } from "@/features/os/types";
+import type { OsSearchFilters, SavedFilter } from "@/features/os/types";
+import { getTextFilterMinLengthHint } from "@/features/os/filterStatus";
+import { defaultOsFilters } from "@/features/os/osFiltersStore";
+import { savedFilterToOsPatch } from "@/features/os/savedFilterApply";
+import { OsFiltersPanel } from "@/features/os/components/OsFiltersPanel";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { DEFAULT_SORT_BY } from "../constants";
-import type { RelatorioFilters, ReportFormat, ReportRequest } from "../types";
+import type { ReportFormat, ReportRequest, RelatorioSortOrder } from "../types";
 import {
   buildReportFilters,
   buildSelectedColumns,
-  defaultRelatorioFilters,
   getDefaultFieldSelection,
-  parseStringArray,
 } from "../utils";
 import { RelatorioColumnsPanel } from "./RelatorioColumnsPanel";
-import { RelatorioFiltersPanel } from "./RelatorioFiltersPanel";
+import { getSortOptions } from "../utils";
 
 export function RelatorioPage() {
   const user = useAuthStore((s) => s.user);
   const ponto = user?.ponto != null ? String(user.ponto) : "";
 
-  const [filters, setFilters] = useState<RelatorioFilters>(defaultRelatorioFilters);
+  const [filters, setFilters] = useState<OsSearchFilters>(defaultOsFilters);
+  const [sortBy, setSortBy] = useState(DEFAULT_SORT_BY);
+  const [sortOrder, setSortOrder] = useState<RelatorioSortOrder>("DESC");
   const [fieldSelection, setFieldSelection] = useState(getDefaultFieldSelection);
   const [savedFilterId, setSavedFilterId] = useState("");
   const [generatingFormat, setGeneratingFormat] = useState<ReportFormat | null>(
@@ -37,53 +41,21 @@ export function RelatorioPage() {
 
   const savedFiltersQuery = useSavedFilters(ponto || null);
 
-  const debouncedTextFilters = useDebouncedValue(
-    {
-      nrOs: filters.nrOs,
-      ano: filters.ano,
-      produto: filters.produto,
-      titulo: filters.titulo,
-      solicitante: filters.solicitante,
-    },
-    450,
-  );
-  const debouncedChoiceFilters = useDebouncedValue(
-    {
-      situacao: filters.situacao,
-      setor: filters.setor,
-      prioridade: filters.prioridade,
-    },
-    200,
-  );
-  const previewFilters = useMemo(
-    (): RelatorioFilters => ({
-      ...filters,
-      ...debouncedTextFilters,
-      ...debouncedChoiceFilters,
-    }),
-    [filters, debouncedTextFilters, debouncedChoiceFilters],
-  );
+  const previewFilters = useDebouncedValue(filters, 450);
   const previewQuery = useReportPreviewCount(previewFilters);
 
-  const patchFilters = useCallback((patch: Partial<RelatorioFilters>) => {
+  const patchFilters = useCallback((patch: Partial<OsSearchFilters>) => {
     setFilters((prev) => ({ ...prev, ...patch }));
     setSavedFilterId("");
   }, []);
 
   const clearFilters = useCallback(() => {
-    setFilters((prev) => ({
-      ...defaultRelatorioFilters(),
-      ano: prev.ano,
-    }));
+    setFilters(defaultOsFilters());
     setSavedFilterId("");
   }, []);
 
   const applySavedFilter = useCallback((filter: SavedFilter) => {
-    setFilters({
-      ...defaultRelatorioFilters(),
-      situacao: parseStringArray(filter.situacoes),
-      setor: parseStringArray(filter.setores),
-    });
+    setFilters((prev) => ({ ...prev, ...savedFilterToOsPatch(filter) }));
     setSavedFilterId(String(filter.id));
   }, []);
 
@@ -111,6 +83,11 @@ export function RelatorioPage() {
   };
 
   const buildPayload = (): ReportRequest | null => {
+    const textHint = getTextFilterMinLengthHint(filters);
+    if (textHint) {
+      setActionError(textHint);
+      return null;
+    }
     const columns = buildSelectedColumns(fieldSelection);
     if (columns.length === 0) {
       setActionError("Selecione pelo menos um campo para o relatório.");
@@ -121,8 +98,8 @@ export function RelatorioPage() {
       filters: buildReportFilters(filters),
       columns,
       generated_by: ponto || "Usuário",
-      sort_by: filters.sortBy || DEFAULT_SORT_BY,
-      sort_order: filters.sortOrder,
+      sort_by: sortBy || DEFAULT_SORT_BY,
+      sort_order: sortOrder,
     };
   };
 
@@ -161,16 +138,27 @@ export function RelatorioPage() {
       : null;
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto md:h-full md:overflow-hidden">
-      <RelatorioFiltersPanel
-        filters={filters}
+    <div className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto md:h-full">
+      <OsFiltersPanel
+        filtersOverride={filters}
         onPatchFilters={patchFilters}
-        onClearFilters={clearFilters}
+        onResetFilters={clearFilters}
         savedFilters={savedFiltersQuery.data ?? []}
         savedFilterId={savedFilterId}
         onSavedFilterChange={handleSavedFilterChange}
-        savedFiltersLoading={savedFiltersQuery.isLoading && !savedFiltersQuery.data}
+        titleStatus="Filtros do Relatório"
+        onRefresh={() => void previewQuery.refetch()}
+        isFetching={previewQuery.isFetching}
       />
+      <div className="flex flex-wrap gap-3 rounded-lg border border-sagra-border bg-white px-3 py-2 text-sm">
+        <label>Ordenar por <select className="rounded border border-sagra-border p-1" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+          <option value={DEFAULT_SORT_BY}>Número OS</option>
+          {getSortOptions().filter((option) => option.value !== DEFAULT_SORT_BY).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select></label>
+        <label>Ordem <select className="rounded border border-sagra-border p-1" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as RelatorioSortOrder)}>
+          <option value="DESC">Decrescente</option><option value="ASC">Crescente</option>
+        </select></label>
+      </div>
 
       <RelatorioColumnsPanel
         fieldSelection={fieldSelection}

@@ -1,7 +1,8 @@
 # Plano — Otimização da sincronia MDB ↔ MySQL
 
-**Data:** 2026-11-30 (rev. 3: Fase 0 incorporada; fila de eventos via Data Macros em `.accdb` e
-via Sub VBA nos clientes; roteiro de teste nas cópias de `C:\_SAGRA`)
+**Data:** 2026-11-30 (rev. 4: abordagem escolhida — os clientes `.mdb` registram as alterações
+numa tabela de eventos no MySQL, e triggers do MySQL cobrem o sentido inverso; ver seção 5.
+Data Macros/`.accdb` descartadas)
 **Status:** proposta para análise (nenhuma alteração de código ou de banco foi feita)
 **Escopo:** serviço `SAGRA-SyncAndamentos` e demais acessos aos MDBs (monitor, dual-write da API)
 
@@ -112,7 +113,8 @@ Verificado em 2026-11-30 (DAO somente leitura):
 
 - Cada front-end tem ~33–34 formulários e 16–17 módulos VBA.
 - O front-end em `.accdb` mostra que o Access dos usuários já é 2010 ou superior (há também
-  `SAGRA 2 64bits ... .accdb` no share), ou seja, **Data Macros são suportadas pelos clientes**.
+  `SAGRA 2 64bits ... .accdb` no share). Mesmo assim, os clientes não podem ser convertidos para
+  `.accdb` (o teste de conversão não funcionou corretamente), o que descarta as Data Macros.
 - A API/sync em DEV já usam as cópias locais (`config/config.development.json` aponta para
   `c:\_sagra\Sagra Base - ... .mdb`).
 
@@ -264,214 +266,21 @@ Access só quando há mudança real, latência de 1–2 s para andamentos recent
 - Tabela pequena que registra *o que mudou e onde*; o sync lê `WHERE Id > último_id` (busca pela
   chave primária, ~0,003 s), guarda no MySQL o último Id processado e lê só as linhas alteradas.
 - Vantagens: captura exclusões e não depende de relógio nem do campo `Data` digitado.
-- Quem grava na fila define a confiabilidade: o motor do Access via Data Macros (2.5) ou uma Sub
-  VBA chamada pelos front-ends (2.6). As duas usam a mesma tabela e o mesmo relé no sync.
+- **Substituída** pela tabela `sync_eventos` no MySQL (seção 5): a fila fica fora do arquivo
+  Access, então o sync não precisa abrir o MDB só para saber se algo mudou.
 
-#### 2.5 Fila de eventos no motor do Access (back-end `.accdb` com Data Macros) — **recomendada**
+#### 2.5 Data Macros em back-end `.accdb` — **descartada** (decisão de 2026-11-30)
 
-Objetivo (proposta do usuário): o sync deixa de consultar as tabelas do MDB o tempo todo e passa
-a olhar só uma **tabela de eventos** pequena; quando aparece um evento, ele lê **apenas a linha
-alterada** no banco Access, pela chave primária.
+- Um `.accdb` auxiliar só com tabelas vinculadas não detecta nada: o Access não permite Data
+  Macros em tabela vinculada, e as gravações dos usuários vão direto para o `.mdb`, sem passar
+  pelo auxiliar. Data Macros também não chamam ODBC/VBA, então não enviariam nada ao MySQL.
+- Para funcionar, seria preciso converter os back-ends (e, na prática, os clientes) para `.accdb`.
+  Os clientes não podem ser convertidos: o teste de conversão de um cliente não funcionou
+  corretamente.
 
-##### Por que um `.accdb` auxiliar só com tabelas vinculadas **não funciona**
+#### 2.6 Fila de eventos gravada pelos clientes `.mdb` no MySQL — **escolhida**
 
-- Data Macros ficam gravadas **na definição da tabela, dentro do arquivo onde a tabela existe**.
-  O Access não permite criar Data Macros em tabela vinculada.
-- Quem grava é o front-end de cada usuário, direto no `.mdb` do share. Essas gravações **nunca
-  passam** pelo `.accdb` auxiliar, então ele não teria como perceber a mudança — teria de
-  consultar o `.mdb` periodicamente, o que só mudaria o polling de lugar.
-- Data Macros também não gravam em tabelas vinculadas nem em outro arquivo, e não chamam VBA nem
-  ODBC: elas **não conseguem enviar nada direto para o MySQL**.
-
-Conclusão: a detecção precisa acontecer **no arquivo onde os dados estão gravados**. Daí a
-proposta abaixo.
-
-##### Arquitetura proposta
-
-```
- Usuários (front-end Access)          Web (mdb_writer)
-            │  grava                          │ grava
-            ▼                                 ▼
- ┌────────────────────────────────────────────────────────────┐
- │  Sagra Base - OS Atual.accdb   (back-end convertido)        │
- │   tabAndamento / tabProtocolos / tabDetalhesServico          │
- │      └─ Data Macros After Insert / After Update / After Delete│
- │             └─ CreateRecord em tabSyncFila (mesmo arquivo,   │
- │                 mesma transação)                              │
- └────────────────────────────────────────────────────────────┘
-            │  1 consulta/s:  SELECT ... FROM tabSyncFila WHERE Id > ?   (busca pela PK)
-            ▼
- Sync (relé)  ──► MySQL: tabela sync_mdb_eventos (fila monitorada pelo sync)
-            │
-            └─ para cada evento: lê SÓ a linha alterada no Access pela PK
-               e aplica as MESMAS regras de hoje (tombstones, baseline,
-               trava de exclusões, 3 confirmações estáveis, NULL guard…)
-```
-
-1. **Converter o back-end inteiro** `Sagra Base - OS Atual.mdb` → `.accdb` (e o da Papelaria),
-   em vez de separar só as 3 tabelas. Separar quebraria as relações com integridade imposta que
-   essas tabelas têm com `tabSetor`, `tabSituacao`, `tabCategorias`, `tabMaquinas` etc.
-   (relações não atravessam arquivos).
-2. **Criar `tabSyncFila`** no mesmo `.accdb`:
-
-   | Campo | Tipo | Observação |
-   |---|---|---|
-   | `Id` | AutoNumeração (PK) | ordem de chegada |
-   | `Tabela` | Texto 30 | `tabAndamento`, `tabProtocolos`, `tabDetalhesServico` |
-   | `Operacao` | Texto 1 | `I`, `U`, `D` |
-   | `Chave` | Texto 30 | `CodStatus` ou `Nro/Ano` |
-   | `ChaveAnterior` | Texto 30 | preenchido quando a chave muda (U) ou na exclusão (D) |
-   | `DataHora` | Data/Hora, padrão `Now()` | só informativo (relógio do cliente) |
-
-3. **Data Macros** em cada uma das 3 tabelas (Design da tabela → Criar Macros de Dados):
-   - *Após Inserção*: `CriarRegistro em tabSyncFila` com `Tabela`, `Operacao="I"`,
-     `Chave=[CodStatus]` (ou `[NroProtocolo] & "/" & [AnoProtocolo]`).
-   - *Após Atualização*: idem com `"U"` e `ChaveAnterior=[Antigo].[CodStatus]`. Opcional: usar
-     `Atualizado("Campo")` para não gerar evento quando só `UltimoStatus` mudou (o próprio sync
-     grava esse campo).
-   - *Após Exclusão*: `"D"`, `Chave=[Antigo].[CodStatus]`.
-   - O evento é gravado pelo motor do banco na mesma operação: vale para formulário, consulta de
-     atualização, VBA, edição direta na folha de dados e — a confirmar no teste — gravações via
-     ODBC/pyodbc.
-4. **Relé no sync** (mesmo processo do serviço, sem nada instalado nos PCs):
-   - a cada ~1 s: `SELECT * FROM tabSyncFila WHERE Id > ? ORDER BY Id` (busca pela PK, custo
-     medido de ~0,003 s);
-   - copia os eventos para a tabela MySQL `sync_mdb_eventos` (chave única `arquivo + Id`, logo
-     repetir uma cópia não duplica nada) e guarda o último `Id` lido em uma tabela de controle;
-   - o processamento consome `sync_mdb_eventos`, lê a linha atual no Access pela chave e aplica as
-     regras atuais. Para exclusões, confirma a ausência pela PK antes de seguir o fluxo de
-     tombstone/trava de segurança.
-   - Uma vez por noite, o sync apaga da `tabSyncFila` os eventos já processados há mais de 7 dias.
-5. **Por que o envio ao MySQL não é feito pelos próprios PCs**: exigiria driver MySQL ODBC e
-   credenciais do banco em cada cliente (~24 máquinas), deixaria o formulário lento ou com erro
-   quando o MySQL estivesse fora, e a gravação no Access e no MySQL não ficaria na mesma
-   transação. O relé no servidor mantém um único ponto de acesso, com retentativa.
-
-##### Cuidados de integridade
-
-- **Lacunas de AutoNumeração com usuários simultâneos**: o usuário A recebe `Id 101`, o B recebe
-  `102` e confirma primeiro; se o relé ler 102 e avançar o cursor, o 101 confirmado depois seria
-  pulado. Mitigação: reler sempre os últimos ~200 Ids / 2 minutos antes do cursor e descartar o
-  que já existe em `sync_mdb_eventos` (chave única).
-- **Eco das gravações do sync/web**: quando o sync ou o `mdb_writer` grava no Access, também nasce
-  um evento. Ao processá-lo, a linha estará igual ao MySQL/baseline e será ignorada (regra atual
-  de "iguais → nada a fazer"). Opcional: filtrar `UltimoStatus` com `Atualizado()`.
-- **Rede de segurança**: a varredura completa (Fase 1, item 3) continua, em frequência baixa
-  (a cada 1 h e de madrugada), para cobrir eventos perdidos (restauração de backup, fila apagada,
-  macro desativada, falha no relé).
-- **Compactar e Reparar** preserva as Data Macros, mas o teste deve confirmar.
-
-##### Compatibilidade e impacto
-
-- Clientes: Access 2010 ou superior (já é o caso, pelo front-end `.accdb`). Access 2007 abriria as
-  tabelas com macros só para leitura.
-- Front-ends: revincular as tabelas para o novo arquivo `.accdb`. O front-end `.mdb` (Jet 4.0)
-  aberto no Access 2010+ também pode vincular a `.accdb`, mas isso deve ser confirmado no teste;
-  o caminho mais seguro é distribuir o front-end `.accdb`.
-- Sistema web: trocar os caminhos em `config/config.json` (e os padrões em
-  `app/backend/config_manager.py`, linhas 52–55), além de `BackupMdb.py` (caminhos fixos). O driver
-  ODBC já usado (`Microsoft Access Driver (*.mdb, *.accdb)`) abre `.accdb` sem mudança de código.
-  O arquivo de bloqueio passa de `.ldb` para `.laccdb` (o monitor só cita `.ldb` em mensagem).
-- Outros consumidores dos arquivos (relatórios, Power BI, planilhas) precisam ser levantados antes
-  da troca.
-
-##### Resultado esperado
-
-| | Hoje | Com a fila de eventos |
-|---|---|---|
-| Consultas do sync ao MDB | 4 consultas completas por ciclo (~0,2 s) + `SELECT *` a cada 5 s | 1 consulta mínima por segundo + 1 leitura por PK por linha alterada |
-| Latência MDB → MySQL | 1 ciclo para andamentos de até 15 dias; ≥15 s para Protocolos/Detalhes; **nunca** para retroativos | ~1–2 s para qualquer alteração (Protocolos/Detalhes ainda respeitam as 3 confirmações estáveis) |
-| Exclusões | comparação de conjuntos a cada ciclo | evento explícito `D`, confirmado pela PK |
-
-#### 2.6 Alternativa: Sub VBA nos clientes, chamada nos pontos que salvam (sem converter o `.mdb`)
-
-Ideia: uma Sub pública nos front-ends, chamada em cada ponto que grava nas 3 tabelas, que
-informa **o que mudou e onde** (tabela, operação, chave). Não envia os dados: o sync continua
-lendo a linha verdadeira no Access pela chave e aplicando as mesmas regras.
-
-##### Três formas de o cliente "avisar"
-
-| Variante | Como funciona | Avaliação |
-|---|---|---|
-| **A. Cliente grava direto no MySQL** (ADO/ODBC) | Sub abre conexão MySQL e insere em `sync_mdb_eventos` | ❌ Exige driver MySQL ODBC e senha do banco em ~24 PCs; porta 3306 aberta para os clientes; formulário trava ou dá erro quando o MySQL está fora; evento perdido se falhar |
-| **B. Cliente chama a API do SAGRA** (HTTP) | Sub faz `POST` com `MSXML2.ServerXMLHTTP` (já vem no Windows, nada a instalar) para um endpoint novo | ⚠️ Sem senha do banco nos PCs e com validação na API, mas se a API estiver fora o evento se perde |
-| **C. Cliente grava na fila do próprio back-end + aviso HTTP opcional** | Sub insere em `tabSyncFila` (tabela vinculada no `.mdb`) e, opcionalmente, faz um `POST` "acorde" para a API | ✅ **Recomendada**: a fila no Access é durável (o sync lê pela PK, ~0,003 s); o aviso HTTP só faz o sync olhar a fila na hora; se o aviso falhar, o sync vê o evento no próximo segundo |
-
-Na variante C o fluxo do sync é o mesmo da 2.5 (relé `tabSyncFila` → `sync_mdb_eventos` → leitura
-pela PK → regras atuais). O endpoint de aviso não recebe dados, só "há novidade em OS Atual";
-fica restrito à rede interna pelo `security/api_auth.py`/nginx.
-
-##### Esboço da Sub (a validar na POC)
-
-```vba
-' Módulo comum, igual nos front-ends OS e Papelaria
-Public Sub SagraRegistrarAlteracao(ByVal tabela As String, ByVal operacao As String, ByVal chave As String)
-    On Error GoTo Falha
-    CurrentDb.Execute "INSERT INTO tabSyncFila (Tabela, Operacao, Chave, Origem) VALUES ('" & _
-        tabela & "','" & operacao & "','" & Replace(chave, "'", "''") & "','" & _
-        Environ$("COMPUTERNAME") & "')", dbFailOnError
-    SagraAvisarApi        ' opcional: timeout curto, nunca bloqueia o usuário
-    Exit Sub
-Falha:
-    ' Nunca interrompe o usuário; a varredura periódica do sync cobre a falha
-End Sub
-```
-
-Pontos de chamada:
-
-- formulários: `Form_AfterInsert` (`"I"`), `Form_AfterUpdate` (`"U"`) e, para exclusões, guardar a
-  chave em `Form_Delete` e registrar em `Form_AfterDelConfirm` quando `Status = acDeleteOK`
-  (`"D"`);
-- módulos: logo após cada `CurrentDb.Execute`/`DoCmd.RunSQL` de `INSERT`/`UPDATE`/`DELETE` nessas
-  tabelas, e após `rs.Update`/`rs.Delete` em recordsets;
-- lançamentos que alteram várias linhas (ex.: troca de `UltimoStatus` da OS): um evento por OS
-  basta (`Tabela="tabAndamento"`, `Chave="Nro/Ano"`, `Operacao="O"`), e o sync relê a OS inteira.
-
-##### Comparação com as Data Macros (2.5)
-
-| | Data Macros (2.5) | Sub VBA nos clientes (2.6-C) |
-|---|---|---|
-| Precisa converter o back-end | Sim (`.accdb`) | **Não** (continua `.mdb`) |
-| Cobertura | Toda gravação que passa pelo motor (formulário, consulta, folha de dados, VBA, possivelmente ODBC) | Só onde a Sub for chamada; edição direta na folha de dados ou ferramentas externas não geram evento |
-| Mesma transação que o dado | Sim | Não (é uma gravação logo depois; se o Access cair entre as duas, o evento se perde) |
-| Manutenção | Uma vez, no back-end | Em cada front-end (OS `.accdb`, OS `.mdb`, Papelaria `.mdb`), a cada nova versão dos clientes |
-| Esforço inicial | Conversão + 9 macros | Revisar ~34 formulários e ~17 módulos por front-end |
-| Rede de segurança necessária | Varredura completa a cada 1 h | Varredura completa a cada 5–15 min |
-
-Os dois caminhos são compatíveis: dá para começar pela 2.6-C (sem mexer no formato dos bancos) e
-migrar para a 2.5 depois, mantendo a mesma `tabSyncFila` e o mesmo relé no sync. Um evento
-duplicado ou "falso" (gravado sem a linha ter mudado) é inofensivo: o sync lê a linha, vê que está
-igual ao MySQL e não faz nada.
-
-##### Teste da 2.6 em `C:\_SAGRA`
-
-Mesmo isolamento da 2.5.1 (front-ends revinculados para as cópias locais). Criar `tabSyncFila` na
-cópia do `.mdb`, colocar a Sub em um front-end de teste, cobrir primeiro o formulário de lançamento
-de andamento e conferir: evento para cada inserção/alteração/exclusão, nenhum atraso perceptível no
-formulário, comportamento com a API desligada (o usuário não pode ser afetado).
-
-#### 2.5.1 Roteiro de teste (POC) nas cópias de `C:\_SAGRA`
-
-1. **Isolar**: revincular as cópias dos front-ends para `C:\_SAGRA\...` e conferir que nenhum
-   vínculo aponta para `\\redecamara` ou `I:\` (ver alerta na seção 2.5). Manter a API/sync de DEV
-   apontando para `C:\_SAGRA`.
-2. Fazer uma cópia de segurança de `Sagra Base - OS Atual.mdb` e convertê-la com
-   *Arquivo → Salvar Como → Banco de Dados do Access (.accdb)*.
-3. Criar `tabSyncFila` e as Data Macros nas 3 tabelas.
-4. Revincular um front-end de teste ao novo `.accdb`.
-5. Testar e anotar:
-   - inserção, alteração e exclusão pelos formulários (andamento, OS, detalhes) → evento aparece;
-   - consulta de atualização/VBA dos módulos → evento aparece;
-   - gravação via pyodbc (simulando o `mdb_writer`) → **confirmar se gera evento**;
-   - dois front-ends gravando ao mesmo tempo → Ids e ausência de perda;
-   - tempo de resposta dos formulários com as macros;
-   - Compactar e Reparar → macros continuam;
-   - front-end `.mdb` vinculado ao `.accdb` → abre e grava?
-6. Rodar o sync de DEV com um protótipo do relé (somente depois de aprovado o código da Fase 1).
-7. Repetir para a Papelaria.
-
-Critério para ir à produção: todos os itens do passo 5 aprovados, levantamento dos consumidores
-dos arquivos concluído e janela de manutenção definida (a conversão exige todos os usuários fora).
+Ver a seção 5, que detalha a abordagem escolhida.
 
 #### 2.7 Manutenção e boas práticas
 
@@ -489,7 +298,222 @@ impede que uma falha nativa do pyodbc derrube a API.
 
 ---
 
-## 5. Regras que ficam intactas
+## 5. Abordagem escolhida — clientes `.mdb` registram as alterações no MySQL (decisão de 2026-11-30)
+
+### 5.1 Ideia
+
+Os clientes continuam `.mdb`. Em cada ponto do cliente que salva nas tabelas sincronizadas, uma
+**subrotina VBA** registra *o que mudou, em qual tabela, qual chave e quando* numa tabela do
+MySQL. O sincronizador deixa de varrer os MDBs: ele olha essa tabela e, para cada evento, lê
+**apenas a linha indicada** no MDB e replica no MySQL. No sentido contrário, **triggers do MySQL**
+registram as alterações feitas pela web na mesma tabela, e o sincronizador replica no MDB.
+Com o horário de cada evento, dá para decidir qual alteração foi a última quando os dois lados
+mexerem na mesma linha.
+
+```
+ Cliente Access (.mdb)                               Sistema web
+   │ salva no MDB (como hoje)                          │ grava no MySQL (como hoje)
+   │ + Sub SagraRegistrarAlteracao                     │
+   ▼                                                   ▼
+ fila local no front-end ──envio──►  MySQL: sync_eventos  ◄── TRIGGERs em tabandamento /
+ (se o envio falhar,                 (tabela, chave, operação,   tabprotocolos / tabdetalhesservico
+  reenvia depois)                     campos, horário, origem)
+                                             │
+                                             ▼  consulta a cada 0,5–1 s (só MySQL, pela PK/índice)
+                                      Sincronizador
+                                        ├─ evento do cliente → lê a linha no MDB pela PK → grava no MySQL
+                                        └─ evento do trigger → lê a linha no MySQL → grava no MDB
+                                        (mesmas regras de hoje: tombstones, trava de exclusões,
+                                         NULL guard, 3 confirmações para Protocolos/Detalhes)
+```
+
+Resultado: o MDB só é lido quando **de fato** houve alteração, e só a linha alterada (busca por
+PK: ~0,003 s medido). A varredura periódica continua só como rede de segurança, em frequência
+baixa.
+
+### 5.2 Tabela de eventos no MySQL (`sync_eventos`)
+
+| Coluna | Tipo | Uso |
+|---|---|---|
+| `id` | `BIGINT AUTO_INCREMENT` PK | ordem de chegada |
+| `guid` | `CHAR(36)` **UNIQUE** | gerado pelo cliente; reenvio do mesmo evento não duplica |
+| `origem` | `ENUM('cliente_mdb','mysql_trigger','web')` | quem gerou |
+| `banco` | `ENUM('OS_Atual','Papelaria')` | qual MDB (o sync confere também por `Nro < 5000`) |
+| `tabela` | `VARCHAR(40)` | `tabAndamento`, `tabProtocolos`, `tabDetalhesServico` |
+| `operacao` | `CHAR(1)` | `I` inserção, `U` alteração, `D` exclusão, `O` "reler a OS inteira" |
+| `chave` | `VARCHAR(40)` | `CodStatus` ou `Nro/Ano` |
+| `chave_anterior` | `VARCHAR(40)` NULL | quando a chave muda ou na exclusão |
+| `campos` | `TEXT` NULL | campos alterados (ex.: `SituacaoLink,Observaçao`) — opcional |
+| `alterado_em_cliente` | `DATETIME(3)` NULL | relógio do PC (só informativo) |
+| `recebido_em` | `DATETIME(6)` `DEFAULT CURRENT_TIMESTAMP(6)` | **relógio do servidor**: usado para ordenar e decidir conflitos |
+| `maquina`, `usuario`, `versao_cliente` | `VARCHAR` | auditoria e controle de versão dos clientes |
+| `status` | `ENUM('pendente','processado','ignorado','erro')` | controle do consumo |
+| `tentativas`, `processado_em`, `erro` | | retentativa e diagnóstico |
+
+Índices: `(status, id)` para o consumo e `(tabela, chave, recebido_em)` para conflitos e auditoria.
+Script SQL manual em `deploy/sql/` (o projeto não tem migrador). Retenção sugerida: apagar
+processados com mais de 90 dias, de madrugada — antes disso a tabela serve de **auditoria**
+("quem alterou o quê e quando", inclusive no Access).
+
+### 5.3 Subrotina nos clientes `.mdb`
+
+Um módulo comum, igual nos front-ends OS e Papelaria, com três partes:
+
+1. **Registrar**: grava o evento numa tabela **local do front-end** (`tabSyncPendenteLocal`,
+   não vinculada) e tenta enviar na hora. Gravar local primeiro garante que nada se perde se a
+   rede, a API ou o MySQL estiverem fora.
+2. **Enviar pendentes**: envia o que está na fila local e apaga o que foi aceito (o `guid` evita
+   duplicata). Chamado após cada registro, num `Form_Timer` do formulário principal (ex.: a cada
+   60 s) e ao fechar o aplicativo.
+3. **Campos alterados** (opcional): no `BeforeUpdate`, compara `OldValue` e `Value` dos controles
+   vinculados e monta a lista de campos.
+
+```vba
+' Esboço — validar na POC. Usar parâmetros (QueryDef/ADODB.Command), nunca concatenar valores.
+Public Sub SagraRegistrarAlteracao(ByVal banco As String, ByVal tabela As String, _
+        ByVal operacao As String, ByVal chave As String, _
+        Optional ByVal chaveAnterior As String = "", Optional ByVal campos As String = "")
+    On Error GoTo Falha
+    Dim qd As DAO.QueryDef
+    Set qd = CurrentDb.CreateQueryDef("", _
+        "PARAMETERS pG Text(36), pB Text(20), pT Text(40), pO Text(1), pC Text(40), pA Text(40), pF LongText, pD DateTime; " & _
+        "INSERT INTO tabSyncPendenteLocal (Guid, Banco, Tabela, Operacao, Chave, ChaveAnterior, Campos, AlteradoEm) " & _
+        "VALUES (pG, pB, pT, pO, pC, pA, pF, pD)")
+    qd!pG = SagraNovoGuid(): qd!pB = banco: qd!pT = tabela: qd!pO = operacao
+    qd!pC = chave: qd!pA = chaveAnterior: qd!pF = campos: qd!pD = Now()
+    qd.Execute dbFailOnError
+    SagraEnviarPendentes          ' timeout curto; nunca mostra erro ao usuário
+    Exit Sub
+Falha:
+    ' Não interrompe o usuário: a varredura de segurança do sync cobre a falha.
+End Sub
+```
+
+Pontos de chamada (a levantar nos ~34 formulários e ~17 módulos de cada front-end):
+
+| Onde | Chamada |
+|---|---|
+| `Form_AfterInsert` | `"I"` com a chave do registro novo |
+| `Form_BeforeUpdate` → `Form_AfterUpdate` | guardar os campos alterados; registrar `"U"` |
+| `Form_Delete` → `Form_AfterDelConfirm` (`Status = acDeleteOK`) | guardar a chave antes; registrar `"D"` |
+| `CurrentDb.Execute` / `DoCmd.RunSQL` / `rs.Update` / `rs.Delete` nos módulos | logo após a gravação, um evento por linha ou um `"O"` por OS (ex.: troca de `UltimoStatus`) |
+
+#### Como o cliente envia ao MySQL — duas opções
+
+| | **Opção 1 — via API do SAGRA (recomendada)** | Opção 2 — direto no MySQL |
+|---|---|---|
+| Como | `MSXML2.ServerXMLHTTP` (já existe no Windows) faz `POST` para um endpoint novo, que grava em `sync_eventos` | ADO + driver **MySQL Connector/ODBC** grava em `sync_eventos` |
+| Instalação nos PCs | nada | driver MySQL ODBC em todos os PCs (~24) |
+| Credenciais | token de cliente sem acesso ao banco; endpoint aceita só a rede interna (`security/api_auth.py`/nginx) | usuário e senha do MySQL dentro do VBA (legíveis por quem abrir o `.mdb`); mitigar com usuário que só tem `INSERT` em `sync_eventos` |
+| Rede | usa a porta do nginx, que os PCs já acessam | porta 3306 do MySQL aberta para todos os PCs |
+| Validação | a API valida tabela/operação/chave e limita a taxa | nenhuma além das permissões do usuário |
+| Resultado no MySQL | idêntico (mesma tabela `sync_eventos`) | idêntico |
+
+```vba
+' Opção 1 (esboço): envio de um evento. 200/201 = aceito; 409 = guid já recebido (também ok).
+Private Function SagraPostEvento(ByVal json As String) As Boolean
+    On Error GoTo Falha
+    Dim http As Object
+    Set http = CreateObject("MSXML2.ServerXMLHTTP.6.0")
+    http.setTimeouts 1000, 1000, 2000, 2000
+    http.Open "POST", SAGRA_URL_EVENTOS, False
+    http.setRequestHeader "Content-Type", "application/json"
+    http.setRequestHeader "X-Sagra-Cliente", SAGRA_TOKEN_CLIENTE
+    http.send json
+    SagraPostEvento = (http.Status = 200 Or http.Status = 201 Or http.Status = 409)
+    Exit Function
+Falha:
+    SagraPostEvento = False
+End Function
+```
+
+### 5.4 Triggers no MySQL (sentido web → MDB)
+
+- `AFTER INSERT/UPDATE/DELETE` em `tabandamento`, `tabprotocolos` e `tabdetalhesservico`
+  gravando em `sync_eventos` com `origem = 'mysql_trigger'`, a chave e, no `UPDATE`, a lista de
+  colunas que mudaram (comparando `OLD` e `NEW`).
+- **Sem eco**: a conexão do sincronizador faz `SET @sagra_origem = 'sync'` e o trigger não grava
+  evento quando essa variável está definida. Assim, o que o sync copia do MDB para o MySQL não
+  volta como evento.
+- O trigger **não consegue chamar o sincronizador** (o MySQL não executa programas externos). Por
+  isso o sync lê a tabela de eventos — é uma consulta indexada no MySQL a cada 0,5–1 s, de custo
+  desprezível, e **não toca no MDB**. Não é preciso ficar consultando os bancos Access.
+- Criar os triggers com o usuário administrador (com binlog ligado, o MySQL pode exigir
+  privilégio extra ou `log_bin_trust_function_creators`).
+- Hoje a web também grava no MDB pelo dual-write (`mdb_writer`). Com os triggers, o evento chega ao
+  sync, que lê a linha no MDB, vê que já está igual e não faz nada. Mais adiante, o dual-write pode
+  ser desligado e o sync passa a ser o **único processo que grava no MDB** (ganho de estabilidade
+  da Fase 3).
+
+### 5.5 Consumo pelo sincronizador
+
+1. A cada 0,5–1 s: `SELECT ... FROM sync_eventos WHERE status = 'pendente' ORDER BY id LIMIT 500`
+   (índice `(status, id)`). Consumir por `status`, e não por "último id lido", evita perder
+   eventos que o MySQL confirma fora de ordem.
+2. Agrupar por `(tabela, chave)`: vários eventos da mesma linha viram um só processamento.
+3. Evento de `cliente_mdb` → ler a linha no MDB pela PK (ou a OS inteira para `O`) e aplicar as
+   regras atuais de MDB → MySQL. Para `D`, confirmar pela PK que a linha sumiu do MDB e seguir o
+   fluxo de tombstone e trava de segurança.
+4. Evento de `mysql_trigger` → ler a linha no MySQL e aplicar as regras atuais de MySQL → MDB
+   (substitui a comparação de conjuntos do "catch-up").
+5. Marcar `processado`/`ignorado`; em erro, `tentativas + 1` com espera crescente; após N falhas,
+   `erro` e alerta no monitor.
+6. Protocolos/Detalhes mantêm a regra de 3 confirmações estáveis: o evento dispara a primeira
+   leitura e o sync confirma mais duas vezes, com alguns segundos de intervalo.
+
+### 5.6 Conflitos: qual alteração fica
+
+| Situação para a mesma linha | Decisão |
+|---|---|
+| Só há evento de um lado | esse lado vence (igual à regra atual por baseline: "quem mudou vence") |
+| Há evento dos dois lados ainda não processados | **vence o de `recebido_em` mais recente** (relógio do servidor); hoje o empate é sempre "MDB vence" |
+| Eventos dos dois lados com campos diferentes (`campos` sem interseção) | opcional, futuro: aplicar os dois (mesclagem por campo) |
+| Evento do cliente chegou atrasado (ficou na fila local, ex.: rede fora) | não usar o horário para vencer; volta à regra atual por baseline e registra conflito |
+
+- O horário de referência é sempre o **do servidor** (`recebido_em`), porque os relógios dos ~24
+  PCs não são confiáveis. `alterado_em_cliente` serve para identificar eventos atrasados
+  (diferença grande entre os dois) e para auditoria.
+- Essa é a única mudança de regra da abordagem, e só no caso de conflito real; fica atrás de uma
+  política (`sync_policy`) para poder voltar ao "MDB vence".
+
+### 5.7 Rede de segurança e cobertura
+
+- Varredura da janela de 15 dias a cada 5–10 min e completa de madrugada (custos da seção 2.4),
+  com as regras atuais.
+- Toda diferença que a varredura encontrar **sem evento correspondente** é registrada com tabela,
+  chave e campos: isso aponta exatamente qual formulário ou rotina do cliente ainda não chama a
+  Sub. Com o tempo, a varredura passa a não encontrar nada.
+- Clientes antigos (sem a Sub) continuam funcionando; suas alterações chegam pela varredura.
+  `versao_cliente` mostra quem ainda não atualizou (usar o mecanismo de "Clients Version Update").
+
+### 5.8 Implantação em etapas
+
+1. **DEV (`C:\_SAGRA`)**: revincular os front-ends de teste às cópias locais (alerta do item 2.5 da seção 2);
+   criar `sync_eventos` no MySQL de DEV, o endpoint e a Sub num cliente de teste, começando pelo
+   formulário de lançamento de andamento. Testar inserção, alteração, exclusão, API desligada,
+   dois clientes ao mesmo tempo e tempo de resposta do formulário.
+2. **Inventário** dos pontos de gravação nos 3 front-ends (OS `.mdb`, OS `.accdb`, Papelaria
+   `.mdb`) a partir das cópias: rodar `ExportarClienteSagra` (módulo
+   `tools/access/ExportarClienteSagra.bas`) em cada cliente, que grava formulários, módulos,
+   consultas e tabelas em `analise-clients-access/<cliente>/` (pasta fora do git). Na análise,
+   procurar formulários vinculados às 3 tabelas, `Execute`/`RunSQL`, `.AddNew`/`.Edit`/`.Delete`
+   e consultas de ação (acréscimo, atualização, exclusão).
+3. **Produção em modo sombra**: tabela, endpoint e consumidor só registram (não gravam); o sync
+   atual continua igual; comparar por 1–2 semanas o que os eventos cobrem versus a varredura.
+4. **Ativar o consumidor** e reduzir a varredura para rede de segurança (5–10 min / madrugada).
+5. **Triggers MySQL → MDB** e, depois, desligar o dual-write da web (opcional, Fase 3).
+
+### 5.9 O que continua valendo das outras fases
+
+- Fase 1, itens 1 e 2 (`UltimoStatus` só quando diverge e conexões persistentes): continuam
+  necessários e independem dos clientes.
+- Índices em `Data` e `(NroProtocoloLink, AnoProtocoloLink)` e Compactar e Reparar (2.1/2.2):
+  continuam úteis para a varredura de segurança e para os próprios formulários.
+- A coluna `DataAlteracao` (2.3) deixa de ser necessária.
+
+---
+
+## 6. Regras que ficam intactas
 
 - Tombstones (`deleted_andamentos`, `deleted_os`).
 - Trava de segurança para mais de 5 exclusões de uma vez.
@@ -502,27 +526,29 @@ A diferença é só a frequência por faixa de datas e a eliminação de gravaç
 
 ---
 
-## 6. Decisões pendentes
+## 7. Decisões pendentes
 
 1. ~~Diagnóstico da Fase 0~~ — concluído (seção 2).
-2. **Quem grava a fila de eventos:** converter os back-ends para `.accdb` e usar Data Macros (2.5)
-   ou manter `.mdb` e chamar a Sub VBA nos front-ends (2.6-C) — decidir depois das POCs em
-   `C:\_SAGRA`.
-3. **Versão do Access** em todos os PCs: confirmar que nenhum usa Access 2007 ou anterior.
-4. **Consumidores dos arquivos**: levantar relatórios, planilhas ou Power BI que abrem os `.mdb`
+2. ~~Quem grava a fila de eventos~~ — decidido: Sub VBA nos clientes `.mdb` gravando em
+   `sync_eventos` no MySQL (seção 5). Data Macros/`.accdb` descartadas.
+3. **Como o cliente envia:** via API do SAGRA (recomendado) ou direto no MySQL por ODBC (seção 5.3).
+4. **Conflito real (os dois lados alteraram a mesma linha):** aceitar "vence o `recebido_em` mais
+   recente" no lugar de "MDB sempre vence" (seção 5.6).
+5. **Retenção** de `sync_eventos` (sugestão: 90 dias) e se ela serve também como auditoria.
+6. **Consumidores dos arquivos**: levantar relatórios, planilhas ou Power BI que abrem os `.mdb`
    "Atual" diretamente.
-5. **Latência aceitável** para exclusões e lançamentos retroativos enquanto a fila não existir
-   (sugestão: exclusões até 60 s; retroativos até 15 min; andamentos recentes em 1–2 s).
-6. **Janela de manutenção** sem usuários para compactar, criar os 2 índices e, depois, converter.
+7. **Janela de manutenção** sem usuários para compactar e criar os 2 índices.
 
-**Ordem recomendada (revisada):**
+**Ordem recomendada (rev. 4):**
 
 1. Fase 1 (itens 1 e 2 primeiro) — reduz carga e gravações já, sem tocar nos arquivos Access.
 2. Compactação + índices da 2.1/2.2 na mesma janela de manutenção.
-3. POC em `C:\_SAGRA` da fila de eventos: Data Macros (2.5.1) e/ou Sub VBA nos clientes (2.6).
-4. Em produção, um dos dois caminhos (ou a 2.6-C primeiro e a 2.5 depois), sempre com a mesma
-   `tabSyncFila`, o mesmo relé no sync e a varredura completa como rede de segurança.
-   Não recomendado: clientes gravando direto no MySQL (2.6-A).
+3. Inventário dos pontos de gravação dos clientes, exportando a estrutura com
+   `tools/access/ExportarClienteSagra.bas` (seção 5.8, etapa 2).
+4. POC em `C:\_SAGRA` (front-ends revinculados às cópias): `sync_eventos`, endpoint, Sub num
+   formulário e consumidor.
+5. Produção em modo sombra → consumidor ativo → varredura reduzida a rede de segurança.
+6. Triggers MySQL → MDB e, depois, desligar o dual-write da web (Fase 3).
 
 ## Referências no código
 

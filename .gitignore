@@ -79,3 +79,6 @@ widget_letreiro/artifacts/
 widget_letreiro/**/bin/
 widget_letreiro/**/obj/
 widget_letreiro/SAGRA-Letreiro.exe
+
+# Exportacao da estrutura dos clients Access (tools/access/ExportarClienteSagra.bas) - pode conter caminhos e senhas no codigo VBA
+analise-clients-access/

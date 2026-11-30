@@ -14,6 +14,13 @@ from typing import Any, Iterable
 logger = logging.getLogger(__name__)
 
 BANCOS = frozenset({"OS_Atual", "Papelaria"})
+# Grafias que os clients já usaram em SAGRA_BANCO (ex.: o client da Papelaria saiu com
+# "Papelaria_Atual"). Comparação sem caixa, espaço, "_" ou "-".
+_BANCO_ALIASES = {
+    "osatual": "OS_Atual",
+    "papelaria": "Papelaria",
+    "papelariaatual": "Papelaria",
+}
 TABELAS = frozenset({"tabProtocolos", "tabAndamento", "tabDetalhesServico"})
 OPERACOES = frozenset({"I", "U", "D", "O"})
 LOTE_MAX = 500
@@ -47,6 +54,14 @@ def _data(valor: Any) -> datetime | None:
         return None
 
 
+def normalizar_banco(valor: str | None) -> str:
+    texto = (valor or "").strip()
+    if texto in BANCOS:
+        return texto
+    compacto = re.sub(r"[\s_\-]+", "", texto).casefold()
+    return _BANCO_ALIASES.get(compacto, texto)
+
+
 def chave_valida(tabela: str, operacao: str, chave: str) -> bool:
     if operacao == "O" or tabela != "tabAndamento":
         return bool(_NRO_ANO_RE.match(chave))
@@ -60,7 +75,7 @@ def validar_evento(ev: Any, cliente: dict) -> tuple[tuple | None, str | None]:
     guid = _texto(ev.get("guid"), 36) or ""
     if not _GUID_RE.match(guid):
         return None, "guid inválido"
-    banco = _texto(ev.get("banco"), 20) or _texto(cliente.get("banco"), 20) or ""
+    banco = normalizar_banco(_texto(ev.get("banco"), 20) or _texto(cliente.get("banco"), 20) or "")
     if banco not in BANCOS:
         return None, f"banco inválido: {banco!r}"
     tabela = _texto(ev.get("tabela"), 40) or ""

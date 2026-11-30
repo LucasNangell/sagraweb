@@ -174,6 +174,29 @@ class TestGravacao:
         res = _client(monkeypatch).post("/api/sync/eventos", json=_lote(*[_ev()] * 501), headers=H)
         assert res.status_code == 422
 
+    def test_banco_papelaria_atual_do_client_vira_papelaria(self, monkeypatch, fake_db):
+        """O client da Papelaria saiu com SAGRA_BANCO = "Papelaria_Atual" (30/11/2026)."""
+        res = _client(monkeypatch).post(
+            "/api/sync/eventos", json=_lote(_ev(banco="Papelaria_Atual", chave="6324/2026")), headers=H
+        )
+        assert res.json()["gravados"] == 1 and res.json()["descartados"] == 0
+        assert fake_db.linhas[G1][1] == "Papelaria"
+
+    def test_normalizar_banco(self):
+        from services.sync_eventos_service import normalizar_banco
+
+        assert normalizar_banco("Papelaria_Atual") == "Papelaria"
+        assert normalizar_banco("papelaria atual") == "Papelaria"
+        assert normalizar_banco("Papelaria") == "Papelaria"
+        assert normalizar_banco("os_atual") == "OS_Atual"
+        assert normalizar_banco("OS-Atual") == "OS_Atual"
+        assert normalizar_banco("OS_Antiga") == "OS_Antiga"  # continua inválido
+        assert normalizar_banco("") == ""
+
+    def test_banco_desconhecido_continua_descartado(self, monkeypatch, fake_db):
+        res = _client(monkeypatch).post("/api/sync/eventos", json=_lote(_ev(banco="OS_Antiga")), headers=H)
+        assert res.json()["descartados"] == 1
+
     def test_chaves(self):
         from services.sync_eventos_service import chave_valida
 

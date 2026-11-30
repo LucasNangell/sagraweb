@@ -1,6 +1,6 @@
 import { apiUrl } from "@/api/client";
 
-import type { ReportRequest } from "@/features/relatorio/types";
+import type { ReportPreviewResponse, ReportRequest } from "@/features/relatorio/types";
 
 async function parseReportError(res: Response): Promise<string> {
   const text = await res.text().catch(() => res.statusText);
@@ -13,6 +13,22 @@ async function parseReportError(res: Response): Promise<string> {
     /* resposta não-JSON */
   }
   return text.trim() || `Erro HTTP ${res.status}`;
+}
+
+export async function fetchReportPreview(
+  payload: ReportRequest,
+  page: number,
+  signal?: AbortSignal,
+): Promise<ReportPreviewResponse> {
+  const res = await fetch(apiUrl("/reports/preview"), {
+    method: "POST",
+    credentials: "include",
+    signal,
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ ...payload, page, page_size: 50 }),
+  });
+  if (!res.ok) throw new Error(await parseReportError(res));
+  return res.json() as Promise<ReportPreviewResponse>;
 }
 
 export async function generateCustomReportHtml(

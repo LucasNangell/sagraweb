@@ -76,7 +76,7 @@ def _home_search_report_keys(filters: dict) -> list:
     except (ValidationError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-def fetch_report_data(req: ReportRequest) -> List[dict]:
+def fetch_report_data(req: ReportRequest, *, limit: Optional[int] = None, offset: int = 0) -> List[dict]:
     # 1. Build Query
     select_parts = []
     for col in req.columns:
@@ -186,7 +186,76 @@ def fetch_report_data(req: ReportRequest) -> List[dict]:
 
     full_query = f"SELECT {', '.join(select_parts)} {base_query} {filters} {order_by}"
 
+    if limit is not None:
+        full_query += " LIMIT %(report_limit)s OFFSET %(report_offset)s"
+        params['report_limit'] = limit
+        params['report_offset'] = offset
     return db.execute_query(full_query, params)
+
+
+class ReportPreviewRequest(ReportRequest):
+    page: int = Field(default=1, ge=1, le=10000)
+    page_size: int = Field(default=50, ge=1, le=100)
+
+
+# Os identificadores SQL não podem ser passados como parâmetros do driver.
+# Esta lista corresponde aos campos disponíveis na página de relatórios.
+_REPORT_PREVIEW_FIELDS = {
+    "p.NroProtocolo",
+    "p.AnoProtocolo",
+    "p.DataEntrada",
+    "a.SituacaoLink",
+    "a.SetorLink",
+    "p.NomeUsuario",
+    "p.CodUsuarioLink",
+    "p.Titular",
+    "p.OrgInteressado",
+    "p.SiglaOrgao",
+    "p.GabSalaUsuario",
+    "p.RamalUsuario",
+    "p.ContatoTrab",
+    "d.Titulo",
+    "d.TipoPublicacaoLink",
+    "d.FormatoLink",
+    "d.MaquinaLink",
+    "d.Tiragem",
+    "d.TiragemSolicitada",
+    "d.Pags",
+    "d.FrenteVerso",
+    "d.ModelosArq",
+    "d.PapelLink",
+    "d.PapelDescricao",
+    "d.Cores",
+    "d.CoresDescricao",
+    "d.DescAcabamento",
+    "d.Observ",
+    "p.EntregPrazoLink",
+    "p.EntregData",
+    "p.EntregaFormaLink",
+    "p.ResponsavelGrafLink",
+    "p.ProcessoSolicit",
+    "p.CSnro",
+    "p.CotaRepro",
+    "p.CotaCartao",
+    "md.MidiaDigitDescricao",
+}
+_REPORT_DEFAULT_SORT = "p.AnoProtocolo DESC, p.NroProtocolo"
+
+
+@router.post("/reports/preview")
+def report_preview(req: ReportPreviewRequest):
+    import re
+
+    if not req.columns or any(
+        column.db_field not in _REPORT_PREVIEW_FIELDS
+        or not re.fullmatch(r"[\w .()/Á-ú-]{1,80}", column.label)
+        for column in req.columns
+    ):
+        raise HTTPException(status_code=400, detail="Campos de relatório inválidos.")
+    if req.sort_by and req.sort_by not in _REPORT_PREVIEW_FIELDS and req.sort_by != _REPORT_DEFAULT_SORT:
+        raise HTTPException(status_code=400, detail="Ordenação inválida.")
+    rows = fetch_report_data(req, limit=req.page_size + 1, offset=(req.page - 1) * req.page_size)
+    return {"rows": rows[:req.page_size], "has_next": len(rows) > req.page_size}
 
 
 @router.post("/reports/preview-count")

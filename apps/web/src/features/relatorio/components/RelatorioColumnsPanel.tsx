@@ -1,8 +1,7 @@
 import { cn } from "@sagra/ui";
-import { FileSpreadsheet, FileText, Loader2 } from "lucide-react";
+import { Eye, Loader2 } from "lucide-react";
 
 import { AVAILABLE_FIELDS } from "../constants";
-import type { ReportFormat } from "../types";
 
 interface RelatorioColumnsPanelProps {
   fieldSelection: Record<string, boolean>;
@@ -11,9 +10,8 @@ interface RelatorioColumnsPanelProps {
   previewCount: number | null;
   previewLoading: boolean;
   previewError: string | null;
-  generatingFormat: ReportFormat | null;
-  onExportExcel: () => void;
-  onGeneratePdf: () => void;
+  previewOpen: boolean;
+  onTogglePreview: () => void;
 }
 
 export function RelatorioColumnsPanel({
@@ -23,9 +21,8 @@ export function RelatorioColumnsPanel({
   previewCount,
   previewLoading,
   previewError,
-  generatingFormat,
-  onExportExcel,
-  onGeneratePdf,
+  previewOpen,
+  onTogglePreview,
 }: RelatorioColumnsPanelProps) {
   const previewText = previewError
     ? previewError
@@ -90,7 +87,11 @@ export function RelatorioColumnsPanel({
         </div>
       </div>
 
-      <div className="flex shrink-0 flex-col gap-3 border-t border-sagra-border bg-slate-50 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-sagra-border bg-slate-50 px-3 py-2">
+        <button type="button" onClick={onTogglePreview} aria-expanded={previewOpen} aria-controls="relatorio-visualizacao" className="sagra-btn sagra-btn--outline sagra-btn--sm">
+          <Eye className="size-4" aria-hidden />
+          {previewOpen ? "Ocultar" : "Visualizar"}
+        </button>
         <span
           className={cn(
             "flex min-w-0 items-center gap-2 text-sm font-semibold",
@@ -102,39 +103,6 @@ export function RelatorioColumnsPanel({
           ) : null}
           <span className="min-w-0 break-words">{previewText}</span>
         </span>
-        <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
-          <button
-            type="button"
-            disabled={generatingFormat != null}
-            onClick={onExportExcel}
-            className={cn(
-              "flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-white shadow-sm sm:w-auto sm:py-1.5",
-              "bg-[#217346] hover:bg-[#1e6b41] disabled:opacity-60",
-            )}
-          >
-            {generatingFormat === "xlsx" ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <FileSpreadsheet className="size-3.5" />
-            )}
-            Exportar Excel
-          </button>
-          <button
-            type="button"
-            disabled={generatingFormat != null}
-            onClick={onGeneratePdf}
-            className={cn(
-              "flex w-full sagra-btn sagra-btn--secondary sagra-btn--md shadow-sm hover:opacity-90 disabled:opacity-60 sm:w-auto sm:py-1.5",
-            )}
-          >
-            {generatingFormat === "html" ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <FileText className="size-3.5" />
-            )}
-            Gerar PDF
-          </button>
-        </div>
       </div>
     </section>
   );

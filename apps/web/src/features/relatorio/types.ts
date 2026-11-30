@@ -15,3 +15,8 @@ export interface ReportRequest {
 }
 
 export type ReportFormat = "html" | "xlsx";
+
+export interface ReportPreviewResponse {
+  rows: Record<string, unknown>[];
+  has_next: boolean;
+}

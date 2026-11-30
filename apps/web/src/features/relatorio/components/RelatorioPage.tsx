@@ -1,9 +1,11 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import { useReportPreviewCount } from "@/api/hooks/useRelatorioQueries";
 import { useSavedFilters } from "@/api/hooks/useSavedFilters";
 import {
   downloadReportXlsx,
+  fetchReportPreview,
   generateCustomReportHtml,
   generateCustomReportXlsx,
   openReportHtml,
@@ -23,6 +25,7 @@ import {
   getDefaultFieldSelection,
 } from "../utils";
 import { RelatorioColumnsPanel } from "./RelatorioColumnsPanel";
+import { RelatorioPreview } from "./RelatorioPreview";
 import { getSortOptions } from "../utils";
 
 export function RelatorioPage() {
@@ -34,6 +37,8 @@ export function RelatorioPage() {
   const [sortOrder, setSortOrder] = useState<RelatorioSortOrder>("DESC");
   const [fieldSelection, setFieldSelection] = useState(getDefaultFieldSelection);
   const [savedFilterId, setSavedFilterId] = useState("");
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewPage, setPreviewPage] = useState(1);
   const [generatingFormat, setGeneratingFormat] = useState<ReportFormat | null>(
     null,
   );
@@ -42,21 +47,37 @@ export function RelatorioPage() {
   const savedFiltersQuery = useSavedFilters(ponto || null);
 
   const previewFilters = useDebouncedValue(filters, 450);
+  const filtersPending = JSON.stringify(filters) !== JSON.stringify(previewFilters);
   const previewQuery = useReportPreviewCount(previewFilters);
+  const previewPayload = useMemo<ReportRequest>(() => ({
+    filters: buildReportFilters(previewFilters),
+    columns: buildSelectedColumns(fieldSelection),
+    generated_by: ponto || "Usuário",
+    sort_by: sortBy,
+    sort_order: sortOrder,
+  }), [previewFilters, fieldSelection, ponto, sortBy, sortOrder]);
+  const rowsQuery = useQuery({
+    queryKey: ["relatorio", "rows", previewPayload, previewPage],
+    queryFn: ({ signal }) => fetchReportPreview(previewPayload, previewPage, signal),
+    enabled: previewOpen && !filtersPending && previewPayload.columns.length > 0,
+  });
 
   const patchFilters = useCallback((patch: Partial<OsSearchFilters>) => {
     setFilters((prev) => ({ ...prev, ...patch }));
     setSavedFilterId("");
+    setPreviewPage(1);
   }, []);
 
   const clearFilters = useCallback(() => {
     setFilters(defaultOsFilters());
     setSavedFilterId("");
+    setPreviewPage(1);
   }, []);
 
   const applySavedFilter = useCallback((filter: SavedFilter) => {
     setFilters((prev) => ({ ...prev, ...savedFilterToOsPatch(filter) }));
     setSavedFilterId(String(filter.id));
+    setPreviewPage(1);
   }, []);
 
   const handleSavedFilterChange = (id: string) => {
@@ -70,9 +91,11 @@ export function RelatorioPage() {
 
   const toggleField = (fieldId: string, checked: boolean) => {
     setFieldSelection((prev) => ({ ...prev, [fieldId]: checked }));
+    setPreviewPage(1);
   };
 
   const toggleAllFields = (checked: boolean) => {
+    setPreviewPage(1);
     setFieldSelection((prev) => {
       const next = { ...prev };
       for (const key of Object.keys(next)) {
@@ -147,15 +170,18 @@ export function RelatorioPage() {
         savedFilterId={savedFilterId}
         onSavedFilterChange={handleSavedFilterChange}
         titleStatus="Filtros do Relatório"
-        onRefresh={() => void previewQuery.refetch()}
-        isFetching={previewQuery.isFetching}
+        onRefresh={() => {
+          void previewQuery.refetch();
+          if (previewOpen && !filtersPending && previewPayload.columns.length > 0) void rowsQuery.refetch();
+        }}
+        isFetching={previewQuery.isFetching || rowsQuery.isFetching}
       />
       <div className="flex flex-wrap gap-3 rounded-lg border border-sagra-border bg-white px-3 py-2 text-sm">
-        <label>Ordenar por <select className="rounded border border-sagra-border p-1" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+        <label>Ordenar por <select className="rounded border border-sagra-border p-1" value={sortBy} onChange={(e) => { setSortBy(e.target.value); setPreviewPage(1); }}>
           <option value={DEFAULT_SORT_BY}>Número OS</option>
           {getSortOptions().filter((option) => option.value !== DEFAULT_SORT_BY).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </select></label>
-        <label>Ordem <select className="rounded border border-sagra-border p-1" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as RelatorioSortOrder)}>
+        <label>Ordem <select className="rounded border border-sagra-border p-1" value={sortOrder} onChange={(e) => { setSortOrder(e.target.value as RelatorioSortOrder); setPreviewPage(1); }}>
           <option value="DESC">Decrescente</option><option value="ASC">Crescente</option>
         </select></label>
       </div>
@@ -169,6 +195,19 @@ export function RelatorioPage() {
         }
         previewLoading={previewQuery.isFetching}
         previewError={previewError}
+        previewOpen={previewOpen}
+        onTogglePreview={() => setPreviewOpen((open) => !open)}
+      />
+
+      <RelatorioPreview
+        open={previewOpen}
+        columns={previewPayload.columns}
+        data={rowsQuery.data}
+        loading={filtersPending || rowsQuery.isFetching}
+        error={rowsQuery.isError ? "Erro ao carregar os registros. Tente novamente." : null}
+        onRetry={() => void rowsQuery.refetch()}
+        page={previewPage}
+        onPageChange={setPreviewPage}
         generatingFormat={generatingFormat}
         onExportExcel={() => void generateReport("xlsx")}
         onGeneratePdf={() => void generateReport("html")}

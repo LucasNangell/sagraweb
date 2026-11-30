@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  chapaResolvida,
   converterParaManual,
   gerarSlotsPelaGrade,
   parsePerfilJson,
@@ -126,32 +125,5 @@ describe("Y do usuário (a partir do canto inferior esquerdo)", () => {
     // Folha de 605: centro gravado 210 (do topo) aparece como 395 (de baixo).
     expect(yUsuario(210, 605)).toBe(395);
     expect(yUsuario(yUsuario(210, 605), 605)).toBe(210);
-  });
-});
-
-describe("chapa", () => {
-  it("perfil sem chapa (antigo) não resolve chapa nem entra no resumo", () => {
-    const p = a5Duplo();
-    delete p.chapa;
-    expect(chapaResolvida(p)).toBeNull();
-    expect(resumoPerfil(p)).toBe("297×210 mm · 2 slots");
-  });
-
-  it("centraliza a folha na chapa quando a posição está vazia", () => {
-    const p = a5Duplo();
-    p.chapa = { largura_mm: 400, altura_mm: 300, folha_x_mm: null, folha_y_mm: 20 };
-    expect(chapaResolvida(p)).toEqual({ w: 400, h: 300, x: 51.5, y: 20, cabe: true });
-    expect(resumoPerfil(p)).toContain("chapa 400×300");
-  });
-
-  it("avisa quando a folha não cabe", () => {
-    const p = a5Duplo();
-    p.chapa = { largura_mm: 250, altura_mm: 300, folha_x_mm: null, folha_y_mm: null };
-    expect(chapaResolvida(p)?.cabe).toBe(false);
-  });
-
-  it("parsePerfilJson completa a chapa ausente", () => {
-    const p = parsePerfilJson(JSON.stringify({ versao: 2 }));
-    expect(p.chapa).toEqual({ largura_mm: null, altura_mm: null, folha_x_mm: null, folha_y_mm: null });
   });
 });

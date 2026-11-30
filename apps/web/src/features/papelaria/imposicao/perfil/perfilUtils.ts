@@ -1,6 +1,5 @@
 import type {
   Face,
-  PerfilChapa,
   PerfilImposicao,
   PerfilSlot,
   Rotacao,
@@ -22,7 +21,6 @@ export function perfilVazio(): PerfilImposicao {
   return {
     versao: 2,
     folha: { largura_mm: null, altura_mm: null },
-    chapa: chapaVazia(),
     pagina: { fonte: "fixa", largura_mm: null, altura_mm: null },
     sangria_mm: 0,
     faces: "frente",
@@ -48,34 +46,6 @@ export function perfilVazio(): PerfilImposicao {
     },
     saida: { destino_pdf: "digital", jdf_hotfolder: null, pasta_pdf: null },
   };
-}
-
-export function chapaVazia(): PerfilChapa {
-  return { largura_mm: null, altura_mm: null, folha_x_mm: null, folha_y_mm: null };
-}
-
-/** Chapa do perfil (perfis antigos não têm o campo). */
-export function chapaDe(perfil: PerfilImposicao): PerfilChapa {
-  return { ...chapaVazia(), ...(perfil.chapa ?? {}) };
-}
-
-/**
- * Chapa definida e posição resolvida da folha sobre ela (mm, a partir do
- * canto inferior esquerdo da chapa). null se a chapa não foi informada.
- */
-export function chapaResolvida(
-  perfil: PerfilImposicao,
-): { w: number; h: number; x: number; y: number; cabe: boolean } | null {
-  const chapa = chapaDe(perfil);
-  const folha = folhaMm(perfil);
-  if (!positive(chapa.largura_mm) || !positive(chapa.altura_mm) || !folha) return null;
-  const w = chapa.largura_mm;
-  const h = chapa.altura_mm;
-  const x = chapa.folha_x_mm ?? (w - folha.w) / 2;
-  const y = chapa.folha_y_mm ?? (h - folha.h) / 2;
-  const eps = 0.01;
-  const cabe = x >= -eps && y >= -eps && x + folha.w <= w + eps && y + folha.h <= h + eps;
-  return { w, h, x, y, cabe };
 }
 
 export function clonePerfil(perfil: PerfilImposicao): PerfilImposicao {
@@ -247,10 +217,6 @@ export function resumoPerfil(perfil: PerfilImposicao | null | undefined): string
   const parts: string[] = [];
   const folha = folhaMm(perfil);
   if (folha) parts.push(`${formatMm(folha.w)}×${formatMm(folha.h)} mm`);
-  const chapa = chapaDe(perfil);
-  if (positive(chapa.largura_mm) && positive(chapa.altura_mm)) {
-    parts.push(`chapa ${formatMm(chapa.largura_mm)}×${formatMm(chapa.altura_mm)}`);
-  }
   const n = perfil.slots.frente.length;
   if (perfil.faces === "frente_verso") {
     parts.push(`${n}+${perfil.slots.verso.length} slots (frente e verso)`);
@@ -325,7 +291,6 @@ export function parsePerfilJson(text: string): PerfilImposicao {
     ...base,
     ...obj,
     folha: { ...base.folha, ...(obj["folha"] as object) },
-    chapa: { ...chapaVazia(), ...(obj["chapa"] as object) },
     pagina: { ...base.pagina, ...(obj["pagina"] as object) },
     grade: { ...base.grade, ...(obj["grade"] as object) },
     slots: { ...base.slots, ...(obj["slots"] as object) },

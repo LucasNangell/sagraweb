@@ -45,106 +45,6 @@ def get_jdf_import_root(
     return os.path.normpath(DEFAULT_JDF_IMPORT_ROOT)
 
 
-#: Marca (Media/@Brand) da chapa. O Apogee recusa Media sem marca
-#: ("A marca da Mídia está ausente no JDF").
-DEFAULT_JDF_PLATE_BRAND = "SagraWEB"
-#: Tolerância (mm) para a folha "caber" na chapa.
-_CHAPA_EPS_MM = 0.01
-
-
-def resolve_chapa_mm(
-    config: dict[str, Any] | None,
-    *,
-    folha_w_mm: float,
-    folha_h_mm: float,
-) -> dict[str, float] | None:
-    """
-    Chapa (plate) configurada e posição da folha sobre ela, em mm.
-
-    ``config['chapa_mm']`` = {largura, altura, folha_x, folha_y}; folha_x/y
-    são a distância da borda esquerda/inferior da chapa até a folha
-    (None = centralizar naquele eixo). Sem chapa → None (JDF sem Plate,
-    a chapa fica a cargo do Apogee).
-    """
-    chapa = (config or {}).get("chapa_mm")
-    if not isinstance(chapa, dict):
-        return None
-    try:
-        cw = float(chapa.get("largura") or 0)
-        ch = float(chapa.get("altura") or 0)
-    except (TypeError, ValueError):
-        return None
-    if cw <= 0 or ch <= 0:
-        return None
-    fx_raw, fy_raw = chapa.get("folha_x"), chapa.get("folha_y")
-    fx = (cw - folha_w_mm) / 2.0 if fx_raw is None else float(fx_raw)
-    fy = (ch - folha_h_mm) / 2.0 if fy_raw is None else float(fy_raw)
-    if (
-        fx < -_CHAPA_EPS_MM
-        or fy < -_CHAPA_EPS_MM
-        or fx + folha_w_mm > cw + _CHAPA_EPS_MM
-        or fy + folha_h_mm > ch + _CHAPA_EPS_MM
-    ):
-        raise ValueError(
-            f"A folha {folha_w_mm:g}×{folha_h_mm:g} mm não cabe na chapa "
-            f"{cw:g}×{ch:g} mm na posição configurada."
-        )
-    return {"largura": cw, "altura": ch, "folha_x": fx, "folha_y": fy}
-
-
-def _chapa_xml(
-    chapa: dict[str, float] | None,
-    *,
-    nro5: str,
-) -> tuple[str, str]:
-    """
-    (recursos, refs do Sheet) da chapa no Layout.
-
-    O Apogee exporta o PDF no tamanho do Layout (SurfaceContentsBox) e
-    ignora Media/TransferCurvePool para isso. Por isso, com chapa, o Layout
-    inteiro fica no espaço da chapa (SurfaceContentsBox = chapa; páginas e
-    marcas deslocadas pela posição da folha) e a chapa é declarada como
-    Media MediaType="Plate" do mesmo tamanho. Sem TransferCurvePool: a
-    posição da folha já está aplicada nas coordenadas, e um CTM de Paper
-    deslocaria tudo de novo se o Apogee passasse a aplicá-lo.
-    A folha continua sem Media Paper (o papel é escolhido no Apogee).
-    """
-    if not chapa:
-        return "", ""
-    cw_pt = mm_to_pt(chapa["largura"])
-    ch_pt = mm_to_pt(chapa["altura"])
-    nome = escape(f"Chapa {chapa['largura']:g}x{chapa['altura']:g} mm")
-    brand = escape(DEFAULT_JDF_PLATE_BRAND)
-    resources = (
-        f'      <Media Class="Consumable" ID="PLT_{nro5}" MediaType="Plate" Status="Available"\n'
-        f'             Brand="{brand}" MediaUnit="Sheet" DescriptiveName="{nome}"\n'
-        f'             Dimension="{cw_pt:.3f} {ch_pt:.3f}"/>\n'
-    )
-    refs = f'            <MediaRef rRef="PLT_{nro5}"/>\n'
-    return resources, refs
-
-
-#: Tolerância (mm) para reconhecer o PDF de marcas como do tamanho da chapa.
-TOLERANCIA_MARCAS_CHAPA_MM = 0.5
-
-
-def marcas_no_tamanho_da_chapa(
-    marcas_pdf_path: str,
-    chapa: dict[str, float] | None,
-) -> bool:
-    """True se o PDF de marcas já tem o tamanho da chapa (vai na origem)."""
-    if not chapa or not marcas_pdf_path:
-        return False
-    try:
-        mw, mh = read_pdf_page_size_mm(marcas_pdf_path)
-    except Exception:
-        return False
-    return (
-        abs(mw - chapa["largura"]) <= TOLERANCIA_MARCAS_CHAPA_MM
-        and abs(mh - chapa["altura"]) <= TOLERANCIA_MARCAS_CHAPA_MM
-    )
-
-
 def _encode_file_url_path(posix_path: str) -> str:
     """Percent-encode segmentos (espaços → %20); preserva / e : (letra de unidade)."""
     return "/".join(quote(seg, safe=":") for seg in posix_path.split("/"))
@@ -405,14 +305,8 @@ def _content_objects_xml(
     marcas_corte: bool,
     marcas_pdf_path: str,
     marcas_ord: int,
-    marcas_offset_pt: tuple[float, float] = (0.0, 0.0),
 ) -> str:
-    """
-    Monta ContentObject(s) de uma Surface; Ord = pagina-1 do PDF.
-
-    ``folha_w_pt``/``folha_h_pt`` = tamanho do PDF de marcas na Surface e
-    ``marcas_offset_pt`` = onde fica o canto dele (folha dentro da chapa).
-    """
+    """Monta ContentObject(s) de uma Surface; Ord = pagina-1 do PDF."""
     parts: list[str] = []
     for pos in positions:
         if len(pos) >= 4:
@@ -444,18 +338,11 @@ def _content_objects_xml(
         )
     if marcas_corte:
         trim_x, trim_y = _marcas_trim_origin_pt(marcas_pdf_path)
-        mx, my = marcas_offset_pt
-        if mx == 0 and my == 0:
-            # Formato de sempre (sem chapa ou marcas do tamanho da chapa).
-            ctm, clip_xy = "1 0 0 1 0 0", "0 0"
-        else:
-            ctm, clip_xy = f"1 0 0 1 {mx:.3f} {my:.3f}", f"{mx:.3f} {my:.3f}"
         parts.append(
             f'              <ContentObject Ord="{marcas_ord}" '
-            f'CTM="{ctm}" '
-            f'TrimCTM="1 0 0 1 {mx + trim_x:.3f} {my + trim_y:.3f}"\n'
-            f'                             ClipBox="{clip_xy} '
-            f'{mx + folha_w_pt:.3f} {my + folha_h_pt:.3f}"/>'
+            'CTM="1 0 0 1 0 0" '
+            f'TrimCTM="1 0 0 1 {trim_x:.3f} {trim_y:.3f}"\n'
+            f'                             ClipBox="0 0 {folha_w_pt:.3f} {folha_h_pt:.3f}"/>'
         )
     return "\n".join(parts)
 
@@ -587,38 +474,15 @@ def build_apogee_jdf_xml(
     # Ord das marcas vem depois das páginas do PDF base (0..max_pagina-1).
     marcas_ord = max_pagina if marcas_corte else max_pagina
 
-    # Com chapa, o Layout é a chapa: o Apogee exporta o PDF no tamanho do
-    # SurfaceContentsBox. Páginas (e marcas do tamanho da folha) vão
-    # deslocadas pela posição da folha na chapa.
-    chapa = resolve_chapa_mm(config, folha_w_mm=folha_w, folha_h_mm=folha_h)
-    if chapa:
-        off_x, off_y = chapa["folha_x"], chapa["folha_y"]
-        surface_w_pt = mm_to_pt(chapa["largura"])
-        surface_h_pt = mm_to_pt(chapa["altura"])
-        positions_frente = [(p[0] + off_x, p[1] + off_y, *p[2:]) for p in positions_frente]
-        positions_verso = [(p[0] + off_x, p[1] + off_y, *p[2:]) for p in positions_verso]
-    else:
-        surface_w_pt, surface_h_pt = folha_w_pt, folha_h_pt
-    if chapa and marcas_corte and marcas_no_tamanho_da_chapa(marcas_pdf_path, chapa):
-        # PDF de marcas já desenhado na chapa inteira: vai na origem.
-        marcas_w_pt, marcas_h_pt = surface_w_pt, surface_h_pt
-        marcas_offset_pt = (0.0, 0.0)
-    else:
-        marcas_w_pt, marcas_h_pt = folha_w_pt, folha_h_pt
-        marcas_offset_pt = (
-            (mm_to_pt(chapa["folha_x"]), mm_to_pt(chapa["folha_y"])) if chapa else (0.0, 0.0)
-        )
-
     contents_front = _content_objects_xml(
         positions=positions_frente,
         page_w_pt=page_w_pt,
         page_h_pt=page_h_pt,
-        folha_w_pt=marcas_w_pt,
-        folha_h_pt=marcas_h_pt,
+        folha_w_pt=folha_w_pt,
+        folha_h_pt=folha_h_pt,
         marcas_corte=marcas_corte,
         marcas_pdf_path=marcas_pdf_path,
         marcas_ord=marcas_ord,
-        marcas_offset_pt=marcas_offset_pt,
     )
     # Verso também leva as marcas de corte. PDF de marcas com 2+ páginas:
     # a 2ª é a do verso; com 1 página, a mesma marca vale para os dois lados.
@@ -636,12 +500,11 @@ def build_apogee_jdf_xml(
             positions=positions_verso,
             page_w_pt=page_w_pt,
             page_h_pt=page_h_pt,
-            folha_w_pt=marcas_w_pt,
-            folha_h_pt=marcas_h_pt,
+            folha_w_pt=folha_w_pt,
+            folha_h_pt=folha_h_pt,
             marcas_corte=marcas_corte,
             marcas_pdf_path=marcas_pdf_path,
             marcas_ord=marcas_ord_verso,
-            marcas_offset_pt=marcas_offset_pt,
         )
 
     file_url = escape(path_to_file_url(base_pdf_path))
@@ -741,12 +604,10 @@ def build_apogee_jdf_xml(
         </LayoutElement>
       </RunList>"""
 
-    chapa_resources_xml, chapa_refs_xml = _chapa_xml(chapa, nro5=nro5)
-
     back_surface_xml = ""
     if is_duplex:
         back_surface_xml = f"""
-            <Surface Side="Back" SurfaceContentsBox="0 0 {surface_w_pt:.3f} {surface_h_pt:.3f}">
+            <Surface Side="Back" SurfaceContentsBox="0 0 {folha_w_pt:.3f} {folha_h_pt:.3f}">
 {contents_back}
             </Surface>"""
 
@@ -797,10 +658,10 @@ def build_apogee_jdf_xml(
     <ResourcePool>
 {document_runlist_xml}
       <RunList Class="Parameter" ID="RL_{nro5}_D" Status="Unavailable"/>
-{chapa_resources_xml}      <Layout Class="Parameter" ID="LAY_{nro5}" Status="Available" Automated="false">
+      <Layout Class="Parameter" ID="LAY_{nro5}" Status="Available" Automated="false">
         <Signature Name="SIG1">
           <Sheet Name="SHT1" SourceWorkStyle="{escape(work_style)}">
-{chapa_refs_xml}            <Surface Side="Front" SurfaceContentsBox="0 0 {surface_w_pt:.3f} {surface_h_pt:.3f}">
+            <Surface Side="Front" SurfaceContentsBox="0 0 {folha_w_pt:.3f} {folha_h_pt:.3f}">
 {contents_front}
             </Surface>{back_surface_xml}
           </Sheet>

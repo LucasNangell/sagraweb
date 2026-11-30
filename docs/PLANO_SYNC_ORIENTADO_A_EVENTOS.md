@@ -449,7 +449,8 @@ Cada etapa só começa quando a anterior cumpriu o critério de saída. A variá
   `UltimoStatus`, mesmo valor, `@sagra_origem` sync/manutencao/web, troca de CodStatus, troca de OS,
   ano < 2024, cada coluna da lista, colunas só da web), mede o tempo por UPDATE com e sem trigger e
   apaga tudo. DEV (MariaDB 10.4): 29/29, 1,01 ms × 1,02 ms por UPDATE.
-- Falta na E3: rodar `--testar` no MySQL 9.7 de PROD (só tabelas `zz_trgteste_*`).
+- PROD (MySQL 9.7, 30/11/2026): 29/29, 3,90 ms × 3,81 ms por UPDATE; tabelas e triggers de teste
+  removidos, nenhum evento na `sync_eventos` real. Parte de triggers da E3 concluída.
 
 **Janela de manutenção dos MDBs** (independente, feita manualmente pelo administrador quando for
 oportuno): Compactar e Reparar o OS Atual (103 MB para dados de 70 MB) e criar os índices em

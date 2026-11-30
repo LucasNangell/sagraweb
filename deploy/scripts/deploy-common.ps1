@@ -1117,7 +1117,7 @@ function Stop-SagraApiForDeploy {
             -ArgumentList "/c", "`"$pararBat`" /quiet" `
             -WorkingDirectory $ProdPath `
             -Wait -PassThru `
-            -WindowStyle Normal
+            -WindowStyle Hidden
         if ($proc.ExitCode -eq 0 -and -not (Test-SagraPortListening -Port $port)) {
             Write-DeployOk "API parada (parar-api.bat)"
             return

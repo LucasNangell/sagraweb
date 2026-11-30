@@ -24,12 +24,21 @@ param(
     [string]$ReleaseName = "",
     [switch]$Force,
     [switch]$ResetCredential,
+    [switch]$CredentialFromStdin,
+    [string]$RestartServices = "watchdog,sync,monitor,email",
+    [string]$PublisherFileName = 'publicar-release-prod.ps1',
     [int]$TimeoutMin = 15,
     [int]$HeartbeatSec = 15
 )
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$allowedServices = @('watchdog', 'sync', 'monitor', 'email')
+$requestedServices = @($RestartServices -split ',' | Where-Object { $_ })
+if ($RestartServices -ne 'none' -and (@($requestedServices | Where-Object { $allowedServices -notcontains $_ }).Count -gt 0 -or $requestedServices.Count -eq 0)) {
+    throw 'Selecao de servicos invalida.'
+}
+if ($PublisherFileName -notmatch '^publicar-release-(prod|selective-[a-f0-9]{32})\.ps1$') { throw 'Publicador invalido.' }
 
 $credDir = Join-Path $env:LOCALAPPDATA "SagraWeb"
 $credFile = Join-Path $credDir "publicar-remoto-$RemoteHost.xml"
@@ -60,16 +69,23 @@ function Get-PublishCredential {
         Remove-Item -LiteralPath $credFile -Force
         Write-Host "  Senha salva removida (-ResetCredential)."
     }
-    if (Test-Path -LiteralPath $credFile) {
+    if ((Test-Path -LiteralPath $credFile) -and -not $CredentialFromStdin) {
         Write-Host "  Usando senha salva em $credFile (-ResetCredential para trocar)."
         return Import-Clixml -LiteralPath $credFile
     }
 
     $defaultUser = "$env:USERDOMAIN\$env:USERNAME"
     Write-Host "  A publicacao roda no servidor com a sua conta; a senha e pedida so desta vez." -ForegroundColor Yellow
-    $user = Read-Host "  Usuario [$defaultUser]"
-    if (-not $user) { $user = $defaultUser }
-    $password = Read-Host "  Senha de $user" -AsSecureString
+    if ($CredentialFromStdin) {
+        $inputCredential = [Console]::In.ReadLine() | ConvertFrom-Json
+        $user = [string]$inputCredential.user
+        $password = ConvertTo-SecureString ([string]$inputCredential.password) -AsPlainText -Force
+    } else {
+        $user = Read-Host "  Usuario [$defaultUser]"
+        if (-not $user) { $user = $defaultUser }
+        $password = Read-Host "  Senha de $user" -AsSecureString
+    }
+    if (-not $user) { throw 'Usuario nao informado.' }
     if ($password.Length -eq 0) { throw "Senha nao informada." }
     $cred = New-Object System.Management.Automation.PSCredential($user, $password)
 
@@ -90,7 +106,9 @@ $remoteScript = {
         [bool]$Force,
         [pscredential]$TaskCredential,
         [int]$TimeoutMin,
-        [int]$HeartbeatSec
+        [int]$HeartbeatSec,
+        [string]$RestartServices,
+        [string]$PublisherFileName
     )
     $ErrorActionPreference = "Stop"
 
@@ -139,6 +157,9 @@ $remoteScript = {
     }
 
     $releasePath = Join-Path $releasesRoot $ReleaseName
+    if ($ReleaseName -notmatch '^[A-Za-z0-9_.-]+$' -or $ReleaseName -in @('.', '..')) {
+        throw 'Nome de release invalido.'
+    }
     if (-not (Test-Path -LiteralPath $releasePath)) {
         throw "Release nao encontrada: $releasePath"
     }
@@ -198,7 +219,7 @@ $remoteScript = {
         return "ja-ativa"
     }
 
-    $publisher = Join-Path $ProdRoot "deploy\scripts\publicar-release-prod.ps1"
+    $publisher = Join-Path $ProdRoot "deploy\scripts\$PublisherFileName"
     if (-not (Test-Path -LiteralPath $publisher)) {
         throw "Publicador nao encontrado: $publisher"
     }
@@ -219,8 +240,9 @@ $remoteScript = {
     }
 
     # cmd /c remove as aspas externas; as internas protegem caminhos com espaco.
+    $serviceArgument = if ($PublisherFileName -eq 'publicar-release-prod.ps1' -and $RestartServices -eq 'watchdog,sync,monitor,email') { '' } else { " -RestartServices $RestartServices" }
     $cmdLine = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$publisher`" " +
-        "-ReleaseName $ReleaseName -ConfirmProductionSwitch > `"$log`" 2>&1"
+        "-ReleaseName $ReleaseName -ConfirmProductionSwitch$serviceArgument > `"$log`" 2>&1"
     $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$cmdLine`"" -WorkingDirectory $ProdRoot
     $settings = New-ScheduledTaskSettingsSet `
         -AllowStartIfOnBatteries `
@@ -304,7 +326,7 @@ Write-Host ""
 
 Write-Step "1/5 Credencial"
 $cred = Get-PublishCredential
-$remoteArgs = @($RemoteRoot, $ReleaseName, $Force.IsPresent, $cred, $TimeoutMin, $HeartbeatSec)
+$remoteArgs = @($RemoteRoot, $ReleaseName, $Force.IsPresent, $cred, $TimeoutMin, $HeartbeatSec, $RestartServices, $PublisherFileName)
 
 Write-Step "2/5 Conectando em $RemoteHost via WinRM (timeout 30s)"
 $sessionOption = New-PSSessionOption -OpenTimeout 30000

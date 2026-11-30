@@ -20,11 +20,17 @@ param(
     [switch]$ConfirmProductionSwitch,
     [switch]$InteractiveApi,
     [switch]$AllowNoApiService,
+    [string]$RestartServices = "watchdog,sync,monitor,email",
     [int]$HealthWaitSec = 60
 )
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$allowedServices = @('watchdog', 'sync', 'monitor', 'email')
+$selectedServices = @($RestartServices -split ',' | Where-Object { $_ })
+if ($RestartServices -ne 'none' -and (@($selectedServices | Where-Object { $allowedServices -notcontains $_ }).Count -gt 0 -or $selectedServices.Count -eq 0)) {
+    throw 'Selecao de servicos invalida.'
+}
 
 . "$PSScriptRoot\deploy-common.ps1"
 
@@ -189,7 +195,7 @@ try {
     # Atualiza o processo do watchdog para o codigo da nova release enquanto o
     # lock de manutencao ainda esta ativo. Ausencia do servico nao bloqueia deploy.
     $watchdogService = Get-Service -Name "SAGRA-SystemWatchdog" -ErrorAction SilentlyContinue
-    if ($watchdogService) {
+    if ($watchdogService -and $selectedServices -contains 'watchdog') {
         Write-DeployStep "Atualizar watchdog de disponibilidade"
         try {
             $watchdogCode = Join-Path $currentRoot "system_watchdog_service.py"
@@ -232,9 +238,10 @@ try {
     # recupera os servicos assim que o lock for removido.
     Write-DeployStep "Atualizar Sync, Monitor e Organizador de e-mail"
     $syncRestartedAfter = (Get-Date).ToUniversalTime()
-    $syncRestarted = Restart-SagraBackgroundServiceForDeploy -Name "SAGRA-SyncAndamentos"
-    $null = Restart-SagraBackgroundServiceForDeploy -Name "SAGRA-MonitorSyncAndamentos"
-    $null = Restart-SagraBackgroundServiceForDeploy -Name "SAGRA-OrganizadorEmailSepim"
+    $syncRestarted = $false
+    if ($selectedServices -contains 'sync') { $syncRestarted = Restart-SagraBackgroundServiceForDeploy -Name "SAGRA-SyncAndamentos" }
+    if ($selectedServices -contains 'monitor') { $null = Restart-SagraBackgroundServiceForDeploy -Name "SAGRA-MonitorSyncAndamentos" }
+    if ($selectedServices -contains 'email') { $null = Restart-SagraBackgroundServiceForDeploy -Name "SAGRA-OrganizadorEmailSepim" }
     if ($syncRestarted) {
         $syncHeartbeat = Join-Path $currentRoot "logs\sync\sync_heartbeat.json"
         if (Wait-SyncHeartbeatRenewed -HeartbeatPath $syncHeartbeat -StartedAfterUtc $syncRestartedAfter) {
@@ -270,4 +277,4 @@ Write-Host ("  process_user:  {0}" -f $(if ($health.ProcessUser) { $health.Proce
 Write-Host ("  mdb:           {0}" -f $(if ($health.Mdb) { $health.Mdb } else { '(n/d)' }))
 Write-Host ("  servico API:   {0}" -f $(if ($apiAccount) { "$SagraApiServiceName ($apiAccount)" } else { '(ausente)' }))
 Write-Host "Teste: home, login, /papelaria" -ForegroundColor Green
-Write-Host "Sync, Monitor e OrganizadorEmail (NSSM): reiniciados dentro do lock de manutencao." -ForegroundColor DarkGray
+Write-Host "Servicos adicionais selecionados: $RestartServices" -ForegroundColor DarkGray

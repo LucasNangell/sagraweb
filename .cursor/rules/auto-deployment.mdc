@@ -23,6 +23,7 @@ Deploy **Windows + PowerShell**; sem Docker ou GitHub Actions no repositório.
 3. Deploy remoto: `deploy/scripts/deploy_release.ps1`, `deploy-producao.ps1`.
 4. Servidor: releases versionadas + `shared/` persistente (`config`, logs, `Modelos`).
 5. Watchdog: `SAGRA-SystemWatchdog` monitora API + `SAGRA-SyncAndamentos`; ver `deploy/templates/instalar-servico-watchdog-sistema.ps1` e `docs/RUNBOOK_WATCHDOG_SISTEMA.md`.
+6. O pacote inclui OpenCV limitado a versões anteriores à 5 em `python_pkgs` e valida que NumPy não seja incluído nesse diretório; ver `deploy/scripts/package-release.ps1`.
 
 ## Scripts úteis
 

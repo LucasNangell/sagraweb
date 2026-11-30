@@ -26,6 +26,7 @@ param(
     [switch]$RestartApi,
     [switch]$ReloadNginx,
     [switch]$Cleanup,
+    [switch]$ExcludeDevModels,
     [switch]$WhatIf
 )
 
@@ -189,7 +190,7 @@ if ($WhatIf) {
     exit 0
 }
 
-if ($Root) {
+if ($Root -and -not $ExcludeDevModels) {
     $devModelos = Join-Path $Root "Modelos"
     $sharedModelos = Join-Path $layout.Shared "Modelos"
     if (Test-Path -LiteralPath $devModelos) {

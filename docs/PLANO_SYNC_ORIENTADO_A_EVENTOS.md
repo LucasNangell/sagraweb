@@ -352,17 +352,15 @@ São seguras, mantêm as regras atuais e já reduzem a carga enquanto o resto é
 2. ✅ **Conexões MDB persistentes** na reconciliação de Protocolos/Detalhes, recicladas junto
    com `SYNC_CONN_RECYCLE_SECONDS` e descartadas em qualquer erro (`SYNC_RELATED_PERSISTENT_MDB`,
    padrão ligado).
-3. ⏳ **Índice `idx_andamento_data (Data)` em `tabandamento`**:
-   - **criado em DEV**;
-   - **em PROD a criação não passou:** o DDL esperou 10 s pelo metadata lock e desistiu, porque
-     o sync em produção mantém uma transação de leitura aberta por ~30 s a cada ciclo (item 8).
-   - Depois do deploy da 0.139.0, rodar
-     `python deploy/scripts/apply_sync_tabandamento_indexes.py`, que espera no máximo 8 s por
-     tentativa e tenta de novo. O ensure do startup da API também tenta, com limite de 5 s.
-4. ⏳ **Remover o índice duplicado** `idx_andamento_os_ultimo_data`, idêntico a
+3. ✅ **Índice `idx_andamento_data (Data)` em `tabandamento`**:
+   - criado em DEV;
+   - em PROD, criado em 2026-11-30 com `deploy/scripts/apply_sync_tabandamento_indexes.py`
+     (10 s), com o SyncAndamentos parado ~1,5 min. Antes disso o DDL não passava por causa da
+     transação longa do sync (item 8).
+4. ✅ **Remover o índice duplicado** `idx_andamento_os_ultimo_data`, idêntico a
    `idx_andamento_os_operacional`:
    - removido em DEV e tirado de `apply_os_search_indexes.py` e de `create_os_search_indexes.sql`;
-   - em PROD, o mesmo script do item 3 remove, conferindo antes que as colunas são iguais.
+   - em PROD, removido pelo mesmo script do item 3 (< 1 s), depois de conferir as colunas.
 5. ➡️ **Baseline por OS** em vez de ler `sync_related_baseline` inteira: passa para a E5. A
    reconciliação atual compara todas as linhas e precisaria da baseline inteira de qualquer forma.
 6. ✅ **Monitor a cada 30 s** (era 10 s; `MONITOR_SYNC_POLL_SECONDS`). Ficou em 30 s e não 60 s
@@ -376,7 +374,12 @@ São seguras, mantêm as regras atuais e já reduzem a carga enquanto o resto é
    - Isso segura o metadata lock de `tabandamento`: impede DDL e, enquanto um DDL espera, trava
      as consultas da web na mesma tabela.
    - Agora `read_mysql` encerra a transação logo após a leitura, e `perform_sync` encerra no fim
-     de todo ciclo, inclusive nos que abortam.
+     de todo ciclo, inclusive nos que abortam. Medido em PROD com a 0.139.x: nenhuma transação
+     segura mais `tabandamento`.
+   - 0.139.3: a reconciliação de Protocolos/Detalhes tinha o mesmo problema (~30–40 s
+     segurando `tabprotocolos`, `tabdetalhesservico`, `sync_related_baseline` etc. quando a
+     passada não grava nada). Agora encerra a transação depois das leituras iniciais e depois
+     das leituras de cada tabela, antes da leitura lenta do MDB.
 
 Estimativa: estas otimizações cortam bem mais da metade das ≈ 3,2 h diárias de consulta do sync
 no MySQL e quase todas as gravações no MDB, sem mudar nenhuma regra. Medir de novo no

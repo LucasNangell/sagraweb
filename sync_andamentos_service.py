@@ -1151,6 +1151,10 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
             mysql_records, pk_fields, f"MySQL/{table}"
         )
         baselines = self._load_related_baselines(mysql_conn, table)
+        # Fim das leituras desta tabela: encerra a transação antes da comparação e da
+        # leitura do MDB da próxima tabela. Nada pendente aqui (escritas anteriores já
+        # foram confirmadas ou revertidas).
+        self._end_related_read(mysql_conn)
         mutable_columns = [column for column in sync_columns if column not in pk_fields]
 
         candidates: List[Dict[str, Any]] = []
@@ -1309,6 +1313,9 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
             if tombstones is None:
                 return
             recent_web_keys = self._recent_web_os_keys(mysql_conn)
+            # As leituras do MDB a seguir são lentas: não deixar a transação de leitura
+            # aberta (seguraria metadata lock em tabprotocolos/tabdetalhesservico etc.).
+            self._end_related_read(mysql_conn)
 
             for source_name, is_os, path in (
                 ("OS_Atual", True, self.config.mdb_os_atual_path),
@@ -1356,6 +1363,17 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                     mysql_conn.close()
                 except Exception:
                     pass
+
+    @staticmethod
+    def _end_related_read(mysql_conn) -> None:
+        """Encerra a transação só de leitura do worker de Protocolos/Detalhes.
+
+        Com READ COMMITTED cada SELECT já enxerga o último dado confirmado, então
+        terminar a transação entre os blocos de leitura não muda o resultado; só libera
+        o metadata lock e o read view. Falha aqui propaga (a conexão está ruim) e cai
+        no tratamento normal do ciclo.
+        """
+        mysql_conn.commit()
 
     def _related_mdb_conn(self, path: str):
         """Conexão MDB do worker de Protocolos/Detalhes (só leitura), reaproveitada.

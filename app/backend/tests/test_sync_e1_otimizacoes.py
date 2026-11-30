@@ -194,3 +194,42 @@ class TestConexaoMdbPersistenteReconciliacao:
         sync._drop_related_mdb_conn("a.mdb")
         c.close.assert_called_once()
         assert sync._related_mdb_conn("a.mdb") is c
+
+
+class TestTransacaoCurtaReconciliacao:
+    def _sync(self):
+        sync = _sync()
+        sync._related_policies = {"tabProtocolos": {"enabled": True, "mode": "uni"}}
+        sync._related_gate = MagicMock()
+        sync._load_related_baselines = MagicMock(return_value={})
+        sync._persist_related_baselines = MagicMock()
+        return sync
+
+    def test_tabela_sem_escritas_encerra_transacao(self):
+        sync = self._sync()
+        conn = MagicMock()
+        sync._read_related_table = MagicMock(return_value=([], [], ["NroProtocolo", "AnoProtocolo"]))
+        spec = {"table": "tabProtocolos", "pk_fields": ("NroProtocolo", "AnoProtocolo")}
+        sync._reconcile_related_table(MagicMock(), conn, "OS_Atual", True, spec, set(), set())
+        conn.commit.assert_called_once()
+        conn.rollback.assert_not_called()
+
+    def test_preambulo_encerra_transacao_antes_do_mdb(self, monkeypatch, tmp_path):
+        sync = self._sync()
+        conn = MagicMock()
+        ordem = []
+        conn.commit.side_effect = lambda: ordem.append("commit")
+        monkeypatch.setattr(svc, "SYNC_RELATED_RECONCILE_ENABLED", True)
+        monkeypatch.setattr(svc.mysql.connector, "connect", lambda **_k: conn)
+        sync.config = MagicMock()
+        sync.config.mdb_os_atual_path = str(tmp_path / "os.mdb")
+        sync.config.mdb_papelaria_path = str(tmp_path / "pap.mdb")
+        (tmp_path / "os.mdb").write_bytes(b"")
+        sync._load_related_policies = MagicMock(return_value=sync._related_policies)
+        sync._related_tombstones = MagicMock(return_value=set())
+        sync._recent_web_os_keys = MagicMock(return_value=set())
+        sync._related_mdb_conn = MagicMock(side_effect=lambda _p: ordem.append("mdb") or MagicMock())
+        sync._drop_related_mdb_conn = MagicMock()
+        monkeypatch.setattr(svc, "_RELATED_TABLE_SPECS", [])
+        sync._reconcile_related_tables()
+        assert ordem[:2] == ["commit", "mdb"]

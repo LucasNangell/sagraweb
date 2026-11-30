@@ -1,10 +1,16 @@
 """
 Campos Calc* e TiragemSolicitada para tabDetalhesServico (MySQL e réplica MDB).
 
-Regras de negócio:
-- CalcPgs1..3: coeficiente A4 arredondado (inteiro), por componente CAPA / MIOLO / ENCARTE.
-- CalcQtdCores1..3: 1 (PB) ou 4 (policromia), conforme o componente.
-- CalcCor1..3: texto de cores do componente (tech spec ou CoresDescricao).
+Regras de negócio (as mesmas do formulário de detalhes do Access, CalcularCotaTiragem):
+o Access calcula ``Soma = Σ(CalcQtdCores_i × CalcPgs_i) × ModelosArq`` e
+``cota por exemplar = Soma / CoeficienteA4``. Para a sugestão do Access bater com a cota da
+Web, a Web grava:
+- CalcPgs1..3: páginas impressas da linha (CAPA / MIOLO / ENCARTE).
+- CalcQtdCores1..3: 4 só para policromia em OS de Deputado < 5000 (regra de cota da Web);
+  nos demais casos 1. Componente que mistura policromia e P/B nessa regra vira o layout por
+  tipo (linha 1 = policromia ×4, linha 2 = P/B ×1), para a soma continuar exata.
+- CalcCor1..3: texto de cores da linha (tech spec ou CoresDescricao).
+- CoeficienteA4: coeficiente usado na cota da Web (1 casa decimal, como o front).
 - TiragemSolicitada: tiragem pretendida (campo op_tiragem_pret / TiragemSolicitada).
 """
 from __future__ import annotations
@@ -25,6 +31,7 @@ WEB_PROTECTED_FROM_CLEAR = (
     "CalcPgs3",
     "CalcQtdCores3",
     "CalcCor3",
+    "CoeficienteA4",
 )
 _COMPONENT_LABELS = {
     "CAPA": ("Capa", "capa"),
@@ -169,23 +176,6 @@ def classify_cores_kind(cores: Optional[str]) -> Optional[str]:
     return None
 
 
-def qtd_cores_from_pages(color_pages: int, pb_pages: int) -> Optional[int]:
-    if color_pages > 0:
-        return 4
-    if pb_pages > 0:
-        return 1
-    return None
-
-
-def qtd_cores_from_cores_text(cores: Optional[str]) -> Optional[int]:
-    kind = classify_cores_kind(cores)
-    if kind == "COLOR":
-        return 4
-    if kind == "PB":
-        return 1
-    return None
-
-
 def _parse_cores_descricao(cores_descricao: Optional[str]) -> Dict[str, str]:
     """Extrai texto de cores por componente a partir de CoresDescricao agregada."""
     out: Dict[str, str] = {t: "" for t in COMPONENT_SLOT_ORDER}
@@ -251,48 +241,44 @@ def _lote_printed_kind(lote: Any, *, verso_em_branco: bool) -> tuple[int, Option
 
 
 def _component_pages_from_techspec(techspec: Any) -> Dict[str, Dict[str, int]]:
-    result: Dict[str, Dict[str, int]] = {t: {"color": 0, "pb": 0} for t in COMPONENT_SLOT_ORDER}
+    """Páginas impressas color / PB / sem tipo ("outras") por componente."""
+    result: Dict[str, Dict[str, int]] = {
+        t: {"color": 0, "pb": 0, "outras": 0} for t in COMPONENT_SLOT_ORDER
+    }
     if not techspec:
         return result
     componentes = getattr(techspec, "componentes", None)
     if componentes is None and isinstance(techspec, dict):
         componentes = techspec.get("componentes") or []
-    for comp in componentes or []:
-        tipo = str(_comp_get(comp, "tipo") or "").upper()
-        if tipo not in result:
-            continue
+
+    def _somar(comp: Any) -> Dict[str, int]:
         lotes = _comp_get(comp, "lotes") or []
         verso_em_branco = bool(_comp_get(comp, "verso_em_branco"))
-        color = pb = 0
+        soma = {"color": 0, "pb": 0, "outras": 0}
         for lote in lotes or []:
             pages, kind = _lote_printed_kind(lote, verso_em_branco=verso_em_branco)
             if kind == "PB":
-                pb += pages
+                soma["pb"] += pages
             elif kind == "COLOR":
-                color += pages
-        result[tipo] = {"color": color, "pb": pb}
+                soma["color"] += pages
+            else:
+                soma["outras"] += pages
+        return soma
 
-    has_legacy_pages = any(
-        result[t]["color"] or result[t]["pb"] for t in COMPONENT_SLOT_ORDER
-    )
-    if not has_legacy_pages:
+    for comp in componentes or []:
+        tipo = str(_comp_get(comp, "tipo") or "").upper()
+        if tipo in result:
+            result[tipo] = _somar(comp)
+
+    if not any(sum(result[t].values()) for t in COMPONENT_SLOT_ORDER):
+        # Componente genérico (sem CAPA/MIOLO/ENCARTE): ocupa a linha do MIOLO.
         for comp in componentes or []:
             tipo = str(_comp_get(comp, "tipo") or "").upper()
             if tipo in result:
                 continue
-            lotes = _comp_get(comp, "lotes") or []
-            verso_em_branco = bool(_comp_get(comp, "verso_em_branco"))
-            color = pb = 0
-            for lote in lotes or []:
-                pages, kind = _lote_printed_kind(lote, verso_em_branco=verso_em_branco)
-                if kind == "PB":
-                    pb += pages
-                elif kind == "COLOR":
-                    color += pages
-                else:
-                    pb += pages
-            if color or pb:
-                result["MIOLO"] = {"color": color, "pb": pb}
+            soma = _somar(comp)
+            if sum(soma.values()):
+                result["MIOLO"] = soma
                 break
     return result
 
@@ -352,6 +338,40 @@ def _cores_text_per_component(
     return by_tipo
 
 
+DEPUTADO_POLICROMIA_FATOR = 4
+
+
+def is_deputado_os_quota_rule(categoria: Any, nro: Any) -> bool:
+    """Mesma regra do front (isDeputadoOsQuotaRule): Deputado e OS reprográfica (< 5000)."""
+    if str(categoria or "").strip().lower() != "deputado":
+        return False
+    n = _to_int(nro)
+    return n is not None and 0 < n < PAPELARIA_OS_MIN
+
+
+def round_coef_a4(coef: float) -> float:
+    """Arredonda para 1 casa como ``Math.round(coef * 10) / 10`` do front (meio para cima)."""
+    if not coef or not math.isfinite(coef) or coef <= 0:
+        return 0.0
+    return math.floor(coef * 10 + 0.5) / 10
+
+
+def _cores_kind_from_form(cores: Optional[str], cores_descricao: Optional[str]) -> Optional[str]:
+    """Como ``inferCoresKindFromForm`` do front: policromia vence P/B."""
+    textos = [cores or "", cores_descricao or ""]
+    textos.extend(_parse_cores_descricao(cores_descricao).values())
+    kinds = {classify_cores_kind(t) for t in textos if t and str(t).strip()}
+    if "COLOR" in kinds:
+        return "COLOR"
+    if "PB" in kinds:
+        return "PB"
+    return None
+
+
+def _preenchido(valor: Any) -> bool:
+    return valor is not None and valor != "" and _to_float(valor) != 0
+
+
 def compute_detalhes_calc_fields(
     *,
     calculos: Optional[Any] = None,
@@ -359,10 +379,18 @@ def compute_detalhes_calc_fields(
     cores: Optional[str] = None,
     cores_descricao: Optional[str] = None,
     tiragem_solicitada: Optional[Any] = None,
+    categoria: Optional[str] = None,
+    nro: Optional[Any] = None,
+    anterior: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Retorna dict com CalcPgs1..3, CalcQtdCores1..3, CalcCor1..3, TiragemSolicitada.
-    Valores None = não preencher / limpar no UPDATE opcional.
+    Retorna dict com CalcPgs1..3, CalcQtdCores1..3, CalcCor1..3, CoeficienteA4 e
+    TiragemSolicitada. Valor None = preservar o que já está gravado (COALESCE / null guard):
+    sem páginas na Web, as linhas digitadas no Access ficam como estão.
+
+    ``anterior`` é a linha atual de tabDetalhesServico: quando a Web calcula as linhas e uma
+    linha que estava preenchida deixa de existir, ela é zerada (0 páginas × 0 cores) para o
+    Access não somar páginas antigas.
     """
     cal: Dict[str, Any] = {}
     if calculos is not None:
@@ -376,38 +404,77 @@ def compute_detalhes_calc_fields(
     coef = _to_float(cal.get("coef_a4"))
     if coef <= 0:
         coef = calculate_coef_a4(cal.get("altura_mm"), cal.get("largura_mm"))
-    coef_int = int(round(coef)) if coef > 0 else 0
+    coef = round_coef_a4(coef)
 
     pages_cal = _component_pages_from_calculos(cal)
     pages_spec = _component_pages_from_techspec(techspec)
     cores_by_tipo = _cores_text_per_component(techspec, cores_descricao, cores)
+    deputado = is_deputado_os_quota_rule(categoria, nro)
+
+    # Páginas por componente: tech spec (impressas) quando houver; senão o payload Calculos.
+    componentes: Dict[str, Dict[str, int]] = {}
+    for tipo in COMPONENT_SLOT_ORDER:
+        spec = pages_spec.get(tipo) or {}
+        if sum(spec.values()) > 0:
+            componentes[tipo] = dict(spec)
+        else:
+            pcal = pages_cal.get(tipo) or {}
+            componentes[tipo] = {
+                "color": pcal.get("color", 0), "pb": pcal.get("pb", 0), "outras": 0,
+            }
+
+    # linha (1..3) -> (páginas, qtd de cores, rótulo de cores ou None = texto do componente)
+    linhas: Dict[int, tuple] = {}
+    if deputado:
+        # Páginas sem tipo seguem as cores da OS (padrão policromia, como o front).
+        destino = "pb" if _cores_kind_from_form(cores, cores_descricao) == "PB" else "color"
+        for pg in componentes.values():
+            pg[destino] += pg.pop("outras", 0)
+        if any(pg["color"] and pg["pb"] for pg in componentes.values()):
+            linhas[1] = (
+                sum(pg["color"] for pg in componentes.values()),
+                DEPUTADO_POLICROMIA_FATOR,
+                "Policromia",
+            )
+            linhas[2] = (sum(pg["pb"] for pg in componentes.values()), 1, "P/B")
+        else:
+            for idx, tipo in enumerate(COMPONENT_SLOT_ORDER, start=1):
+                pg = componentes[tipo]
+                if pg["color"]:
+                    linhas[idx] = (pg["color"], DEPUTADO_POLICROMIA_FATOR, None)
+                elif pg["pb"]:
+                    linhas[idx] = (pg["pb"], 1, None)
+    else:
+        for idx, tipo in enumerate(COMPONENT_SLOT_ORDER, start=1):
+            total = sum(componentes[tipo].values())
+            if total > 0:
+                linhas[idx] = (total, 1, None)
 
     out: Dict[str, Any] = {}
-
     for idx, tipo in enumerate(COMPONENT_SLOT_ORDER, start=1):
-        pc = pages_spec.get(tipo) or {"color": 0, "pb": 0}
-        pcal = pages_cal.get(tipo) or {"color": 0, "pb": 0}
-        color_pages = pc["color"] or pcal["color"]
-        pb_pages = pc["pb"] or pcal["pb"]
-        total = color_pages + pb_pages
-
-        if total <= 0:
+        linha = linhas.get(idx)
+        if linha is None:
             out[f"CalcPgs{idx}"] = None
             out[f"CalcQtdCores{idx}"] = None
             out[f"CalcCor{idx}"] = None
             continue
-
-        cores_text = (cores_by_tipo.get(tipo) or "").strip()
-        if not cores_text:
-            cores_text = (cores or "").strip()
-
-        out[f"CalcPgs{idx}"] = coef_int
-        qtd = qtd_cores_from_pages(color_pages, pb_pages)
-        if qtd is None:
-            qtd = qtd_cores_from_cores_text(cores_text)
-        out[f"CalcQtdCores{idx}"] = qtd
+        paginas, qtd_cores, rotulo = linha
+        cores_text = rotulo or (cores_by_tipo.get(tipo) or "").strip() or (cores or "").strip()
+        out[f"CalcPgs{idx}"] = int(paginas)
+        out[f"CalcQtdCores{idx}"] = int(qtd_cores)
         out[f"CalcCor{idx}"] = cores_text or None
 
+    if linhas and anterior:
+        for idx in range(1, len(COMPONENT_SLOT_ORDER) + 1):
+            if idx in linhas:
+                continue
+            if _preenchido(anterior.get(f"CalcPgs{idx}")) or _preenchido(
+                anterior.get(f"CalcQtdCores{idx}")
+            ):
+                out[f"CalcPgs{idx}"] = 0
+                out[f"CalcQtdCores{idx}"] = 0
+
+    out["CoeficienteA4"] = coef if coef > 0 else None
     out["TiragemSolicitada"] = _to_int(tiragem_solicitada)
 
     return out

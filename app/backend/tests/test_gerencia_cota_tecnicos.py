@@ -141,8 +141,11 @@ class TestCalcFieldsGenerico:
                 ],
             },
         )
-        assert fields["CalcPgs2"] == 1
+        # CalcPgs = páginas (o Access multiplica páginas × cores); fora da regra Deputado = 1 cor.
+        assert fields["CalcPgs2"] == 12
+        assert fields["CalcQtdCores2"] == 1
         assert fields["CalcCor2"] == "4x4"
+        assert fields["CoeficienteA4"] == 1.0
         assert fields["CalcPgs1"] is None
         assert fields["CalcPgs3"] is None
 
@@ -175,7 +178,10 @@ class TestImpressaoNm:
                     }
                 ],
             },
+            categoria="Deputado",
+            nro=1990,
         )
+        assert fields["CalcPgs1"] == 2
         assert fields["CalcQtdCores1"] == 4
         assert fields["CalcCor1"] == "4x4"
 
@@ -192,3 +198,114 @@ class TestImpressaoNm:
         )
         assert fields["CalcCor1"] == "4x4"
         assert fields["CalcCor2"] == "1x1"
+
+
+def _spec(*componentes):
+    return {"version": 1, "componentes": list(componentes)}
+
+
+def _comp(tipo, *lotes):
+    return {"nome": tipo.title(), "tipo": tipo, "lotes": list(lotes)}
+
+
+def _soma_access(fields):
+    """Σ(CalcQtdCores × CalcPgs) como o CalcularCotaTiragem do Access."""
+    soma = 0
+    for i in (1, 2, 3):
+        pgs, cores = fields.get(f"CalcPgs{i}"), fields.get(f"CalcQtdCores{i}")
+        if pgs and cores:
+            soma += pgs * cores
+    return soma
+
+
+class TestCalcFieldsComoAccess:
+    def test_os_1990_deputado_capa_color_miolo_pb(self):
+        # OS 1990/2026 em PROD: (2×4 + 322×1) / 1,3.
+        fields = compute_detalhes_calc_fields(
+            calculos={"coef_a4": 1.3},
+            techspec=_spec(
+                _comp("CAPA", {"paginas": 4, "cores_link": "4x0"}),
+                _comp("MIOLO", {"paginas": 322, "cores_link": "1x1"}),
+            ),
+            categoria="Deputado",
+            nro=1990,
+        )
+        assert (fields["CalcPgs1"], fields["CalcQtdCores1"]) == (2, 4)
+        assert (fields["CalcPgs2"], fields["CalcQtdCores2"]) == (322, 1)
+        assert fields["CalcPgs3"] is None
+        assert fields["CoeficienteA4"] == 1.3
+        assert _soma_access(fields) == 330
+
+    def test_policromia_fora_da_regra_deputado_conta_uma_cor(self):
+        for categoria, nro in (("Comissão", 1990), ("Deputado", 6312)):
+            fields = compute_detalhes_calc_fields(
+                calculos={"coef_a4": 1},
+                techspec=_spec(_comp("MIOLO", {"paginas": 10, "cores_link": "4x4"})),
+                categoria=categoria,
+                nro=nro,
+            )
+            assert (fields["CalcPgs2"], fields["CalcQtdCores2"]) == (10, 1), categoria
+
+    def test_componente_misto_deputado_vira_layout_por_tipo(self):
+        fields = compute_detalhes_calc_fields(
+            calculos={"coef_a4": 1},
+            techspec=_spec(
+                _comp("CAPA", {"paginas": 4, "cores_link": "4x4"}),
+                _comp(
+                    "MIOLO",
+                    {"paginas": 8, "cores_link": "4x4"},
+                    {"paginas": 20, "cores_link": "1x1"},
+                ),
+            ),
+            categoria="deputado",
+            nro=100,
+        )
+        assert (fields["CalcPgs1"], fields["CalcQtdCores1"], fields["CalcCor1"]) == (
+            12, 4, "Policromia",
+        )
+        assert (fields["CalcPgs2"], fields["CalcQtdCores2"], fields["CalcCor2"]) == (20, 1, "P/B")
+        assert fields["CalcPgs3"] is None
+        assert _soma_access(fields) == 12 * 4 + 20
+
+    def test_paginas_sem_tipo_seguem_cores_da_os(self):
+        sem_tipo = _spec(_comp("MIOLO", {"paginas": 6}))
+        padrao = compute_detalhes_calc_fields(
+            calculos={"coef_a4": 1}, techspec=sem_tipo, categoria="Deputado", nro=10,
+        )
+        assert (padrao["CalcPgs2"], padrao["CalcQtdCores2"]) == (6, 4)
+        pb = compute_detalhes_calc_fields(
+            calculos={"coef_a4": 1}, techspec=sem_tipo, categoria="Deputado", nro=10,
+            cores="1x1",
+        )
+        assert (pb["CalcPgs2"], pb["CalcQtdCores2"]) == (6, 1)
+        fora = compute_detalhes_calc_fields(calculos={"coef_a4": 1}, techspec=sem_tipo)
+        assert (fora["CalcPgs2"], fora["CalcQtdCores2"]) == (6, 1)
+
+    def test_coef_arredonda_uma_casa_como_o_front(self):
+        assert compute_detalhes_calc_fields(calculos={"coef_a4": 1.25})["CoeficienteA4"] == 1.3
+        assert compute_detalhes_calc_fields(calculos={"coef_a4": "1,34"})["CoeficienteA4"] == 1.3
+        # Sem coef informado: dimensões com sangria (A4 -> 62370 / (220 × 307) = 0,92).
+        por_medida = compute_detalhes_calc_fields(calculos={"altura_mm": 297, "largura_mm": 210})
+        assert por_medida["CoeficienteA4"] == 0.9
+        assert compute_detalhes_calc_fields(calculos=None)["CoeficienteA4"] is None
+
+    def test_linha_removida_na_web_e_zerada(self):
+        fields = compute_detalhes_calc_fields(
+            calculos={"coef_a4": 1},
+            techspec=_spec(_comp("MIOLO", {"paginas": 10, "cores_link": "1x1"})),
+            anterior={"CalcPgs1": 4, "CalcQtdCores1": 4, "CalcPgs2": 8, "CalcQtdCores2": 1,
+                      "CalcPgs3": None, "CalcQtdCores3": None},
+        )
+        assert (fields["CalcPgs1"], fields["CalcQtdCores1"]) == (0, 0)
+        assert (fields["CalcPgs2"], fields["CalcQtdCores2"]) == (10, 1)
+        assert fields["CalcPgs3"] is None and fields["CalcQtdCores3"] is None
+        assert fields["CalcCor1"] is None  # texto não é apagado
+
+    def test_sem_paginas_na_web_preserva_linhas_do_access(self):
+        fields = compute_detalhes_calc_fields(
+            calculos={"coef_a4": 1},
+            anterior={"CalcPgs1": 4, "CalcQtdCores1": 4},
+        )
+        for i in (1, 2, 3):
+            assert fields[f"CalcPgs{i}"] is None
+            assert fields[f"CalcQtdCores{i}"] is None

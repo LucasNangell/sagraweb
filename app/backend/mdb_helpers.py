@@ -89,6 +89,7 @@ CALC_DETALHES_FIELDS = (
     "CalcPgs3",
     "CalcQtdCores3",
     "CalcCor3",
+    "CoeficienteA4",
 )
 
 MAQUINA_LINK_ACTION_CANONICAL = "canonical"

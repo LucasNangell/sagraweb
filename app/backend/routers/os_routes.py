@@ -418,6 +418,7 @@ _CALC_DETALHES_SQL_COLS = (
     "CalcPgs1", "CalcQtdCores1", "CalcCor1",
     "CalcPgs2", "CalcQtdCores2", "CalcCor2",
     "CalcPgs3", "CalcQtdCores3", "CalcCor3",
+    "CoeficienteA4",
 )
 
 
@@ -923,6 +924,9 @@ def save_os(data: SaveOSRequest, request: Request):
             cores=data.Cores,
             cores_descricao=data.CoresDescricao,
             tiragem_solicitada=data.TiragemSolicitada,
+            categoria=data.CategoriaLink,
+            nro=final_id,
+            anterior=old_det if isinstance(old_det, dict) else None,
         )
         cota_total = data.TiragemFinal
         if data.Calculos is not None:

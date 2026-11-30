@@ -226,6 +226,21 @@ _PROCESS_STARTED_MONO = time.monotonic()
 _MDB_FATAL_MARKERS = ("-1812", "hy001")
 
 
+def marcar_conexao_sync(conn) -> None:
+    """Marca a sessão MySQL como gravação do sync (os triggers da E4 ignoram: sem eco).
+
+    Sem efeito enquanto não houver triggers. Nunca propaga erro.
+    """
+    try:
+        cursor = conn.cursor()
+        try:
+            cursor.execute("SET @sagra_origem = 'sync'")
+        finally:
+            cursor.close()
+    except Exception:
+        pass
+
+
 def is_mdb_fatal_error(text: str) -> bool:
     lowered = (text or "").lower()
     return any(marker in lowered for marker in _MDB_FATAL_MARKERS)
@@ -671,6 +686,7 @@ class ResilientConnectionManager(core.ConnectionManager):
                 cursor.close()
             except Exception:
                 pass
+            marcar_conexao_sync(self.mysql_conn)
         return self.mysql_conn
 
     def _connect_mdb(self, path: str):
@@ -1315,6 +1331,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                 isolation_cursor.execute("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
             finally:
                 isolation_cursor.close()
+            marcar_conexao_sync(mysql_conn)
             self._related_policies = self._load_related_policies(mysql_conn)
             if self._related_policies is None:
                 return

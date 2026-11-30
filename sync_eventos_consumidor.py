@@ -35,7 +35,7 @@ import traceback
 from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-VERSAO = "0.141.0"
+VERSAO = "0.141.1"
 MODOS = ("desligado", "sombra", "ativo")
 LOCK_NOME = "sagra_sync_consumidor"
 AUSENTE = "-"  # valor esperado para "linha não deve existir"
@@ -614,17 +614,15 @@ class ConsumidorEventos:
         return bool(self._colunas_e3)
 
     def buscar_pendentes(self) -> List[Dict[str, Any]]:
-        espera = (
-            "AND (proxima_tentativa IS NULL OR proxima_tentativa <= NOW(6))"
-            if self._tem_colunas_e3()
-            else ""
-        )
+        e3 = self._tem_colunas_e3()
+        espera = "AND (proxima_tentativa IS NULL OR proxima_tentativa <= NOW(6))" if e3 else ""
+        extras = ", nro, ano" if e3 else ""
         cur = self._cursor(dicionario=True)
         try:
             cur.execute(
                 f"""
                 SELECT id, origem, banco, tabela, operacao, chave, chave_anterior, recebido_em,
-                       tentativas
+                       tentativas{extras}
                 FROM sync_eventos
                 WHERE status = 'pendente' {espera}
                 ORDER BY id
@@ -650,6 +648,12 @@ class ConsumidorEventos:
         return saida
 
     def _os_do_evento(self, ev: Dict[str, Any]) -> Optional[Tuple[int, int]]:
+        # Trigger do MySQL já grava a OS do evento (inclusive a antiga, quando o andamento muda de OS)
+        if ev.get("nro") is not None and ev.get("ano") is not None:
+            try:
+                return int(ev["nro"]), int(ev["ano"])
+            except (TypeError, ValueError):
+                pass
         tabela = str(ev.get("tabela") or "")
         chave = str(ev.get("chave") or "")
         if tabela.lower() == "tabandamento" and str(ev.get("operacao") or "") != "O":
@@ -1349,6 +1353,10 @@ def iniciar_thread(sync: Any, log: logging.Logger, svc: Any) -> Optional[threadi
     de novo executaria o bootstrap outra vez).
     """
     try:
+        try:  # garante o config/.env carregado antes de ler SYNC_EVENTOS_MODO
+            import config_manager  # noqa: F401
+        except Exception:
+            pass
         modo = modo_configurado()
         if modo == "desligado":
             log.info("[EVENTOS] consumidor desligado (SYNC_EVENTOS_MODO=desligado)")
@@ -1390,6 +1398,7 @@ def _criar_para_servico(
         cur = conn.cursor()
         try:
             cur.execute("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            cur.execute("SET @sagra_origem = 'sync'")  # triggers (E4) ignoram esta conexão
         finally:
             cur.close()
         return conn

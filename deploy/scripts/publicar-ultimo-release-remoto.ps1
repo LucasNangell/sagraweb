@@ -23,9 +23,10 @@ param(
     [string]$RemoteRoot = "C:\Sistemas CGraf\Sagra Web",
     [string]$ReleaseName = "",
     [switch]$Force,
+    [switch]$RepublishActive,
     [switch]$ResetCredential,
     [switch]$CredentialFromStdin,
-    [string]$RestartServices = "watchdog,sync,monitor,email",
+    [string]$RestartServices = "api,watchdog,sync,monitor,email",
     [string]$PublisherFileName = 'publicar-release-prod.ps1',
     [int]$TimeoutMin = 15,
     [int]$HeartbeatSec = 15
@@ -33,7 +34,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$allowedServices = @('watchdog', 'sync', 'monitor', 'email')
+$allowedServices = @('api', 'watchdog', 'sync', 'monitor', 'email')
 $requestedServices = @($RestartServices -split ',' | Where-Object { $_ })
 if ($RestartServices -ne 'none' -and (@($requestedServices | Where-Object { $allowedServices -notcontains $_ }).Count -gt 0 -or $requestedServices.Count -eq 0)) {
     throw 'Selecao de servicos invalida.'
@@ -104,6 +105,7 @@ $remoteScript = {
         [string]$ProdRoot,
         [string]$ReleaseName,
         [bool]$Force,
+        [bool]$RepublishActive,
         [pscredential]$TaskCredential,
         [int]$TimeoutMin,
         [int]$HeartbeatSec,
@@ -214,7 +216,7 @@ $remoteScript = {
             "Regenere com o gate de testes ou publique com -Force se tiver certeza.")
     }
 
-    if ($active -eq $ReleaseName -and -not $Force) {
+    if ($active -eq $ReleaseName -and -not ($Force -or $RepublishActive)) {
         Write-Host "  A release $ReleaseName ja esta ativa - nada a fazer (use -Force para republicar)." -ForegroundColor Yellow
         return "ja-ativa"
     }
@@ -240,7 +242,7 @@ $remoteScript = {
     }
 
     # cmd /c remove as aspas externas; as internas protegem caminhos com espaco.
-    $serviceArgument = if ($PublisherFileName -eq 'publicar-release-prod.ps1' -and $RestartServices -eq 'watchdog,sync,monitor,email') { '' } else { " -RestartServices $RestartServices" }
+    $serviceArgument = if ($PublisherFileName -eq 'publicar-release-prod.ps1' -and $RestartServices -eq 'api,watchdog,sync,monitor,email') { '' } else { " -RestartServices $RestartServices" }
     $cmdLine = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$publisher`" " +
         "-ReleaseName $ReleaseName -ConfirmProductionSwitch$serviceArgument > `"$log`" 2>&1"
     $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$cmdLine`"" -WorkingDirectory $ProdRoot
@@ -264,7 +266,12 @@ $remoteScript = {
     }
     Write-Host "  Tarefa registrada. Log no servidor: $log"
 
-    Write-Step "5/5 Publicando $ReleaseName (API fica indisponivel por ~1-3 min)"
+    Write-Step "5/5 Publicando $ReleaseName"
+    if (($RestartServices -split ',') -contains 'api') {
+        Write-Host "  API pode ficar indisponivel por ~1-3 min."
+    } else {
+        Write-Host "  API nao selecionada: codigo anterior permanece em execucao." -ForegroundColor Yellow
+    }
     Write-Host "  ---------------- saida do servidor ----------------" -ForegroundColor DarkGray
 
     # 267009 = tarefa em execucao; 267011 = tarefa ainda nao executada.
@@ -326,7 +333,7 @@ Write-Host ""
 
 Write-Step "1/5 Credencial"
 $cred = Get-PublishCredential
-$remoteArgs = @($RemoteRoot, $ReleaseName, $Force.IsPresent, $cred, $TimeoutMin, $HeartbeatSec, $RestartServices, $PublisherFileName)
+$remoteArgs = @($RemoteRoot, $ReleaseName, $Force.IsPresent, $RepublishActive.IsPresent, $cred, $TimeoutMin, $HeartbeatSec, $RestartServices, $PublisherFileName)
 
 Write-Step "2/5 Conectando em $RemoteHost via WinRM (timeout 30s)"
 $sessionOption = New-PSSessionOption -OpenTimeout 30000

@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(32)
-SERVICES = {"watchdog", "sync", "monitor", "email"}
+SERVICES = {"api", "watchdog", "sync", "monitor", "email"}
 lock = threading.Lock()
 state = {"running": False, "kind": None, "lines": [], "exit_code": None}
 last_access = time.monotonic()
@@ -58,6 +58,8 @@ def run_job(kind, data):
                      "-RestartServices", ",".join(data["services"]) or "none", "-PublisherFileName", publisher_name]
             if credentials:
                 args.append("-CredentialFromStdin")
+            if data["republish"]:
+                args.append("-RepublishActive")
         env = os.environ.copy()
         env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
         env["PYTHONIOENCODING"] = "utf-8"
@@ -140,6 +142,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Selecao de servicos invalida.")
                 if not isinstance(data.get("user"), str) or not isinstance(data.get("password"), str) or (data["password"] and not data["user"]):
                     raise ValueError("Credenciais invalidas.")
+                if type(data.get("republish")) is not bool:
+                    raise ValueError("Opcao de republicacao invalida.")
             else:
                 raise ValueError("Operacao invalida.")
             with lock:

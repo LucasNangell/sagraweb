@@ -20,14 +20,15 @@ param(
     [switch]$ConfirmProductionSwitch,
     [switch]$InteractiveApi,
     [switch]$AllowNoApiService,
-    [string]$RestartServices = "watchdog,sync,monitor,email",
+    [string]$RestartServices = "api,watchdog,sync,monitor,email",
     [int]$HealthWaitSec = 60
 )
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$allowedServices = @('watchdog', 'sync', 'monitor', 'email')
+$allowedServices = @('api', 'watchdog', 'sync', 'monitor', 'email')
 $selectedServices = @($RestartServices -split ',' | Where-Object { $_ })
+$restartApi = $selectedServices -contains 'api'
 if ($RestartServices -ne 'none' -and (@($selectedServices | Where-Object { $allowedServices -notcontains $_ }).Count -gt 0 -or $selectedServices.Count -eq 0)) {
     throw 'Selecao de servicos invalida.'
 }
@@ -127,8 +128,10 @@ try {
     $maintenanceEntered = $true
 
     # 2) Parar API somente se porta em uso
-    Write-DeployStep "2/6 Parar API (se necessario)"
-    if (Test-SagraPortListening -Port $port) {
+    Write-DeployStep "2/6 API"
+    if (-not $restartApi) {
+        Write-DeployWarn "API nao selecionada: processo atual sera mantido."
+    } elseif (Test-SagraPortListening -Port $port) {
         Write-Host "Porta $port em uso - parando API..."
         Stop-SagraApiForDeploy -ProdPath $ProdPath -FreePortTimeoutSec 5
         Start-Sleep -Seconds 1
@@ -153,13 +156,15 @@ try {
     Connect-ReleaseToShared -ReleasePath $targetRelease -SharedRoot $layout.Shared -ProdLocalPath $ProdPath | Out-Null
     Repair-DeployConfigBom -ProdPath $ProdPath -ReleaseName $ReleaseName
 
-    # 5) Subir API
-    Write-DeployStep "5/6 Iniciar API em current\"
-    Start-SagraApiForDeploy -CurrentRoot $currentRoot -InteractiveApi:$InteractiveApi
+    $health = $null
+    if ($restartApi) {
+        # 5) Subir API
+        Write-DeployStep "5/6 Iniciar API em current\"
+        Start-SagraApiForDeploy -CurrentRoot $currentRoot -InteractiveApi:$InteractiveApi
 
-    # 6) Health check (release + conta de rede quando SAGRA-Api existe)
-    Write-DeployStep "6/6 Health check"
-    $health = Wait-SagraHealthCheck -ProdPath $ProdPath -TimeoutSec $HealthWaitSec `
+        # 6) Health check (release + conta de rede quando SAGRA-Api existe)
+        Write-DeployStep "6/6 Health check"
+        $health = Wait-SagraHealthCheck -ProdPath $ProdPath -TimeoutSec $HealthWaitSec `
         -ExpectedRelease $ReleaseName `
         -RequireNetworkProcessUser:$apiServicePresent
     if (-not $health.Ok) {
@@ -190,7 +195,11 @@ try {
         }
         exit 1
     }
-    Write-DeployOk "Health: $($health.Body)"
+        Write-DeployOk "Health: $($health.Body)"
+    } else {
+        Write-DeployWarn "API nao reiniciada: processo anterior permanece em execucao. Health da nova versao e rollback automatico nao foram verificados."
+        Write-DeployWarn "Frontend e servicos reiniciados podem nao ser compativeis com a API anterior. Reinicie a API para concluir a atualizacao."
+    }
 
     # Atualiza o processo do watchdog para o codigo da nova release enquanto o
     # lock de manutencao ainda esta ativo. Ausencia do servico nao bloqueia deploy.
@@ -272,9 +281,13 @@ if ($apiSvc) {
 Write-Host "Release publicada: $currentRoot" -ForegroundColor Green
 Write-Host ("  release:       {0}" -f $ReleaseName)
 Write-Host ("  commit:        {0}" -f $(if ($commitMeta) { $commitMeta } else { '(n/d)' }))
-Write-Host ("  health.release:{0}" -f $(if ($health.Release) { $health.Release } else { '(n/d)' }))
-Write-Host ("  process_user:  {0}" -f $(if ($health.ProcessUser) { $health.ProcessUser } else { '(n/d)' }))
-Write-Host ("  mdb:           {0}" -f $(if ($health.Mdb) { $health.Mdb } else { '(n/d)' }))
+if ($null -ne $health) {
+    Write-Host ("  health.release:{0}" -f $(if ($health.Release) { $health.Release } else { '(n/d)' }))
+    Write-Host ("  process_user:  {0}" -f $(if ($health.ProcessUser) { $health.ProcessUser } else { '(n/d)' }))
+    Write-Host ("  mdb:           {0}" -f $(if ($health.Mdb) { $health.Mdb } else { '(n/d)' }))
+} else {
+    Write-Host "  health:        nao verificado (API nao reiniciada)"
+}
 Write-Host ("  servico API:   {0}" -f $(if ($apiAccount) { "$SagraApiServiceName ($apiAccount)" } else { '(ausente)' }))
 Write-Host "Teste: home, login, /papelaria" -ForegroundColor Green
-Write-Host "Servicos adicionais selecionados: $RestartServices" -ForegroundColor DarkGray
+Write-Host "Servicos selecionados: $RestartServices" -ForegroundColor DarkGray

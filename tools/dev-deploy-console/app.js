@@ -46,11 +46,17 @@ async function start(payload) {
   finally { pending = false; await refresh(); }
 }
 deploy.addEventListener('click', () => start({kind:'deploy', worker:document.querySelector('#worker').checked, folder:document.querySelector('#folder').checked}));
-publish.addEventListener('click', () => dialog.showModal());
+publish.addEventListener('click', () => {
+  const apiSelected = document.querySelector('.checks input[value="api"]').checked;
+  document.querySelector('#confirm-message').textContent = apiSelected
+    ? 'A release mais recente será ativada e a API ficará temporariamente indisponível. Os serviços selecionados serão reiniciados.'
+    : 'A release mais recente será ativada sem reiniciar a API. O processo atual continuará com o código anterior; o frontend e outros serviços poderão ficar incompatíveis. A saúde da nova API e o rollback automático não serão verificados.';
+  dialog.showModal();
+});
 dialog.addEventListener('close', () => {
   if (dialog.returnValue !== 'confirm') return;
   const password = document.querySelector('#password');
-  const payload = {kind:'publish', services:[...document.querySelectorAll('.checks input:checked')].map(el => el.value), user:document.querySelector('#user').value.trim(), password:password.value};
+  const payload = {kind:'publish', services:[...document.querySelectorAll('.checks input:checked')].map(el => el.value), republish:document.querySelector('#republish').checked, user:document.querySelector('#user').value.trim(), password:password.value};
   password.value = '';
   start(payload);
 });

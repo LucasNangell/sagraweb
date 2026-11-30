@@ -25,6 +25,7 @@ Option Explicit
 '      (docs/INVENTARIO_PONTOS_SYNC_CLIENT_MDB.md, secao 3).
 '
 ' Diagnostico: Janela Imediata  ->  SagraSyncStatus
+' Tentar enviar ja (sem esperar):   SagraSyncTentarAgora
 '
 ' Regra deste modulo: NADA aparece para o usuario. Nenhum MsgBox; todo erro e
 ' tratado aqui, guardado em mUltimoErro (ver SagraSyncStatus) e, se for de
@@ -386,6 +387,24 @@ Private Function RespostaTexto(ByVal http As Object) As String
 End Function
 
 ' ========================================================== diagnostico ===
+
+' Na Janela Imediata: forca nova tentativa agora (zera a espera apos falha).
+' Depois, confira com SagraSyncStatus em alguns segundos.
+Public Sub SagraSyncTentarAgora()
+    On Error GoTo Falha
+    mFalhas = 0
+    mProximaTentativa = 0
+    mProximaVerificacao = 0
+    mPendente = True
+    If Not CurrentProject.AllForms(FORM_SYNC).IsLoaded Then SagraSyncIniciar
+    SagraSyncTick
+    Debug.Print "[SagraSync] nova tentativa iniciada" & _
+        IIf(Len(SAGRA_URL_EVENTOS) = 0, " (modo local: SAGRA_URL_EVENTOS vazio, nada e enviado)", "")
+    Exit Sub
+Falha:
+    mUltimoErro = "TentarAgora: " & Err.Number & " - " & Err.Description
+    Debug.Print "[SagraSync] " & mUltimoErro
+End Sub
 
 ' Janela Imediata: SagraSyncStatus
 Public Sub SagraSyncStatus()

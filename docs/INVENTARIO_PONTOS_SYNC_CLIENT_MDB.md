@@ -57,6 +57,7 @@ constante `SAGRA_BANCO` (`"OS_Atual"` ou `"Papelaria"`).
 | `SagraRegistrarOS nro, ano, rotina` | evento `'O'` ("reler a OS") |
 | `SagraRegistrarExclusao tabela, chave, rotina` | evento `'D'` |
 | `SagraSyncStatus` | diagnóstico na Janela Imediata |
+| `SagraSyncTentarAgora` | na Janela Imediata: envia a fila já, sem esperar o intervalo após falha (até 10 min depois de um 4xx) |
 
 Usuário e computador são gravados **no momento da alteração**, em cada evento. Assim, mesmo um
 evento que fique na fila e seja enviado depois continua apontando quem fez a alteração e onde.

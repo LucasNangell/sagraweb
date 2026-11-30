@@ -12,6 +12,9 @@ import { useRef, useState, type ReactNode } from "react";
 
 import { PerfilImposicaoPreview } from "./PerfilImposicaoPreview";
 import {
+  chapaDe,
+  chapaResolvida,
+  chapaVazia,
   converterParaManual,
   FOLHA_PRESETS,
   folhaMm,
@@ -25,6 +28,7 @@ import type {
   Face,
   MarcasArquivo,
   PdfInfo,
+  PerfilChapa,
   PerfilImposicao,
   PerfilSlot,
   RegraTiragem,
@@ -309,6 +313,14 @@ export function PerfilImposicaoEditor({
     perfil.folha.largura_mm && perfil.folha.altura_mm
       ? `${formatMm(perfil.folha.largura_mm)} × ${formatMm(perfil.folha.altura_mm)} mm`
       : "não definida";
+  const chapa = chapaDe(perfil);
+  const chapaInformada = Object.values(chapa).some((v) => v != null);
+  const setChapa = (patch: Partial<PerfilChapa>) => set("chapa", { ...chapa, ...patch });
+  const chapaPos = chapaResolvida(perfil);
+  const chapaResumo =
+    chapa.largura_mm && chapa.altura_mm
+      ? `${formatMm(chapa.largura_mm)} × ${formatMm(chapa.altura_mm)} mm`
+      : "padrão do Apogee";
   const paginaResumo =
     perfil.pagina.fonte === "pdf"
       ? "lida do PDF"
@@ -381,7 +393,67 @@ export function PerfilImposicaoEditor({
           <FieldMessages items={errosDe("folha")} tone="erro" />
         </Section>
 
-        <Section n={2} title="Página (arte)" resumo={paginaResumo} problems={errosDe("pagina").length}>
+        <Section n={2} title="Chapa" resumo={chapaResumo} problems={errosDe("chapa").length} defaultOpen={false}>
+          <p className={hintCls}>
+            Tamanho da chapa de impressão (offset), diferente do tamanho da folha. Vai no JDF como mídia do tipo
+            chapa, com a posição da folha sobre ela. Deixe vazio para o Apogee usar a chapa padrão dele.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <NumberInput
+              label="Largura da chapa (mm)"
+              value={chapa.largura_mm}
+              onChange={(n) => setChapa({ largura_mm: n })}
+            />
+            <NumberInput
+              label="Altura da chapa (mm)"
+              value={chapa.altura_mm}
+              onChange={(n) => setChapa({ altura_mm: n })}
+            />
+            <button
+              type="button"
+              className="sagra-btn sagra-btn--outline sagra-btn--sm"
+              title="Trocar largura e altura da chapa"
+              onClick={() => setChapa({ largura_mm: chapa.altura_mm, altura_mm: chapa.largura_mm })}
+            >
+              <RotateCw className="size-3.5" aria-hidden /> Girar
+            </button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <NumberInput
+              label="Folha a partir da esquerda (mm)"
+              value={chapa.folha_x_mm}
+              onChange={(n) => setChapa({ folha_x_mm: n })}
+              hint="Da borda esquerda da chapa até a folha. Vazio = centralizar."
+            />
+            <NumberInput
+              label="Folha a partir de baixo (mm)"
+              value={chapa.folha_y_mm}
+              onChange={(n) => setChapa({ folha_y_mm: n })}
+              hint="Da borda inferior da chapa até a folha. Vazio = centralizar."
+            />
+          </div>
+          {chapaPos ? (
+            <p className={cn(hintCls, !chapaPos.cabe && "text-red-600")}>
+              {chapaPos.cabe
+                ? `Folha posicionada a ${formatMm(chapaPos.x)} mm da esquerda e ${formatMm(chapaPos.y)} mm de baixo na chapa.`
+                : "A folha não cabe na chapa nessa posição."}
+            </p>
+          ) : null}
+          {chapaInformada ? (
+            <div>
+              <button
+                type="button"
+                className="sagra-btn sagra-btn--outline sagra-btn--sm"
+                onClick={() => set("chapa", chapaVazia())}
+              >
+                Limpar chapa
+              </button>
+            </div>
+          ) : null}
+          <FieldMessages items={errosDe("chapa")} tone="erro" />
+        </Section>
+
+        <Section n={3} title="Página (arte)" resumo={paginaResumo} problems={errosDe("pagina").length}>
           <Segmented
             ariaLabel="Tamanho da página"
             value={perfil.pagina.fonte}
@@ -461,7 +533,7 @@ export function PerfilImposicaoEditor({
         </Section>
 
         <Section
-          n={3}
+          n={4}
           title="Grade"
           resumo={`${perfil.grade.colunas} × ${perfil.grade.linhas} · ${perfil.posicionamento === "grade" ? "posições pela grade" : "posições manuais"}`}
           problems={errosDe("posicionamento").length}
@@ -541,7 +613,7 @@ export function PerfilImposicaoEditor({
         </Section>
 
         <Section
-          n={4}
+          n={5}
           title="Posições"
           resumo={`${perfil.slots.frente.length} slot(s)${duplex ? ` + ${perfil.slots.verso.length} no verso` : ""}`}
           problems={errosDe("slots").length}
@@ -572,7 +644,7 @@ export function PerfilImposicaoEditor({
         </Section>
 
         <Section
-          n={5}
+          n={6}
           title="Marcas"
           resumo={
             perfil.marcas.ativo
@@ -761,7 +833,7 @@ export function PerfilImposicaoEditor({
         </Section>
 
         <Section
-          n={6}
+          n={7}
           title="Arte e juntada"
           resumo={[
             perfil.arte.fonte === "pre_impresso" ? "pré-impresso" : "BaseSefoc.pdf",
@@ -898,7 +970,7 @@ export function PerfilImposicaoEditor({
         </Section>
 
         <Section
-          n={7}
+          n={8}
           title="Saída"
           defaultOpen={false}
           resumo={saidaResumo}

@@ -36,9 +36,23 @@ export type PerfilSlot = {
   y_mm?: number;
 };
 
+/**
+ * Chapa (plate) do offset, separada da folha (papel). Vazia = o JDF não
+ * declara chapa (fica a cargo do Apogee). folha_x/folha_y = distância da
+ * borda esquerda/inferior da chapa até a folha; null = centralizar.
+ */
+export type PerfilChapa = {
+  largura_mm: number | null;
+  altura_mm: number | null;
+  folha_x_mm: number | null;
+  folha_y_mm: number | null;
+};
+
 export interface PerfilImposicao {
   versao: 2;
   folha: { largura_mm: number | null; altura_mm: number | null };
+  /** Ausente em perfis gravados antes da chapa existir. */
+  chapa?: PerfilChapa;
   pagina: {
     fonte: FontePagina;
     largura_mm: number | null;

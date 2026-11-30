@@ -150,6 +150,41 @@ def resolve_grid_ocupadas(
     return _normalize_ocupadas(raw, cols=cols, rows=rows, field_label=label)
 
 
+def _normalize_chapa(raw: Any, folha: dict[str, float]) -> dict[str, Any] | None:
+    """
+    chapa_mm opcional: {largura, altura, folha_x?, folha_y?} em mm.
+    folha_x/folha_y = distância da borda esquerda/inferior da chapa até a
+    folha; ausente/None = centralizar. Sem chapa → None (JDF sem Plate).
+    """
+    if raw is None or raw == {}:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("chapa_mm deve ser um objeto.")
+    if raw.get("largura") in (None, "") and raw.get("altura") in (None, ""):
+        return None
+    out: dict[str, Any] = {
+        "largura": _require_positive_number(raw, "largura", label="chapa_mm.largura"),
+        "altura": _require_positive_number(raw, "altura", label="chapa_mm.altura"),
+    }
+    for key in ("folha_x", "folha_y"):
+        value = raw.get(key)
+        if value is None or value == "":
+            out[key] = None
+        else:
+            out[key] = _require_positive_number(
+                raw, key, allow_zero=True, label=f"chapa_mm.{key}"
+            )
+    from services.papelaria_jdf_service import resolve_chapa_mm
+
+    # Confere se a folha cabe na chapa (levanta ValueError se não).
+    resolve_chapa_mm(
+        {"chapa_mm": out},
+        folha_w_mm=float(folha["largura"]),
+        folha_h_mm=float(folha["altura"]),
+    )
+    return out
+
+
 def validate_imposicao_config_payload(
     data: Any,
     *,
@@ -303,8 +338,11 @@ def validate_imposicao_config_payload(
         if imposicao_pdf_path and not imposicao_pdf_path.lower().endswith(".pdf"):
             raise ValueError("imposicao_pdf_path deve apontar para um arquivo .pdf.")
 
+    chapa_out = _normalize_chapa(data.get("chapa_mm"), folha_out)
+
     return {
         "folha_mm": folha_out,
+        "chapa_mm": chapa_out,
         "pagina": pagina_out,
         "grid": grid_out,
         "espacamento_mm": espacamento_out,

@@ -45,6 +45,92 @@ def get_jdf_import_root(
     return os.path.normpath(DEFAULT_JDF_IMPORT_ROOT)
 
 
+#: Marca (Media/@Brand) da chapa. O Apogee recusa Media sem marca
+#: ("A marca da Mídia está ausente no JDF").
+DEFAULT_JDF_PLATE_BRAND = "SagraWEB"
+#: Tolerância (mm) para a folha "caber" na chapa.
+_CHAPA_EPS_MM = 0.01
+
+
+def resolve_chapa_mm(
+    config: dict[str, Any] | None,
+    *,
+    folha_w_mm: float,
+    folha_h_mm: float,
+) -> dict[str, float] | None:
+    """
+    Chapa (plate) configurada e posição da folha sobre ela, em mm.
+
+    ``config['chapa_mm']`` = {largura, altura, folha_x, folha_y}; folha_x/y
+    são a distância da borda esquerda/inferior da chapa até a folha
+    (None = centralizar naquele eixo). Sem chapa → None (JDF sem Plate,
+    a chapa fica a cargo do Apogee).
+    """
+    chapa = (config or {}).get("chapa_mm")
+    if not isinstance(chapa, dict):
+        return None
+    try:
+        cw = float(chapa.get("largura") or 0)
+        ch = float(chapa.get("altura") or 0)
+    except (TypeError, ValueError):
+        return None
+    if cw <= 0 or ch <= 0:
+        return None
+    fx_raw, fy_raw = chapa.get("folha_x"), chapa.get("folha_y")
+    fx = (cw - folha_w_mm) / 2.0 if fx_raw is None else float(fx_raw)
+    fy = (ch - folha_h_mm) / 2.0 if fy_raw is None else float(fy_raw)
+    if (
+        fx < -_CHAPA_EPS_MM
+        or fy < -_CHAPA_EPS_MM
+        or fx + folha_w_mm > cw + _CHAPA_EPS_MM
+        or fy + folha_h_mm > ch + _CHAPA_EPS_MM
+    ):
+        raise ValueError(
+            f"A folha {folha_w_mm:g}×{folha_h_mm:g} mm não cabe na chapa "
+            f"{cw:g}×{ch:g} mm na posição configurada."
+        )
+    return {"largura": cw, "altura": ch, "folha_x": fx, "folha_y": fy}
+
+
+def _chapa_xml(
+    chapa: dict[str, float] | None,
+    *,
+    nro5: str,
+) -> tuple[str, str]:
+    """
+    (recursos, refs do Sheet) da chapa no Layout.
+
+    JDF/CIP4: a folha (Paper) é o sistema de coordenadas do Layout
+    (SurfaceContentsBox). A chapa entra como Media MediaType="Plate" com
+    Dimension próprio; a posição da folha sobre a chapa vai no
+    TransferCurvePool — Plate identidade (espaço da prensa = chapa) e
+    Paper = translação do canto inferior esquerdo da folha na chapa.
+    A folha continua sem Media Paper (o papel é escolhido no Apogee).
+    """
+    if not chapa:
+        return "", ""
+    cw_pt = mm_to_pt(chapa["largura"])
+    ch_pt = mm_to_pt(chapa["altura"])
+    dx_pt = mm_to_pt(chapa["folha_x"])
+    dy_pt = mm_to_pt(chapa["folha_y"])
+    nome = escape(f"Chapa {chapa['largura']:g}x{chapa['altura']:g} mm")
+    brand = escape(DEFAULT_JDF_PLATE_BRAND)
+    resources = (
+        f'      <Media Class="Consumable" ID="PLT_{nro5}" MediaType="Plate" Status="Available"\n'
+        f'             Brand="{brand}" MediaUnit="Sheet" DescriptiveName="{nome}"\n'
+        f'             Dimension="{cw_pt:.3f} {ch_pt:.3f}"/>\n'
+        f'      <TransferCurvePool Class="Parameter" ID="TCP_{nro5}" Status="Available">\n'
+        f'        <TransferCurveSet Name="Plate" CTM="1 0 0 1 0 0"/>\n'
+        f'        <TransferCurveSet Name="Paper" CTM="1 0 0 1 {dx_pt:.3f} {dy_pt:.3f}"/>\n'
+        f"      </TransferCurvePool>\n"
+    )
+    refs = (
+        f'            <MediaRef rRef="PLT_{nro5}"/>\n'
+        f'            <TransferCurvePoolRef rRef="TCP_{nro5}"/>\n'
+    )
+    return resources, refs
+
+
 def _encode_file_url_path(posix_path: str) -> str:
     """Percent-encode segmentos (espaços → %20); preserva / e : (letra de unidade)."""
     return "/".join(quote(seg, safe=":") for seg in posix_path.split("/"))
@@ -604,6 +690,11 @@ def build_apogee_jdf_xml(
         </LayoutElement>
       </RunList>"""
 
+    chapa_resources_xml, chapa_refs_xml = _chapa_xml(
+        resolve_chapa_mm(config, folha_w_mm=folha_w, folha_h_mm=folha_h),
+        nro5=nro5,
+    )
+
     back_surface_xml = ""
     if is_duplex:
         back_surface_xml = f"""
@@ -658,10 +749,10 @@ def build_apogee_jdf_xml(
     <ResourcePool>
 {document_runlist_xml}
       <RunList Class="Parameter" ID="RL_{nro5}_D" Status="Unavailable"/>
-      <Layout Class="Parameter" ID="LAY_{nro5}" Status="Available" Automated="false">
+{chapa_resources_xml}      <Layout Class="Parameter" ID="LAY_{nro5}" Status="Available" Automated="false">
         <Signature Name="SIG1">
           <Sheet Name="SHT1" SourceWorkStyle="{escape(work_style)}">
-            <Surface Side="Front" SurfaceContentsBox="0 0 {folha_w_pt:.3f} {folha_h_pt:.3f}">
+{chapa_refs_xml}            <Surface Side="Front" SurfaceContentsBox="0 0 {folha_w_pt:.3f} {folha_h_pt:.3f}">
 {contents_front}
             </Surface>{back_surface_xml}
           </Sheet>

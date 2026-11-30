@@ -48,6 +48,14 @@ def perfil_vazio() -> dict[str, Any]:
     return {
         "versao": VERSAO,
         "folha": {"largura_mm": None, "altura_mm": None},
+        # Chapa (plate) do offset, opcional. folha_x/folha_y = distância da
+        # borda esquerda/inferior da chapa até a folha (None = centralizar).
+        "chapa": {
+            "largura_mm": None,
+            "altura_mm": None,
+            "folha_x_mm": None,
+            "folha_y_mm": None,
+        },
         "pagina": {"fonte": "fixa", "largura_mm": None, "altura_mm": None},
         "sangria_mm": 0.0,
         "faces": "frente",
@@ -214,6 +222,14 @@ def normalize_perfil(data: Any) -> dict[str, Any]:
     base["folha"] = {
         "largura_mm": _num(folha.get("largura_mm"), "folha.largura_mm", allow_none=True),
         "altura_mm": _num(folha.get("altura_mm"), "folha.altura_mm", allow_none=True),
+    }
+
+    chapa = data.get("chapa") or {}
+    if not isinstance(chapa, dict):
+        raise ValueError("chapa deve ser um objeto.")
+    base["chapa"] = {
+        key: _num(chapa.get(key), f"chapa.{key}", allow_none=True)
+        for key in ("largura_mm", "altura_mm", "folha_x_mm", "folha_y_mm")
     }
 
     pagina = data.get("pagina") or {}
@@ -385,6 +401,23 @@ def folha_mm(perfil: dict[str, Any]) -> Optional[tuple[float, float]]:
     if not w or not h or w <= 0 or h <= 0:
         return None
     return float(w), float(h)
+
+
+def chapa_config(perfil: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """
+    Chapa no formato do gerador de JDF (``chapa_mm``) ou None se o perfil
+    não define chapa (largura e altura vazias).
+    """
+    chapa = perfil.get("chapa") or {}
+    w, h = chapa.get("largura_mm"), chapa.get("altura_mm")
+    if not w or not h or w <= 0 or h <= 0:
+        return None
+    return {
+        "largura": float(w),
+        "altura": float(h),
+        "folha_x": None if chapa.get("folha_x_mm") is None else float(chapa["folha_x_mm"]),
+        "folha_y": None if chapa.get("folha_y_mm") is None else float(chapa["folha_y_mm"]),
+    }
 
 
 def _grade_cell_origin_ll(
@@ -621,6 +654,29 @@ def validar_perfil(
     folha = folha_mm(perfil)
     if folha is None:
         err("folha", "Informe largura e altura da folha (mm, maiores que zero).")
+    chapa = perfil["chapa"]
+    chapa_w, chapa_h = chapa["largura_mm"], chapa["altura_mm"]
+    tem_dimensao = chapa_w is not None or chapa_h is not None
+    tem_posicao = chapa["folha_x_mm"] is not None or chapa["folha_y_mm"] is not None
+    if tem_dimensao or tem_posicao:
+        if not chapa_w or not chapa_h or chapa_w <= 0 or chapa_h <= 0:
+            err("chapa", "Informe largura e altura da chapa (mm, maiores que zero) ou deixe as duas vazias.")
+        elif any(
+            chapa[k] is not None and chapa[k] < 0 for k in ("folha_x_mm", "folha_y_mm")
+        ):
+            err("chapa", "A posição da folha na chapa deve ser >= 0.")
+        elif folha is not None:
+            from services.papelaria_jdf_service import resolve_chapa_mm
+
+            try:
+                resolve_chapa_mm(
+                    {"chapa_mm": chapa_config(perfil)},
+                    folha_w_mm=folha[0],
+                    folha_h_mm=folha[1],
+                )
+            except ValueError as exc:
+                err("chapa", str(exc))
+
     pag = perfil["pagina"]
     if pag["fonte"] == "fixa" and pagina_mm(perfil) is None:
         err("pagina", "Informe largura e altura da página (mm, maiores que zero).")
@@ -784,6 +840,9 @@ def resumo_perfil(perfil: Optional[dict[str, Any]]) -> Optional[str]:
     folha = folha_mm(perfil)
     if folha:
         parts.append(f"{folha[0]:g}×{folha[1]:g} mm")
+    chapa = chapa_config(perfil)
+    if chapa:
+        parts.append(f"chapa {chapa['largura']:g}×{chapa['altura']:g}")
     n = len((perfil.get("slots") or {}).get("frente") or [])
     if perfil.get("faces") == "frente_verso":
         nv = len((perfil.get("slots") or {}).get("verso") or [])
@@ -1010,6 +1069,7 @@ def compilar_config_jdf(
     marcas = perfil["marcas"]
     return {
         "folha_mm": {"largura": folha_w, "altura": folha_h},
+        "chapa_mm": chapa_config(perfil),
         "pagina": pagina_cfg,
         "grid": grid,
         "espacamento_mm": {
@@ -1169,6 +1229,14 @@ def perfil_from_v1(cfg: Any) -> dict[str, Any]:
         "largura_mm": float(data["folha_mm"]["largura"]),
         "altura_mm": float(data["folha_mm"]["altura"]),
     }
+    chapa_v1 = data.get("chapa_mm")
+    if chapa_v1:
+        perfil["chapa"] = {
+            "largura_mm": float(chapa_v1["largura"]),
+            "altura_mm": float(chapa_v1["altura"]),
+            "folha_x_mm": chapa_v1.get("folha_x"),
+            "folha_y_mm": chapa_v1.get("folha_y"),
+        }
     pag = data["pagina"]
     if pag.get("origem") == "fixixa":
         perfil["pagina"] = {

@@ -4,6 +4,11 @@
 numa tabela de eventos no MySQL, e triggers do MySQL cobrem o sentido inverso; ver seção 5.
 Data Macros/`.accdb` descartadas)
 **Status:** proposta para análise (nenhuma alteração de código ou de banco foi feita)
+
+> **Rev. 5 (2026-11-30):** o detalhamento da sincronia orientada a eventos — consumidor de
+> `sync_eventos`, triggers no MySQL, decisão em 3 vias, rede de segurança e implantação em etapas
+> com modo sombra — está em [`PLANO_SYNC_ORIENTADO_A_EVENTOS.md`](PLANO_SYNC_ORIENTADO_A_EVENTOS.md).
+> Ele substitui as seções 5.4–5.8 e a ordem recomendada da seção 7 deste documento.
 **Escopo:** serviço `SAGRA-SyncAndamentos` e demais acessos aos MDBs (monitor, dual-write da API)
 
 Objetivo: manter **as mesmas regras de sincronia**, mudando apenas *quando* e *quanto* se lê e
@@ -543,7 +548,7 @@ A diferença é só a frequência por faixa de datas e a eliminação de gravaç
    "Atual" diretamente.
 7. **Janela de manutenção** sem usuários para compactar e criar os 2 índices.
 
-**Ordem recomendada (rev. 4):**
+**Ordem recomendada (rev. 4 — substituída pela rev. 5, ver `PLANO_SYNC_ORIENTADO_A_EVENTOS.md` seção 5):**
 
 1. Fase 1 (itens 1 e 2 primeiro) — reduz carga e gravações já, sem tocar nos arquivos Access.
 2. Compactação + índices da 2.1/2.2 na mesma janela de manutenção.

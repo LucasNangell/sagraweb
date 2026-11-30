@@ -31,41 +31,93 @@ Objetivo: listar **todos** os pontos em que o client grava em `tabAndamento`, `t
 
 ## 2. O que adicionar nos clients
 
-### 2.1 Um módulo novo, `modSagraSync`, igual nos 3 clients
+O módulo pronto está em **`tools/access/modSagraSync.bas`**, igual nos 3 clients. Só muda a
+constante `SAGRA_BANCO` (`"OS_Atual"` ou `"Papelaria"`).
 
-Só a constante do banco muda de um client para o outro.
+### 2.1 Regra principal: nada aparece para o usuário
 
-```vba
-Option Compare Database
-Option Explicit
+- Nenhum `MsgBox` e nenhuma janela. Todo erro é tratado dentro do módulo, guardado para
+  diagnóstico (`SagraSyncStatus`, na Janela Imediata) e, se for de envio, na coluna `UltimoErro`
+  da fila local.
+- As chamadas públicas (`SagraRegistrarOS`, `SagraRegistrarExclusao`) têm tratamento próprio e
+  nunca devolvem erro para a rotina do client que as chamou.
+- Registrar um evento só grava numa tabela **local** do front-end (medido: menos de 0,01 s). O
+  envio ao servidor é **assíncrono**, feito pelo formulário oculto, e não trava a tela mesmo com a
+  API fora do ar.
+- Se algo falhar (API fora, rede, erro inesperado), o client segue normalmente; o evento fica na
+  fila e é reenviado, e a varredura de segurança do sync cobre qualquer perda.
+- Para desligar tudo sem tirar as chamadas do código: `SAGRA_ATIVO = False`.
 
-Public Const SAGRA_BANCO As String = "OS_Atual"      ' no client da Papelaria: "Papelaria"
+### 2.2 O que o módulo cria e como funciona
 
-' Registra "a OS mudou": o sync relê Protocolo, Detalhes e Andamentos dessa OS no MDB.
-Public Sub SagraRegistrarOS(ByVal nro As Variant, ByVal ano As Variant, ByVal rotina As String)
-    SagraRegistrar "tabProtocolos", "O", nro & "/" & ano, rotina
-End Sub
+| Peça | Função |
+|---|---|
+| `tabSyncPendenteLocal` (tabela local, não vinculada) | fila: `Id`, `Guid`, `Banco`, `Tabela`, `Operacao`, `Chave`, `Rotina`, **`Usuario`** (usuário logado no Windows), **`Maquina`** (nome do computador), `AlteradoEm`, `Tentativas`, `UltimoErro`, `EnviadoEm` |
+| `frmSagraSync` (formulário oculto) | `Form_Timer` a cada 500 ms: envia os pendentes em lotes de até 50; confere a fila a cada 60 s; após falha espera 5 s, 15 s, 30 s, 60 s e depois 2 min (10 min para erro 4xx, que indica configuração); no fechamento do client, uma última tentativa curta, só se a API estava respondendo |
+| `SagraRegistrarOS nro, ano, rotina` | evento `'O'` ("reler a OS") |
+| `SagraRegistrarExclusao tabela, chave, rotina` | evento `'D'` |
+| `SagraSyncStatus` | diagnóstico na Janela Imediata |
 
-' Registra uma exclusão (andamento ou OS).
-Public Sub SagraRegistrarExclusao(ByVal tabela As String, ByVal chave As String, ByVal rotina As String)
-    SagraRegistrar tabela, "D", chave, rotina
-End Sub
+Usuário e computador são gravados **no momento da alteração**, em cada evento. Assim, mesmo um
+evento que fique na fila e seja enviado depois continua apontando quem fez a alteração e onde.
+
+Os enviados ficam 7 dias na tabela local, para conferência, e depois são apagados na abertura do
+client. A rotina `AttachAgain` do client (revincular tabelas) só mexe em tabelas vinculadas e não
+afeta a tabela local.
+
+### 2.3 Instalação (no client mestre, com Access completo)
+
+1. `Alt+F11` › Arquivo › Importar arquivo… › `tools/access/modSagraSync.bas`.
+2. Ajustar `SAGRA_BANCO`, `SAGRA_URL_EVENTOS` e `SAGRA_TOKEN_CLIENTE`. Com `SAGRA_URL_EVENTOS`
+   vazio, o módulo funciona em **modo local**: os eventos só ficam em `tabSyncPendenteLocal`, o que
+   serve para testar a cobertura dos pontos antes de o endpoint existir.
+3. Na Janela Imediata (`Ctrl+G`): `SagraSyncInstalar` (cria a tabela e o formulário; pode rodar
+   de novo sem recriar nada).
+4. No `formInicial`, logo depois de `DoCmd.OpenForm "frmAppShutDown", acNormal, , , , acHidden`,
+   incluir a linha `SagraSyncIniciar`.
+5. Incluir as chamadas da seção 3.
+6. Depurar › Compilar (o módulo não depende de referências DAO/MSXML: usa `CreateObject`).
+
+### 2.4 Formato do envio (contrato do endpoint, ainda a criar na API)
+
+`POST {SAGRA_URL_EVENTOS}` (ex.: `/api/sync/eventos`), cabeçalho `X-Sagra-Cliente: <token>`:
+
+```json
+{
+  "cliente": {"banco": "OS_Atual", "maquina": "DC-425740", "usuario": "p_918713",
+              "arquivo": "Sagra Cliente - OS Atual.mdb", "versao_sync": "1.0.0",
+              "enviado_em": "2026-11-30T14:05:03"},
+  "eventos": [
+    {"guid": "3f796466-e881-4f2a-9314-776d1d4e8368", "banco": "OS_Atual",
+     "tabela": "tabProtocolos", "operacao": "O", "chave": "123/2026",
+     "rotina": "AdicionarEditarAndamento", "usuario": "p_918713", "maquina": "DC-425740",
+     "alterado_em": "2026-11-30T14:05:01", "tentativas": 0}
+  ]
+}
 ```
 
-`SagraRegistrar` é a Sub da seção 5.3 do plano. Ela grava o evento na tabela local
-`tabSyncPendenteLocal` e **não envia na hora**: só liga um aviso para o formulário oculto do
-item 2.2. Isso importa porque várias rotinas gravam dentro de laços (ex.: alterar o andamento de
-um grupo de OS no `formPrincipalAuxiliar`), e uma chamada HTTP por OS deixaria a tela lenta.
-`rotina` (ex.: `"AdicionarEditarAndamento"`) vai no campo `campos`/auditoria e ajuda a depurar.
+- Resposta `2xx` = lote aceito; o client marca todos como enviados. O endpoint deve ser
+  **idempotente pelo `guid`** (reenvio do mesmo evento não duplica) e responder `2xx` mesmo que
+  algum evento seja descartado por validação, registrando o descarte no servidor.
+- Qualquer outra resposta ou falha de rede: o lote continua pendente e é reenviado depois.
+- `usuario`/`maquina` de cada evento vão para as colunas `usuario`/`maquina` de `sync_eventos`
+  (plano, seção 5.2). Os do bloco `cliente` são de quem enviou o lote.
+- O endpoint deve aceitar só a rede interna (`security/api_auth.py`/nginx) e validar `banco`,
+  `tabela`, `operacao` e o formato da `chave`.
 
-### 2.2 Um formulário oculto, `frmSagraSync`, para o envio
+### 2.5 Teste feito
 
-- Aberto oculto no `formInicial`, ao lado da linha que já abre o `frmAppShutDown`
-  (`DoCmd.OpenForm "frmAppShutDown", acNormal, , , , acHidden`).
-- `Form_Timer` com `TimerInterval` curto (ex.: 500 ms): se houver eventos pendentes, envia todos
-  de uma vez; a cada ~60 s tenta de novo o que falhou; no `Form_Unload`, faz uma última tentativa.
-- **Não reaproveitar o `frmAppShutDown`:** o timer dele roda a cada 10 min (valor em
-  `_tabChecagemInicial.CheckTimer`) e controla o desligamento por manutenção.
+O módulo foi testado num `.mdb` vazio de rascunho, com o Access aberto oculto por automação e um
+servidor HTTP local no lugar da API. Nenhum client e nenhum banco do SAGRA foram usados. O teste
+verificou:
+
+- compilação, instalação e reinstalação;
+- fila local (incluindo valor nulo ignorado);
+- envio em lote pelo timer, com token, usuário e computador em cada evento, acentos, aspas e barra
+  no JSON, e GUIDs únicos;
+- resposta 500: o evento continua pendente, conta a tentativa e é reenviado;
+- API fora do ar: registrar continua instantâneo e a falha fica registrada;
+- envio de um evento registrado logo antes de fechar o client.
 
 ## 3. Pontos de chamada
 
@@ -154,8 +206,8 @@ regras atuais de exclusão de OS (tombstone, espera, trava de segurança).
 
 ## 6. Ordem sugerida para a POC
 
-1. Criar `modSagraSync`, `tabSyncPendenteLocal` e `frmSagraSync` numa cópia do client OS
-   revinculada a `C:\_SAGRA`.
+1. Instalar `modSagraSync` (seção 2.3) numa cópia do client OS revinculada a `C:\_SAGRA`,
+   primeiro em modo local (`SAGRA_URL_EVENTOS` vazio).
 2. Começar pelos pontos 3 (`AdicionarEditarAndamento`) e 6 (`Form_AfterUpdate`): juntos cobrem a
    maior parte das alterações do dia a dia.
 3. Depois, os pontos 1, 2, 4 e 5 (demais andamentos), 7–10 (campos de protocolo/detalhes) e 13

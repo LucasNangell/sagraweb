@@ -152,7 +152,7 @@ Tabelas novas:
 
 ### 3.2 Triggers no MySQL (web → MDB)
 
-Seis triggers: `AFTER INSERT`, `AFTER UPDATE` e `AFTER DELETE` em `tabandamento`, `tabprotocolos`
+Nove triggers: `AFTER INSERT`, `AFTER UPDATE` e `AFTER DELETE` em `tabandamento`, `tabprotocolos`
 e `tabdetalhesservico`. São gerados por script a partir do `information_schema`, para não errar
 nas 44 colunas de `tabprotocolos`, nas 39 de `tabdetalhesservico` e no nome `Observaçao`.
 
@@ -189,7 +189,7 @@ Regras dos triggers:
 - **Manutenção em massa** (scripts de correção, importações) usa `SET @sagra_origem =
   'manutencao'` e depois roda a varredura de segurança, para não encher a fila.
 - **Anos < 2024 não geram evento** (mesmo filtro do sync).
-- **Desligamento de emergência:** `deploy/sql/drop_sync_triggers.sql` remove os 6 triggers em
+- **Desligamento de emergência:** `deploy/sql/drop_sync_triggers.sql` remove os 9 triggers em
   segundos. A web continua gravando normalmente e o dual-write cobre o MDB enquanto ele existir.
 - O pool de conexões da API **nunca** define `@sagra_origem`. Um teste automatizado garante isso.
   O sync define a variável em toda conexão nova e confere com `SELECT @sagra_origem` antes de
@@ -397,7 +397,7 @@ Cada etapa só começa quando a anterior cumpriu o critério de saída. A variá
 | **E1** Otimizações independentes | Seção 4 (código na 0.139.0; índices de PROD pelo script depois do deploy) | 1 semana sem divergências novas no monitor; tempo de consulta do sync no MySQL medido de novo | variáveis de ambiente e os índices (recriar ou remover) |
 | **E2** Clientes | `modSagraSync` nos clientes OS `.mdb` (13 pontos do inventário) e Papelaria `.mdb` (mesma estrutura, já ajustado); URL e token de produção; distribuição pelo "Clients Version Update" | ≥ 95% das máquinas enviando (`versao_cliente`/`maquina` em `sync_eventos`); nenhum relato de lentidão ou erro no Access | `SAGRA_ATIVO = False` no módulo (o cliente segue como hoje) ou token vazio na API (endpoint desligado, a fila local guarda) |
 | **E3** Consumidor em sombra + testes dos triggers | Colunas novas (3.1); consumidor lê eventos e o estado e grava em `sync_conflitos`/log o que **faria**, sem gravar dados; o sync atual continua igual. Triggers testados num schema de teste no próprio MySQL 9.7 de produção (`CREATE TABLE ... LIKE`, sem tocar nas tabelas reais) e em DEV | 2 semanas em que tudo o que o sync atual gravou tinha um evento e a decisão do consumidor teria sido a mesma; diferenças explicadas | `SYNC_EVENTOS_MODO=desligado` |
-| **E4** Triggers em produção | Os 6 triggers nas tabelas reais; o consumidor segue em sombra também para os eventos da web | 1 semana sem aumento perceptível no tempo das gravações da web; `sync_eventos` crescendo no volume esperado; nenhum eco (evento `mysql_trigger` gerado por gravação do sync) | `drop_sync_triggers.sql` |
+| **E4** Triggers em produção | Os 9 triggers nas tabelas reais; o consumidor segue em sombra também para os eventos da web | 1 semana sem aumento perceptível no tempo das gravações da web; `sync_eventos` crescendo no volume esperado; nenhum eco (evento `mysql_trigger` gerado por gravação do sync) | `drop_sync_triggers.sql` |
 | **E5** Consumidor ativo | `SYNC_EVENTOS_MODO=ativo`; o ciclo antigo vira só a rede de segurança (3.6); monitor por eventos (3.7) | 2 semanas: atraso < 5 s no p95, zero eventos em `erro` não explicados, zero diferenças sem evento vindas de clientes atualizados | `SYNC_EVENTOS_MODO=desligado` + intervalos antigos por env. A baseline é a mesma nos dois modos, então a troca não exige ressincronizar |
 | **E6** Consumidor como único escritor no MDB | Desligar o dual-write da API por variável de ambiente (`MDB_SYNC_ASYNC_ENABLED`/nova flag); a fila em memória deixa de ser usada | 2 semanas sem diferença de dados entre MDB e MySQL na varredura diária | religar a variável do dual-write |
 | **E7** Limpeza | Retenção de `sync_eventos`; reduzir as varreduras às frequências finais; remover tabelas `sync_*` vazias e sem uso (`sync_v2_*`, `sync_hash_*`, `sync_meta_*`, `sync_outbox*` etc., conferindo antes que nenhum código as cita); remover o código do ciclo antigo só depois de 1 mês estável | — | backup das tabelas antes de remover |
@@ -433,7 +433,23 @@ Cada etapa só começa quando a anterior cumpriu o critério de saída. A variá
   apagadas em lotes de 5 mil, 1 vez por hora. `sync_eventos` segue para a E7.
 - Teste manual só de leitura: `python sync_eventos_consumidor.py [--todos]` mostra o que seria
   decidido para os pendentes, sem gravar nada.
-- Falta na E3: o gerador dos triggers e o teste em schema de teste (3.2).
+- Preparo da E4 (0.141.1): as conexões MySQL do sync atual (`get_mysql` e a reconciliação de
+  Protocolos/Detalhes) e as do consumidor fazem `SET @sagra_origem = 'sync'`. Sem triggers isso não
+  muda nada; com eles, evita o eco. O core `sync_andamentos_v2_Old.py` não foi alterado: antes da
+  E4, confirmar no teste de eco que ele não grava por conexão própria.
+- Triggers (0.143.0): `deploy/scripts/gerar_sync_triggers.py --gerar` lê as colunas reais
+  (`information_schema`) e a allowlist do core (por AST, sem executar) e escreve
+  `deploy/sql/create_sync_triggers.sql` e `deploy/sql/drop_sync_triggers.sql`. Os arquivos commitados
+  foram gerados das colunas de PROD (MySQL 9.7): 8 colunas no andamento, 41 em Protocolos, 39 em
+  Detalhes; `DataRecebimento` e `Funcionário` estão na allowlist, mas não existem no MySQL.
+  - Quando um andamento ou uma OS muda de número/ano, o trigger grava 2 eventos (OS nova e OS antiga).
+  - A chave e o banco nunca ficam NULL (o trigger não pode falhar: a gravação da web falharia junto).
+- `gerar_sync_triggers.py --testar` cria cópias vazias `zz_trgteste_*` (`CREATE TABLE ... LIKE`),
+  os triggers nelas apontando para `zz_trgteste_sync_eventos`, roda 29 cenários (I/U/D, só
+  `UltimoStatus`, mesmo valor, `@sagra_origem` sync/manutencao/web, troca de CodStatus, troca de OS,
+  ano < 2024, cada coluna da lista, colunas só da web), mede o tempo por UPDATE com e sem trigger e
+  apaga tudo. DEV (MariaDB 10.4): 29/29, 1,01 ms × 1,02 ms por UPDATE.
+- Falta na E3: rodar `--testar` no MySQL 9.7 de PROD (só tabelas `zz_trgteste_*`).
 
 **Janela de manutenção dos MDBs** (independente, feita manualmente pelo administrador quando for
 oportuno): Compactar e Reparar o OS Atual (103 MB para dados de 70 MB) e criar os índices em

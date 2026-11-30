@@ -46,7 +46,9 @@ Public Const SAGRA_BANCO As String = "OS_Atual"
 ' so ficam em tabSyncPendenteLocal (bom para testar a cobertura antes de o
 ' endpoint existir).
 '   DEV:      "http://127.0.0.1:8001/api/sync/eventos"
-'   Producao: "http://<servidor>/sagra/api/sync/eventos"
+'   Producao: "https://cgrafsysvm.redecamara.camara.gov.br/sagra/api/sync/eventos"
+'   Use https e o NOME do servidor. http:// recebe 301 do nginx e o envio nao
+'   chega; https://10.1.1.73 falha porque o certificado nao vale para o IP.
 Public Const SAGRA_URL_EVENTOS As String = ""
 
 ' Identifica o client na API. Nao e senha de banco: so permite enviar eventos.

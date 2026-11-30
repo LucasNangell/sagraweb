@@ -124,8 +124,12 @@ afeta a tabela local.
 - Gravação: `INSERT ... ON DUPLICATE KEY UPDATE id = id` (guid único), `origem='cliente_mdb'`,
   `status='pendente'`. Ainda **não há consumidor**: os eventos se acumulam como auditoria até o
   sincronizador da seção 5.5 do plano.
-- URL para o módulo: `https://<servidor>/sagra/api/sync/eventos` (o mesmo endereço que os PCs
-  já usam para o SAGRA Web).
+- URL para o módulo (exata): `https://cgrafsysvm.redecamara.camara.gov.br/sagra/api/sync/eventos`.
+  - `http://...` não serve: o nginx responde 301 para https e o `ServerXMLHTTP` não completa
+    o POST (no access.log aparece só o 301).
+  - `https://10.1.1.73/...` não serve: o certificado não vale para o IP ("O nome do host deste
+    certificado não é válido").
+  - Teste em 2026-11-30, com o mesmo objeto do módulo: só a URL acima respondeu 200.
 
 ### 2.5 Teste feito
 

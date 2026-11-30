@@ -156,6 +156,8 @@ SYNC_ALLOW_MDB_DELETE = _env_bool("SYNC_ALLOW_MDB_DELETE", True)
 # Desempate quando ambos os lados mudaram (ou não há baseline): mdb | mysql.
 _raw_conflict = (os.getenv("SYNC_CONFLICT_WINNER") or "mdb").strip().lower()
 SYNC_CONFLICT_WINNER = _raw_conflict if _raw_conflict in ("mdb", "mysql") else "mdb"
+# E5: intervalo mínimo entre ciclos de tabAndamento quando um evento antecipa o ciclo.
+SYNC_EVENTOS_CICLO_MIN_S = max(0.5, _env_float("SYNC_EVENTOS_CICLO_MIN_S", 1.0))
 SYNC_MUTEX_NAME = os.getenv("SYNC_MUTEX_NAME", r"Global\SagraSyncAndamentos")
 SYNC_LOG_DIR = os.getenv("SYNC_LOG_DIR", "").strip()
 SYNC_LOG_MAX_BYTES = _env_int("SYNC_LOG_MAX_BYTES", 10 * 1024 * 1024)
@@ -746,6 +748,8 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
         self._related_mismatch_gate = StableRelatedMismatchGate(
             SYNC_RELATED_RECONCILE_STABLE_CYCLES
         )
+        # E5: o consumidor de eventos acorda o ciclo de tabAndamento quando chega evento.
+        self._acordar_ciclo = threading.Event()
 
         # Sempre patch: Old usa get_api_base() relativo (/sagra/api) que quebra requests.
         self._install_reliable_notify()
@@ -1047,8 +1051,23 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
         source_name: str,
         candidates: List[Dict[str, Any]],
         sync_columns: List[str],
-    ) -> None:
-        """Revalida cada linha dentro da transação antes de INSERT/UPDATE no MySQL."""
+        *,
+        gate: Optional[StableRelatedMismatchGate] = None,
+        registrar: bool = True,
+        rotulo: Optional[str] = None,
+    ) -> List[tuple]:
+        """Revalida cada linha dentro da transação antes de INSERT/UPDATE no MySQL.
+
+        ``gate``/``registrar``/``rotulo``: o consumidor de eventos (E5) usa o próprio
+        portão de confirmação, não anota a gravação como do ciclo antigo e loga com
+        outro rótulo. Devolve as gravações feitas: (acao, nro, ano, colunas).
+        """
+        gate = gate or self._related_gate()
+        log_msg = (
+            "[RELATED_SYNC] %s confirmado após %s ciclos: %s %s/%s (%s) cols=%s"
+            if rotulo is None
+            else "[" + rotulo + "] %s confirmado após %s leituras: %s %s/%s (%s) cols=%s"
+        )
         table = spec["table"]
         pk_fields = spec["pk_fields"]
         nro_field = spec["nro_field"]
@@ -1078,9 +1097,10 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                     else None
                 )
                 if live_hash != candidate["current_hash"]:
-                    self._related_gate().mark_write_failed(identity)
+                    gate.mark_write_failed(identity)
                     self._svc_log.warning(
-                        "[RELATED_SYNC] %s %s/%s mudou durante a confirmação; aguardando novos ciclos",
+                        "[" + (rotulo or "RELATED_SYNC") + "] %s %s/%s mudou durante a "
+                        "confirmação; aguardando novos ciclos",
                         table,
                         key[0],
                         key[1],
@@ -1122,7 +1142,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                     )
                 )
                 self._svc_log.info(
-                    "[RELATED_SYNC] %s confirmado após %s ciclos: %s %s/%s (%s) cols=%s",
+                    log_msg,
                     table,
                     SYNC_RELATED_RECONCILE_STABLE_CYCLES,
                     operation,
@@ -1136,15 +1156,103 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
         except Exception:
             mysql_conn.rollback()
             for candidate in candidates:
-                self._related_gate().mark_write_failed(candidate["identity"])
+                gate.mark_write_failed(candidate["identity"])
             raise
         else:
             for identity in written:
-                self._related_gate().mark_written(identity)
-            for acao, nro, ano, campos in gravados:
-                self._registrar_escrita(table, acao, f"{nro}/{ano}", nro, ano, source_name, campos)
+                gate.mark_written(identity)
+            if registrar:
+                for acao, nro, ano, campos in gravados:
+                    self._registrar_escrita(
+                        table, acao, f"{nro}/{ano}", nro, ano, source_name, campos
+                    )
         finally:
             cursor.close()
+        return gravados
+
+    def _related_patch_for_record(
+        self,
+        table: str,
+        os_key: tuple,
+        mdb_record: Dict[str, Any],
+        mysql_record: Dict[str, Any],
+        mutable_columns: List[str],
+        baseline_in: Optional[Dict[str, Any]],
+        recent_web: bool,
+    ) -> Dict[str, Any]:
+        """Regras R4 de uma linha de Protocolos/Detalhes que existe nos dois lados.
+
+        Fonte única das regras (allowlist já aplicada em ``mutable_columns``,
+        ``decide_related_column``, NULL guard, adiamento por edição recente da web,
+        baseline e campos Calc*). Usada pela reconciliação estável e pelo consumidor
+        de eventos (E5), para os dois decidirem exatamente igual.
+        """
+        baseline = dict(baseline_in or {})
+        patch: Dict[str, Any] = {}
+        hash_columns: List[str] = []
+        baseline_changed = False
+        deferred = False
+        null_guard = 0
+        calc_backfill = 0
+        for column in mutable_columns:
+            mdb_norm = self._related_normalize(mdb_record.get(column))
+            mysql_norm = self._related_normalize(mysql_record.get(column))
+            baseline_norm = baseline.get(column)
+            if baseline_norm is not None:
+                baseline_norm = str(baseline_norm)
+            action = decide_related_column(
+                mdb_norm, mysql_norm, baseline_norm, recent_web=recent_web
+            )
+            if action == RELATED_ACTION_SEED:
+                if baseline.get(column) != mdb_norm:
+                    baseline[column] = mdb_norm
+                    baseline_changed = True
+                continue
+            if action == RELATED_ACTION_DEFER:
+                deferred = True
+                continue
+            if action == RELATED_ACTION_NULL_GUARD:
+                null_guard += 1
+                self._svc_log.warning(
+                    "[NULL_GUARD] %s %s/%s col=%s mdb vazio mysql=%r sem baseline convergente",
+                    table,
+                    os_key[0],
+                    os_key[1],
+                    column,
+                    mysql_record.get(column),
+                )
+                continue
+            if action == RELATED_ACTION_WRITE:
+                patch[column] = mdb_record.get(column)
+                hash_columns.append(column)
+                baseline[column] = mdb_norm
+                baseline_changed = True
+                if column in _CALC_RELATED_COLUMNS and not mysql_norm:
+                    calc_backfill += 1
+                continue
+            if action == RELATED_ACTION_WRITE_NULL:
+                patch[column] = None
+                hash_columns.append(column)
+                baseline[column] = ""
+                baseline_changed = True
+
+        desired_hash = current_hash = None
+        if patch:
+            desired_hash = self._related_row_hash(
+                {column: patch[column] for column in hash_columns}, hash_columns
+            )
+            current_hash = self._related_row_hash(mysql_record, hash_columns)
+        return {
+            "patch": patch,
+            "hash_columns": hash_columns,
+            "baseline": baseline,
+            "baseline_changed": baseline_changed,
+            "deferred": deferred,
+            "null_guard": null_guard,
+            "calc_backfill": calc_backfill,
+            "desired_hash": desired_hash,
+            "current_hash": current_hash,
+        }
 
     def _reconcile_related_table(
         self,
@@ -1218,72 +1326,33 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                 continue
 
             recent_web = recent_web_keys is None or os_key in recent_web_keys
-            baseline = dict(baselines.get(os_key) or {})
-            patch: Dict[str, Any] = {}
-            hash_columns: List[str] = []
-            baseline_changed = False
-            deferred = False
-            for column in mutable_columns:
-                mdb_norm = self._related_normalize(mdb_record.get(column))
-                mysql_norm = self._related_normalize(mysql_record.get(column))
-                baseline_norm = baseline.get(column)
-                if baseline_norm is not None:
-                    baseline_norm = str(baseline_norm)
-                action = decide_related_column(
-                    mdb_norm, mysql_norm, baseline_norm, recent_web=recent_web
-                )
-                if action == RELATED_ACTION_SEED:
-                    if baseline.get(column) != mdb_norm:
-                        baseline[column] = mdb_norm
-                        baseline_changed = True
-                    continue
-                if action == RELATED_ACTION_DEFER:
-                    deferred = True
-                    continue
-                if action == RELATED_ACTION_NULL_GUARD:
-                    null_guard_skips += 1
-                    self._svc_log.warning(
-                        "[NULL_GUARD] %s %s/%s col=%s mdb vazio mysql=%r sem baseline convergente",
-                        table,
-                        os_key[0],
-                        os_key[1],
-                        column,
-                        mysql_record.get(column),
-                    )
-                    continue
-                if action == RELATED_ACTION_WRITE:
-                    patch[column] = mdb_record.get(column)
-                    hash_columns.append(column)
-                    baseline[column] = mdb_norm
-                    baseline_changed = True
-                    if column in _CALC_RELATED_COLUMNS and not mysql_norm:
-                        calc_backfill += 1
-                    continue
-                if action == RELATED_ACTION_WRITE_NULL:
-                    patch[column] = None
-                    hash_columns.append(column)
-                    baseline[column] = ""
-                    baseline_changed = True
+            plano = self._related_patch_for_record(
+                table, os_key, mdb_record, mysql_record, mutable_columns,
+                baselines.get(os_key), recent_web,
+            )
+            null_guard_skips += plano["null_guard"]
+            calc_backfill += plano["calc_backfill"]
+            patch = plano["patch"]
+            hash_columns = plano["hash_columns"]
+            baseline = plano["baseline"]
 
-            if baseline_changed and not patch and not deferred:
+            if plano["baseline_changed"] and not patch and not plano["deferred"]:
                 baseline_seeds[os_key] = baseline
 
             if not patch:
                 self._related_gate().discard(identity)
                 continue
 
-            desired_hash = self._related_row_hash(
-                {column: patch[column] for column in hash_columns}, hash_columns
-            )
-            current_hash = self._related_row_hash(mysql_record, hash_columns)
-            if not self._related_gate().observe(identity, desired_hash, current_hash):
+            if not self._related_gate().observe(
+                identity, plano["desired_hash"], plano["current_hash"]
+            ):
                 continue
             candidates.append(
                 {
                     "record": mdb_record,
                     "key": key,
                     "identity": identity,
-                    "current_hash": current_hash,
+                    "current_hash": plano["current_hash"],
                     "patch": patch,
                     "hash_columns": hash_columns,
                     "baseline_after": baseline,
@@ -3117,6 +3186,16 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
             delay = min(delay * 1.5, SYNC_BACKOFF_MAX)
         return False
 
+    def _ciclo_acordado(self, inicio_ciclo: float) -> bool:
+        """E5: evento de andamento chegou; antecipa o próximo ciclo (com intervalo mínimo)."""
+        evento = getattr(self, "_acordar_ciclo", None)
+        if evento is None or not evento.is_set():
+            return False
+        if time.time() - inicio_ciclo < SYNC_EVENTOS_CICLO_MIN_S:
+            return False
+        evento.clear()
+        return True
+
     def run_continuous(self):
         self._svc_log.info("=" * 70)
         self._svc_log.info("[INICIO] SYNC SERVICE tabAndamento BIDIRECIONAL resiliente")
@@ -3197,7 +3276,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                 if tempo_decorrido < self.config.intervalo_segundos:
                     sleep_time = self.config.intervalo_segundos - tempo_decorrido
                     for _ in range(int(sleep_time * 10)):
-                        if not self.running:
+                        if not self.running or self._ciclo_acordado(inicio):
                             break
                         time.sleep(0.1)
 

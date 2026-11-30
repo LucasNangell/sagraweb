@@ -1,5 +1,5 @@
 """
-Consumidor de ``sync_eventos`` — etapa E3 do PLANO_SYNC_ORIENTADO_A_EVENTOS (modo sombra).
+Consumidor de ``sync_eventos`` — etapas E3 (sombra) e E5 (ativo) do PLANO_SYNC_ORIENTADO_A_EVENTOS.
 
 Roda como thread dentro do SAGRA-SyncAndamentos, com conexões próprias. Em modo
 ``sombra`` ele:
@@ -13,12 +13,31 @@ Roda como thread dentro do SAGRA-SyncAndamentos, com conexões próprias. Em mod
      final é o que ele teria produzido (o sync antigo continua gravando);
   6. confere se cada gravação do sync antigo tinha evento (``sync_cobertura``).
 
-**Nunca grava em tabAndamento, tabProtocolos, tabDetalhesServico nem no MDB.** As únicas
-gravações são nas tabelas de controle acima e em ``sync_eventos`` (status/nro/ano).
-Qualquer erro fica no log e na própria fila: nada sobe para o ciclo principal do sync.
+Em modo ``sombra`` **nunca grava em tabAndamento, tabProtocolos, tabDetalhesServico nem
+no MDB**: só nas tabelas de controle acima e em ``sync_eventos`` (status/nro/ano).
 
-``SYNC_EVENTOS_MODO``: ``desligado`` (padrão) | ``sombra`` | ``ativo`` (até a E5, ``ativo``
-funciona como ``sombra``).
+Em modo ``ativo`` (E5), além do registro acima, o consumidor passa a sincronizar a OS
+avisada **com as regras do sync atual**, sem reescrevê-las:
+
+* **tabProtocolos/tabDetalhesServico (MDB → MySQL):** as mesmas regras da reconciliação
+  estável (``_related_patch_for_record`` + ``_apply_related_candidates`` do serviço):
+  política (``sync_policy``), OS excluída (``deleted_os``), ano mínimo, allowlist (inclusive
+  os campos Calc*) e colunas só da web protegidas, ``decide_related_column`` (MDB vence,
+  NULL guard, NULL só com baseline convergente, adiamento por edição recente da web) e as
+  N confirmações estáveis — aqui N leituras seguidas da OS com ~1 s de intervalo, em vez
+  de N passadas da tabela inteira. Grava com ``SELECT ... FOR UPDATE`` e conferência do
+  valor vivo, atualiza a baseline na mesma transação. MySQL → MDB continua sendo do
+  dual-write da web (política ``uni``), como hoje.
+* **tabAndamento:** acorda o ciclo principal na hora. Ele continua sendo o único escritor
+  de andamentos (exclusões verificadas, tombstones, trava de exclusões, catch-up,
+  UltimoStatus, formatação, notificação da web).
+
+O ciclo antigo e a reconciliação de 5 s seguem rodando como rede de segurança: depois da
+gravação do consumidor eles encontram os dois lados iguais e não fazem nada.
+Qualquer erro fica no log e na própria fila (retentativa com espera crescente): nada sobe
+para o ciclo principal do sync e nada aparece para o usuário.
+
+``SYNC_EVENTOS_MODO``: ``desligado`` (padrão) | ``sombra`` | ``ativo``.
 """
 from __future__ import annotations
 
@@ -35,7 +54,7 @@ import traceback
 from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-VERSAO = "0.141.1"
+VERSAO = "0.145.0"
 MODOS = ("desligado", "sombra", "ativo")
 LOCK_NOME = "sagra_sync_consumidor"
 AUSENTE = "-"  # valor esperado para "linha não deve existir"
@@ -424,16 +443,24 @@ class ConsumidorEventos:
         escritas_sync: Optional[collections.deque] = None,
         allowlists: Optional[Dict[str, Set[str]]] = None,
         decisao_antiga: Optional[Callable[..., str]] = None,
+        portao: Any = None,
+        specs_relacionadas: Sequence[Dict[str, Any]] = (),
+        ano_minimo: int = 2024,
     ):
         self.regras = regras
         self._abrir_mysql = abrir_mysql
         self._abrir_mdb = abrir_mdb
         self.log = log
         modo = modo or modo_configurado()
-        if modo == "ativo":
-            log.warning("[EVENTOS] SYNC_EVENTOS_MODO=ativo ainda não existe (E5): rodando em sombra")
+        if modo == "ativo" and (portao is None or not specs_relacionadas):
+            log.warning("[EVENTOS] modo ativo sem as regras do serviço: rodando em sombra")
             modo = "sombra"
         self.modo = modo
+        self.ativo = modo == "ativo"
+        self.portao = portao  # StableRelatedMismatchGate próprio (N confirmações)
+        self.specs_relacionadas = list(specs_relacionadas)
+        self.ano_minimo = int(ano_minimo)
+        self.rotulo = "ATIVO" if self.ativo else "SOMBRA"
         self.gravar = gravar
         self.escritas_sync = escritas_sync
         self.allowlists = allowlists or {}
@@ -444,7 +471,20 @@ class ConsumidorEventos:
         self.lote = max(1, _env_int("SYNC_EVENTOS_LOTE", 200))
         # A reconciliação antiga de Protocolos/Detalhes só grava depois de o valor ficar
         # estável no MDB: numa OS sendo digitada isso leva minutos.
-        self.verificar_apos = max(10.0, _env_float("SYNC_EVENTOS_VERIFICAR_APOS", 600.0))
+        # No ativo a gravação é do consumidor (segundos); a verificação só confirma.
+        self.verificar_apos = max(
+            10.0, _env_float("SYNC_EVENTOS_VERIFICAR_APOS", 60.0 if self.ativo else 600.0)
+        )
+        # O driver Access (Jet) guarda páginas lidas por ~5s em cada conexão aberta: a gravação
+        # de outro processo só aparece depois disso (medido; PageTimeout é ignorado). Um evento
+        # lido logo que chega veria o valor antigo, então só é processado com esta idade.
+        self.atraso_leitura_s = max(0.0, _env_float("SYNC_EVENTOS_ATRASO_LEITURA_S", 6.0))
+        # Intervalo entre as leituras de confirmação de Protocolos/Detalhes (modo ativo).
+        self.confirmar_s = max(0.2, _env_float("SYNC_EVENTOS_CONFIRMAR_S", 1.0))
+        # Edição recente da web adia a coluna (regra atual): tenta de novo depois disso.
+        self.adiar_web_s = max(5.0, _env_float("SYNC_EVENTOS_ADIAR_WEB_S", 30.0))
+        # Evento adiado por mais que isso é encerrado; a reconciliação antiga assume.
+        self.adiar_max_s = max(60.0, _env_float("SYNC_EVENTOS_ADIAR_MAX_S", 900.0))
         self.max_tentativas = max(1, _env_int("SYNC_EVENTOS_MAX_TENTATIVAS", 8))
         self.retencao_dias = max(1, _env_int("SYNC_EVENTOS_RETENCAO_DIAS", 30))
         self.janela_cobertura = max(30, _env_int("SYNC_EVENTOS_JANELA_COBERTURA", 600))
@@ -470,6 +510,8 @@ class ConsumidorEventos:
         self._ultimo_erro_em: Optional[datetime] = None
         self._lock_aviso_mono = 0.0
         self._colunas_e3: Optional[bool] = None
+        self._politicas: Optional[Dict[str, Dict[str, Any]]] = None
+        self._politicas_mono = 0.0
 
     # -- conexões ---------------------------------------------------------
     def _fechar(self, conn) -> None:
@@ -537,8 +579,9 @@ class ConsumidorEventos:
     # -- laço -------------------------------------------------------------
     def executar(self, parar: Callable[[], bool]) -> None:
         self.log.info(
-            "[EVENTOS] consumidor iniciado: modo=%s versao=%s intervalo=%.1fs verificar_apos=%.0fs",
-            self.modo, VERSAO, self.intervalo, self.verificar_apos,
+            "[EVENTOS] consumidor iniciado: modo=%s versao=%s intervalo=%.1fs atraso_leitura=%.1fs "
+            "verificar_apos=%.0fs",
+            self.modo, VERSAO, self.intervalo, self.atraso_leitura_s, self.verificar_apos,
         )
         espera_erro = 0.0
         while not parar():
@@ -617,6 +660,11 @@ class ConsumidorEventos:
         e3 = self._tem_colunas_e3()
         espera = "AND (proxima_tentativa IS NULL OR proxima_tentativa <= NOW(6))" if e3 else ""
         extras = ", nro, ano" if e3 else ""
+        parametros: List[Any] = []
+        if self.atraso_leitura_s > 0:
+            espera += " AND recebido_em <= NOW(6) - INTERVAL %s MICROSECOND"
+            parametros.append(int(self.atraso_leitura_s * 1_000_000))
+        parametros.append(self.lote)
         cur = self._cursor(dicionario=True)
         try:
             cur.execute(
@@ -628,7 +676,7 @@ class ConsumidorEventos:
                 ORDER BY id
                 LIMIT %s
                 """,
-                (self.lote,),
+                tuple(parametros),
             )
             return list(cur.fetchall() or [])
         finally:
@@ -690,21 +738,34 @@ class ConsumidorEventos:
         # Mesmo corte do sync antigo (get_mdb_by_nro): o MDB é escolhido pelo número.
         banco = banco_do_nro(nro)
         inicio = time.monotonic()
+        aplicacao: Optional[Dict[str, Any]] = None
         try:
-            decisoes, conflitos = self.decidir(nro, ano, banco, eventos)
+            estado = self.ler_os(nro, ano, banco)
+            decisoes, conflitos = self.decidir_estado(estado, nro, ano, eventos)
+            if self.ativo and self.gravar:
+                aplicacao = self.aplicar(estado, nro, ano, banco, decisoes)
         except Exception as exc:
             self._reagendar(eventos, exc)
             if _erro_de_conexao_mdb(exc):
                 self._fechar_mdb(banco)
             return
+        if aplicacao and aplicacao.get("adiar"):
+            if self._idade_s(eventos) < self.adiar_max_s:
+                self._adiar(ids, float(aplicacao["adiar"]))
+                return
+            self.log.warning(
+                "[EVENTOS][ATIVO] OS %s/%s: adiada por mais de %.0fs (%s); a reconciliação "
+                "antiga assume", nro, ano, self.adiar_max_s, aplicacao.get("motivo") or "-",
+            )
         duracao_ms = int((time.monotonic() - inicio) * 1000)
         acoes = collections.Counter(
             d["a"] for d in decisoes if d.get("a") not in ("nada",)
         )
         if acoes:
             self.log.info(
-                "[EVENTOS][SOMBRA] OS %s/%s (%s) eventos=%s faria: %s",
-                nro, ano, banco, len(ids),
+                "[EVENTOS][%s] OS %s/%s (%s) eventos=%s %s: %s",
+                self.rotulo, nro, ano, banco, len(ids),
+                "decidiu" if self.ativo else "faria",
                 ", ".join(f"{k}={v}" for k, v in sorted(acoes.items())),
             )
         self._stats["os_processadas"] += 1
@@ -750,11 +811,40 @@ class ConsumidorEventos:
                 )
         finally:
             cur.close()
-        self._marcar(ids, nro, ano)
+        if not self.ativo:
+            status = "sombra"
+        elif acionaveis or (aplicacao or {}).get("gravados"):
+            status = "processado"
+        else:
+            status = "ignorado"
+        self._marcar(ids, nro, ano, status=status)
 
     def _marcar(
-        self, ids: List[int], nro: Optional[int], ano: Optional[int], erro: Optional[str] = None
+        self, ids: List[int], nro: Optional[int], ano: Optional[int], erro: Optional[str] = None,
+        status: Optional[str] = None,
     ) -> None:
+        if not self.gravar or not ids:
+            return
+        status = status or ("sombra" if not self.ativo else "ignorado")
+        if status not in ("sombra", "processado", "ignorado"):
+            status = "sombra"
+        cur = self._cursor()
+        try:
+            marcadores = ", ".join(["%s"] * len(ids))
+            cur.execute(
+                f"""
+                UPDATE sync_eventos
+                SET status = '{status}', processado_em = NOW(6), nro = %s, ano = %s,
+                    proxima_tentativa = NULL, erro = %s
+                WHERE id IN ({marcadores}) AND status = 'pendente'
+                """,
+                [nro, ano, erro] + ids,
+            )
+        finally:
+            cur.close()
+
+    def _adiar(self, ids: List[int], segundos: float) -> None:
+        """Mantém os eventos pendentes para nova leitura em ``segundos`` (não conta tentativa)."""
         if not self.gravar or not ids:
             return
         cur = self._cursor()
@@ -763,14 +853,138 @@ class ConsumidorEventos:
             cur.execute(
                 f"""
                 UPDATE sync_eventos
-                SET status = 'sombra', processado_em = NOW(6), nro = %s, ano = %s,
-                    proxima_tentativa = NULL, erro = %s
+                SET proxima_tentativa = NOW(6) + INTERVAL %s MICROSECOND
                 WHERE id IN ({marcadores}) AND status = 'pendente'
                 """,
-                [nro, ano, erro] + ids,
+                [int(max(0.05, segundos) * 1_000_000)] + ids,
             )
         finally:
             cur.close()
+
+    @staticmethod
+    def _idade_s(eventos: Sequence[Dict[str, Any]]) -> float:
+        datas = [e.get("recebido_em") for e in eventos if isinstance(e.get("recebido_em"), datetime)]
+        if not datas:
+            return 0.0
+        return max(0.0, (datetime.now() - min(datas)).total_seconds())
+
+    # -- modo ativo (E5) --------------------------------------------------
+    def aplicar(
+        self, estado: Dict[str, Any], nro: int, ano: int, banco: str,
+        decisoes: Sequence[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Sincroniza a OS com as regras do sync atual. Erro propaga (o evento é reagendado)."""
+        resultado: Dict[str, Any] = {"adiar": 0.0, "motivo": None, "gravados": []}
+        if any(d.get("t") == "A" and d.get("a") != "nada" for d in decisoes):
+            self._acordar_ciclo()
+        self._aplicar_relacionadas(estado, nro, ano, banco, resultado)
+        return resultado
+
+    def _acordar_ciclo(self) -> None:
+        """Andamentos: o ciclo principal (único escritor de tabAndamento) roda agora."""
+        evento = getattr(self.regras, "_acordar_ciclo", None)
+        if evento is not None:
+            try:
+                evento.set()
+                self._stats["ciclos_acordados"] += 1
+            except Exception:
+                pass
+
+    def _politicas_relacionadas(self) -> Dict[str, Dict[str, Any]]:
+        agora = time.monotonic()
+        if self._politicas is None or agora - self._politicas_mono > 60:
+            self._cursor().close()  # garante a conexão aberta
+            politicas = self.regras._load_related_policies(self._mysql)
+            if politicas is None:  # falha fechado, como a reconciliação atual
+                raise RuntimeError("políticas de sync indisponíveis")
+            self._politicas = politicas
+            self._politicas_mono = agora
+        return self._politicas
+
+    @staticmethod
+    def _adiar_resultado(resultado: Dict[str, Any], segundos: float, motivo: str) -> None:
+        atual = float(resultado.get("adiar") or 0.0)
+        resultado["adiar"] = segundos if not atual else min(atual, segundos)
+        resultado["motivo"] = resultado.get("motivo") or motivo
+
+    def _aplicar_relacionadas(
+        self, estado: Dict[str, Any], nro: int, ano: int, banco: str, resultado: Dict[str, Any]
+    ) -> None:
+        if int(ano) < self.ano_minimo or estado.get("os_excluida"):
+            return
+        politicas = self._politicas_relacionadas()
+        recente = bool(estado.get("web_recente"))
+        regras = self.regras
+        for spec in self.specs_relacionadas:
+            tabela = spec["table"]
+            tipo = "P" if tabela.lower() == "tabprotocolos" else "D"
+            identidade = ("eventos", tabela, int(nro), int(ano))
+            politica = politicas.get(tabela) or {}
+            if not politica.get("enabled", True) or politica.get("mode", "uni") != "uni":
+                self.portao.discard(identidade)
+                continue
+            r_mdb = estado["mdb"].get(tipo)
+            r_mysql = estado["mysql"].get(tipo)
+            if r_mdb is None:  # o sync atual nunca apaga Protocolos/Detalhes por ausência no MDB
+                self.portao.discard(identidade)
+                continue
+            pk = list(spec["pk_fields"])
+            colunas_mdb = (estado.get("colunas_mdb") or {}).get(tipo) or list(r_mdb)
+            colunas = regras._sync_allowed_columns(
+                list(colunas_mdb), self.allowlists.get(tabela) or set(), pk
+            )
+            if any(c not in colunas for c in pk):
+                raise ValueError(f"chave ausente no MDB de {tabela}")
+            mutaveis = [c for c in colunas if c not in pk]
+            chave = tuple(r_mdb.get(c) for c in pk)
+            if r_mysql is None:
+                desejado = regras._related_row_hash(r_mdb, colunas)
+                atual = None
+                candidato = {
+                    "record": r_mdb, "key": chave, "identity": identidade,
+                    "current_hash": None, "patch": {}, "hash_columns": colunas,
+                    "baseline_after": {
+                        c: regras._related_normalize(r_mdb.get(c)) for c in mutaveis
+                    },
+                }
+            else:
+                base = (estado.get("base_rel") or {}).get(tabela)
+                plano = regras._related_patch_for_record(
+                    tabela, (nro, ano), r_mdb, r_mysql, mutaveis, base, recente
+                )
+                if plano["deferred"]:
+                    self._adiar_resultado(resultado, self.adiar_web_s, "edição recente da web")
+                if plano["baseline_changed"] and not plano["patch"] and not plano["deferred"]:
+                    cur = self._cursor()
+                    try:
+                        regras._upsert_related_baseline(cur, tabela, nro, ano, plano["baseline"])
+                    finally:
+                        cur.close()
+                if not plano["patch"]:
+                    self.portao.discard(identidade)
+                    continue
+                desejado, atual = plano["desired_hash"], plano["current_hash"]
+                candidato = {
+                    "record": r_mdb, "key": chave, "identity": identidade,
+                    "current_hash": atual, "patch": plano["patch"],
+                    "hash_columns": plano["hash_columns"], "baseline_after": plano["baseline"],
+                }
+            if not self.portao.observe(identidade, desejado, atual):
+                self._adiar_resultado(resultado, self.confirmar_s, "confirmação")
+                continue
+            conn = self._mysql
+            iniciar = getattr(conn, "start_transaction", None)
+            if callable(iniciar):
+                iniciar()
+            gravados = regras._apply_related_candidates(
+                conn, spec, banco, [candidato], colunas,
+                gate=self.portao, registrar=False, rotulo="EVENTOS",
+            ) or []
+            if gravados:
+                resultado["gravados"].extend(gravados)
+                self._stats["gravacoes"] += len(gravados)
+            else:  # o MySQL mudou durante a confirmação: lê e decide de novo
+                self._adiar_resultado(resultado, self.confirmar_s, "mudou durante a confirmação")
 
     def _reagendar(self, eventos: List[Dict[str, Any]], exc: BaseException) -> None:
         self._registrar_erro("OS", exc)
@@ -835,7 +1049,8 @@ class ConsumidorEventos:
                     f"SELECT * FROM {spec['tabela']} WHERE {pk_nro} = ? AND {pk_ano} = ?",
                     (nro, ano),
                 )
-                linhas = _linhas_odbc(mcur)
+                # Valor cru (sem strip), como a reconciliação atual grava no MySQL.
+                linhas = _linhas_odbc(mcur, limpar=False)
                 estado["mdb"][tipo] = linhas[0] if linhas else None
                 estado.setdefault("colunas_mdb", {})[tipo] = [
                     d[0] for d in (mcur.description or [])
@@ -1280,14 +1495,14 @@ class ConsumidorEventos:
 # Auxiliares
 # ---------------------------------------------------------------------------
 
-def _linhas_odbc(cur) -> List[Dict[str, Any]]:
+def _linhas_odbc(cur, limpar: bool = True) -> List[Dict[str, Any]]:
     colunas = [d[0] for d in (cur.description or [])]
     saida = []
     for row in cur.fetchall() or []:
         reg = {}
         for i, col in enumerate(colunas):
             val = row[i]
-            reg[col] = val.strip() if isinstance(val, str) else val
+            reg[col] = val.strip() if limpar and isinstance(val, str) else val
         saida.append(reg)
     return saida
 
@@ -1411,10 +1626,17 @@ def _criar_para_servico(
         spec["table"]: svc.ResilientSynchronizer._effective_related_allowlist(spec)
         for spec in svc._RELATED_TABLE_SPECS
     }
+    try:
+        from sync_policy import OS_MIN_YEAR
+    except Exception:
+        OS_MIN_YEAR = 2024
     return ConsumidorEventos(
         sync, abrir_mysql, abrir_mdb, log,
         modo=modo, gravar=gravar, escritas_sync=criar_escritas_sync(), allowlists=allowlists,
         decisao_antiga=svc.decide_related_column,
+        portao=svc.StableRelatedMismatchGate(svc.SYNC_RELATED_RECONCILE_STABLE_CYCLES),
+        specs_relacionadas=svc._RELATED_TABLE_SPECS,
+        ano_minimo=OS_MIN_YEAR,
     )
 
 

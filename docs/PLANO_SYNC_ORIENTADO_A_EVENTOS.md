@@ -452,6 +452,37 @@ Cada etapa só começa quando a anterior cumpriu o critério de saída. A variá
 - PROD (MySQL 9.7, 30/11/2026): 29/29, 3,90 ms × 3,81 ms por UPDATE; tabelas e triggers de teste
   removidos, nenhum evento na `sync_eventos` real. Parte de triggers da E3 concluída.
 
+**Estado da E5 (0.145.0, código pronto, ligado por `SYNC_EVENTOS_MODO=ativo`):**
+
+- **Protocolos/Detalhes (MDB → MySQL):** o consumidor grava com a mesma função de regra da
+  reconciliação estável (`_related_patch_for_record`, extraída de `_reconcile_related_table`, que
+  passou a usá-la também), então as duas não divergem:
+  - seed/write/write_null/null_guard/defer de `decide_related_column`, com a baseline por coluna;
+  - campos `Calc*` pela allowlist estendida; colunas só da web (`_MYSQL_ONLY_PROTECTED`) nunca;
+  - edição da web nos últimos `OS_DELETE_AUDIT_GRACE_SECONDS` (`tab_os_audit_log`; auditoria
+    indisponível conta como recente) adia a coluna; o evento volta em `SYNC_EVENTOS_ADIAR_WEB_S` (30 s);
+  - `sync_policy` (enabled/mode `uni`), falha fechado; `deleted_os` e `OS_MIN_YEAR` bloqueiam;
+  - ausência no MDB nunca apaga no MySQL; nada é gravado MySQL → MDB pelo consumidor;
+  - portão próprio de 3 leituras iguais (`SYNC_RELATED_RECONCILE_STABLE_CYCLES`), uma a cada
+    `SYNC_EVENTOS_CONFIRMAR_S` (1 s); gravação por `_apply_related_candidates` (`SELECT ... FOR
+    UPDATE` + hash vivo + baseline na mesma transação). Se o MySQL mudou durante a confirmação,
+    relê e decide de novo.
+  - Evento adiado por mais de `SYNC_EVENTOS_ADIAR_MAX_S` (900 s) é encerrado e a reconciliação
+    antiga assume.
+- **Andamentos:** o consumidor só acorda o ciclo principal (`threading.Event`, no mínimo
+  `SYNC_EVENTOS_CICLO_MIN_S` = 1 s entre ciclos), que segue o único escritor de `tabAndamento`
+  com todas as regras atuais (exclusão verificada, tombstones, `UltimoStatus`, notificações).
+- **Cache do driver Access:** uma conexão Jet aberta só enxerga a gravação de outro processo
+  ~5 s depois (medido no DEV; `PageTimeout` na string de conexão é ignorado). Por isso o
+  consumidor só lê eventos com `SYNC_EVENTOS_ATRASO_LEITURA_S` (6 s) de idade. Latência
+  medida no DEV: ~8,7 s do evento à gravação (antes: ~1,5 min).
+- Status dos eventos no ativo: `processado` (houve ação) ou `ignorado` (nada a fazer). O ciclo
+  antigo e a reconciliação de 5 s continuam rodando como rede de segurança.
+- Teste no DEV (30/11/2026, MySQL local + cópia do MDB da Papelaria): INSERT de OS ausente,
+  UPDATE de `Cores` com baseline e adiamento por edição recente da web, os 3 ok.
+- Pendente: andamentos fora da janela de 15 dias continuam sem gravação pelo ciclo; o monitor
+  ainda não lê `sync_consumidor_estado`; web → MDB depende dos triggers (E4) e do dual-write.
+
 **Janela de manutenção dos MDBs** (independente, feita manualmente pelo administrador quando for
 oportuno): Compactar e Reparar o OS Atual (103 MB para dados de 70 MB) e criar os índices em
 `Data` e `(NroProtocoloLink, AnoProtocoloLink)` no `tabAndamento` dos 2 MDBs. Isso acelera a

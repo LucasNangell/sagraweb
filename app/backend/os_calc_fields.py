@@ -372,6 +372,9 @@ def _preenchido(valor: Any) -> bool:
     return valor is not None and valor != "" and _to_float(valor) != 0
 
 
+CALC_COR_MAX = 10  # tabDetalhesServico.CalcCorN: Texto(10) no MDB
+
+
 def compute_detalhes_calc_fields(
     *,
     calculos: Optional[Any] = None,
@@ -462,7 +465,8 @@ def compute_detalhes_calc_fields(
         cores_text = rotulo or (cores_by_tipo.get(tipo) or "").strip() or (cores or "").strip()
         out[f"CalcPgs{idx}"] = int(paginas)
         out[f"CalcQtdCores{idx}"] = int(qtd_cores)
-        out[f"CalcCor{idx}"] = cores_text or None
+        # CalcCor é Texto(10) no Access; o driver corta calado — corta aqui igual.
+        out[f"CalcCor{idx}"] = cores_text[:CALC_COR_MAX] or None
 
     if linhas and anterior:
         for idx in range(1, len(COMPONENT_SLOT_ORDER) + 1):

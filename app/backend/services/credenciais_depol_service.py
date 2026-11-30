@@ -750,6 +750,7 @@ def _auto_criar_e_vincular_os(
         obs_andamento=f"{n} Credenciais DEPOL",
         modelos_arq=str(n),
         entreg_data=entreg,
+        como_access=False,
     )
 
     try:
@@ -760,6 +761,7 @@ def _auto_criar_e_vincular_os(
             dup.new_year,
             sync_andamentos=True,
             cod_statuses=[dup.cod_status],
+            nova_os=True,
         )
     except Exception:
         logger.exception(

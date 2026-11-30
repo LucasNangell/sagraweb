@@ -20,7 +20,7 @@ import { useAuthStore } from "@/features/auth/authStore";
 
 import { createEmptyGerenciaForm, todayIsoDate } from "../defaults";
 import { resolveFormatoDimensions } from "../formatoDimensions";
-import { formToSavePayload } from "../mappers";
+import { formToSavePayload, withRepeticaoNote } from "../mappers";
 import {
   applyTechSpecToForm,
   createEmptyTechSpec,
@@ -216,6 +216,10 @@ export function useGerenciaOsEditor({
           next.op_cs = "";
           next.val_prioridade = "Normal";
           next.val_data = "";
+          // Como o Access ao duplicar: limpa responsável e período e anota a origem na Obs.
+          next.val_resp_grafica = "";
+          next.val_turno = "";
+          next.txt_obs = withRepeticaoNote(next.txt_obs, idNum, anoNum);
           const type = idNum >= 5000 ? "papelaria" : "normal";
           const year = new Date().getFullYear();
           const nextId = await fetchNextOsId(year, type);

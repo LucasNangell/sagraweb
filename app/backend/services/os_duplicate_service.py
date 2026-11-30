@@ -10,6 +10,12 @@ from datetime import date, datetime
 from typing import Any, Optional
 
 from database import db
+from services.os_numeracao import (
+    consultar_mdb,
+    consultar_por_cursor,
+    e_papelaria,
+    proximo_numero_os,
+)
 from routers.andamento_helpers import format_andamento_obs, format_ponto
 from routers.os_audit_service import log_andamento_added, log_os_duplicated
 
@@ -55,6 +61,14 @@ def format_ponto_for_andamento(usuario: str) -> str:
     return raw[:32] if raw else ""
 
 
+CRLF = chr(13) + chr(10)  # vbCrLf do Access
+
+
+def nota_repeticao(source_nro: int, source_ano: int) -> str:
+    """Nota que o Access põe no início da Observ ao duplicar ("Repetição da OS 123/26")."""
+    return f"Repetição da OS {int(source_nro)}/{str(int(source_ano))[-2:]}" + CRLF + "-------"
+
+
 def _source_exists(cursor, source_nro: int, source_ano: int) -> bool:
     cursor.execute(
         """
@@ -77,10 +91,16 @@ def duplicate_os_sql(
     modelos_arq: Optional[str] = None,
     entreg_data: Optional[date | str] = None,
     cursor: Any = None,
+    como_access: bool = True,
 ) -> DuplicateOsResult:
     """
     Duplica OS. Se `cursor` for passado, usa a transação externa;
     caso contrário abre `db.execute_transaction`.
+
+    Número: maior do ano na faixa entre MySQL e MDB + 1 (Papelaria a partir de 5001).
+    DataEntrada = hoje. Com `como_access` (Duplicar da tela), faz o que o Access faz:
+    nota "Repetição da OS X/AA" no início da Observ e limpa responsável, prazo,
+    data e período de entrega.
     """
     source_nro = int(source_nro)
     source_ano = int(source_ano)
@@ -98,38 +118,18 @@ def duplicate_os_sql(
         else:
             entreg_val = str(entreg_data).strip() or None
 
+    is_papelaria = e_papelaria(source_nro)
+    current_year = datetime.now().year
+    # MDB consultado fora da transação MySQL (só leitura; None = indisponível).
+    numeracao_mdb = consultar_mdb(current_year, is_papelaria)
+
     def _run(cur) -> DuplicateOsResult:
         if not _source_exists(cur, source_nro, source_ano):
             raise LookupError(f"OS {source_nro}/{source_ano} não encontrada.")
 
-        is_papelaria = source_nro >= 5000
-        current_year = datetime.now().year
-
-        if is_papelaria:
-            cur.execute(
-                """
-                SELECT MAX(NroProtocolo) as max_id
-                FROM tabProtocolos
-                WHERE AnoProtocolo = %s AND NroProtocolo >= 5000
-                """,
-                (current_year,),
-            )
-        else:
-            cur.execute(
-                """
-                SELECT MAX(NroProtocolo) as max_id
-                FROM tabProtocolos
-                WHERE AnoProtocolo = %s AND NroProtocolo < 5000
-                """,
-                (current_year,),
-            )
-
-        result = cur.fetchone()
-        max_id = result["max_id"] if result and result.get("max_id") else None
-        if max_id:
-            new_id = int(max_id) + 1
-        else:
-            new_id = 5000 if is_papelaria else 1
+        new_id, _ = proximo_numero_os(
+            consultar_por_cursor(cur), current_year, is_papelaria, mdb=numeracao_mdb
+        )
 
         cur.execute(
             f"""
@@ -144,6 +144,21 @@ def duplicate_os_sql(
             raise LookupError(f"OS {source_nro}/{source_ano} não encontrada.")
 
         cur.execute(
+            "UPDATE tabProtocolos SET DataEntrada = %s WHERE NroProtocolo = %s AND AnoProtocolo = %s",
+            (date.today().isoformat(), new_id, current_year),
+        )
+        if como_access:
+            cur.execute(
+                """
+                UPDATE tabProtocolos
+                SET ResponsavelGrafLink = NULL, EntregPrazoLink = 'Normal',
+                    EntregData = NULL, EntregPeriodo = NULL
+                WHERE NroProtocolo = %s AND AnoProtocolo = %s
+                """,
+                (new_id, current_year),
+            )
+
+        cur.execute(
             f"""
             INSERT INTO tabDetalhesServico (NroProtocoloLinkDet, AnoProtocoloLinkDet, {COLS_DETALHES})
             SELECT %s, %s, {COLS_DETALHES}
@@ -152,6 +167,20 @@ def duplicate_os_sql(
             """,
             (new_id, current_year, source_nro, source_ano),
         )
+
+        if como_access:
+            nota = nota_repeticao(source_nro, source_ano)
+            cur.execute(
+                """
+                UPDATE tabDetalhesServico
+                SET Observ = CASE
+                    WHEN Observ IS NULL OR Observ = '' THEN %s
+                    ELSE CONCAT(%s, %s, Observ)
+                END
+                WHERE NroProtocoloLinkDet = %s AND AnoProtocoloLinkDet = %s
+                """,
+                (nota, nota, CRLF, new_id, current_year),
+            )
 
         if entreg_val is not None:
             cur.execute(
@@ -222,6 +251,7 @@ def duplicate_os(
     obs_andamento: Optional[str] = None,
     modelos_arq: Optional[str] = None,
     entreg_data: Optional[date | str] = None,
+    como_access: bool = True,
 ) -> DuplicateOsResult:
     """Duplica OS em transação própria (sem hooks HTTP/MDB)."""
     return duplicate_os_sql(
@@ -232,4 +262,5 @@ def duplicate_os(
         obs_andamento=obs_andamento,
         modelos_arq=modelos_arq,
         entreg_data=entreg_data,
+        como_access=como_access,
     )

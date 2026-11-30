@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createEmptyGerenciaForm } from "./defaults";
-import { formToSavePayload } from "./mappers";
+import { formToSavePayload, withRepeticaoNote } from "./mappers";
 import { detailsToForm } from "./utils";
 
 describe("campos de Entrega", () => {
@@ -374,5 +374,56 @@ describe("SetorAndamento na criação", () => {
       "  SECOG  ",
     );
     expect(payload.SetorAndamento).toBe("SECOG");
+  });
+});
+
+describe("número de OS nova como o Access", () => {
+  it("envia o número exibido como sugestão (sem ano) em nova OS da Papelaria", () => {
+    const payload = formToSavePayload(
+      { ...createEmptyGerenciaForm(), op_os: "5012", op_ano: "2026" },
+      { action: "new", type: "papelaria" },
+      "1234",
+    );
+    expect(payload.NroProtocolo).toBe(5012);
+    expect(payload.AnoProtocolo).toBeNull();
+  });
+
+  it("envia a sugestão também na duplicata", () => {
+    const payload = formToSavePayload(
+      { ...createEmptyGerenciaForm(), op_os: "131" },
+      { action: "duplicate", ano: "2025", id: "10" },
+      "1234",
+    );
+    expect(payload.NroProtocolo).toBe(131);
+    expect(payload.AnoProtocolo).toBeNull();
+  });
+
+  it("sem número exibido deixa o backend numerar", () => {
+    const payload = formToSavePayload(createEmptyGerenciaForm(), { action: "new" }, "1234");
+    expect(payload.NroProtocolo).toBeNull();
+  });
+
+  it("edição continua usando o número da OS", () => {
+    const payload = formToSavePayload(
+      { ...createEmptyGerenciaForm(), op_os: "999" },
+      { ano: "2025", id: "2465" },
+      "1234",
+    );
+    expect(payload.NroProtocolo).toBe(2465);
+    expect(payload.AnoProtocolo).toBe(2025);
+  });
+});
+
+describe("nota de repetição ao duplicar", () => {
+  const crlf = String.fromCharCode(13, 10);
+
+  it("Obs vazia recebe só a nota do Access", () => {
+    expect(withRepeticaoNote("", 123, 2026)).toBe(`Repetição da OS 123/26${crlf}-------`);
+  });
+
+  it("nota vai antes da Obs existente", () => {
+    expect(withRepeticaoNote("Capa dura", 5010, 2025)).toBe(
+      `Repetição da OS 5010/25${crlf}-------${crlf}Capa dura`,
+    );
   });
 });

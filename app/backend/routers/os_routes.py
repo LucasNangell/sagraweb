@@ -160,24 +160,13 @@ def get_next_os_id(year: int = Query(..., description="Ano da OS"), type: str = 
         # mas a regra de negócio geralmente cria OS no ano corrente. 
         # Vamos assumir que criamos no ano passado via parametro se necessário, mas o default é current.
         
-        query = ""
-        params = (year,)
-        
-        if type == "papelaria":
-            query = "SELECT MAX(NroProtocolo) as max_id FROM tabProtocolos WHERE AnoProtocolo = %s AND NroProtocolo >= 5000"
-            start_id = 5000
-        else:
-            query = "SELECT MAX(NroProtocolo) as max_id FROM tabProtocolos WHERE AnoProtocolo = %s AND NroProtocolo < 5000"
-            start_id = 1
+        from services.os_numeracao import proximo_numero_os
 
-        res = db.execute_query(query, params)
-        max_id = res[0]['max_id'] if res and res[0]['max_id'] else 0
-        
-        if max_id == 0:
-            next_id = start_id
-        else:
-            next_id = max_id + 1
-            
+        def _consultar(sql, params):
+            rows = db.execute_query(sql, params)
+            return rows[0] if rows else None
+
+        next_id, _ = proximo_numero_os(_consultar, year, type == "papelaria")
         return NextOsIdResponse(next_id=next_id, year=year)
     except Exception as e:
         logger.error(f"Error getting next ID: {e}")
@@ -322,6 +311,29 @@ def _sync_protocolo_andamento_fields_mdb(nro: int, ano: int, situacao: str) -> N
         raise ValueError(
             f"Falha ao replicar campos de entrega/cancelamento no MDB para OS {nro}/{ano}"
         )
+
+
+PADROES_OS_NOVA_ACCESS = {
+    # DefaultValue dos campos no formPrincipalDetalhesSub do Access
+    "EntregaFormaLink": "Entreg. na SEDIR IV",
+    "TipoPublicacaoLink": "Ignorado",
+    "MaquinaLink": "Ignorada",
+}
+
+
+def aplicar_padroes_access(data: "SaveOSRequest", nova_os: bool) -> None:
+    """Preenche o que o Access preencheria: padrões na OS nova e ModelosArq >= 1 sempre."""
+    if nova_os:
+        for campo, padrao in PADROES_OS_NOVA_ACCESS.items():
+            if not str(getattr(data, campo) or "").strip():
+                setattr(data, campo, padrao)
+    modelos = str(data.ModelosArq or "").strip()
+    try:
+        vazio = not modelos or float(modelos.replace(",", ".")) <= 0
+    except ValueError:
+        vazio = False
+    if vazio:
+        data.ModelosArq = "1"
 
 
 class SaveOSRequest(BaseModel):
@@ -794,6 +806,19 @@ def save_os(data: SaveOSRequest, request: Request):
 
     require_entreg_data_for_priority(data.EntregPrazoLink, data.EntregData)
 
+    aplicar_padroes_access(data, nova_os=not updating_existing)
+
+    # OS nova: consulta o MDB da faixa fora da transação MySQL (só leitura; None = indisponível).
+    numeracao_mdb: object = "consultar"
+    if not updating_existing:
+        from services.os_numeracao import consultar_mdb, e_papelaria
+
+        numeracao_mdb = consultar_mdb(
+            int(data.AnoProtocolo or datetime.now().year),
+            e_papelaria(data.NroProtocolo),
+            data.NroProtocolo,
+        )
+
     save_meta = {"was_insert": False}
     mdb_sync_plan = {
         "proto_fields": None,
@@ -830,38 +855,20 @@ def save_os(data: SaveOSRequest, request: Request):
         final_id = data.NroProtocolo
         
         if not is_update:
-            # 1. Determinar intervalo (Papelaria vs Normal) baseado na sugestão ou default
+            # Faixa pela sugestão (>= 5000 = Papelaria). Número = maior entre MySQL e MDB + 1
+            # (Papelaria a partir de 5001, como o Access); sugestão só se livre nos dois.
+            from services.os_numeracao import consultar_por_cursor, e_papelaria, proximo_numero_os
+
             suggested_id = data.NroProtocolo
-            is_papelaria_range = (suggested_id and suggested_id >= 5000)
-            
-            # 2. Buscar próximo ID real
-            if is_papelaria_range:
-                cursor.execute("SELECT MAX(NroProtocolo) as max_id FROM tabProtocolos WHERE AnoProtocolo = %s AND NroProtocolo >= 5000", (current_year,))
-                start_id = 5000
-            else:
-                cursor.execute("SELECT MAX(NroProtocolo) as max_id FROM tabProtocolos WHERE AnoProtocolo = %s AND NroProtocolo < 5000", (current_year,))
-                start_id = 1
-                
-            res = cursor.fetchone()
-            max_id = res['max_id'] if res and res['max_id'] else 0
-            
-            if max_id == 0:
-                real_next_id = start_id
-            else:
-                real_next_id = max_id + 1
-            
-            # 3. Resolver colisão ou usar real_next_id se sem sugestão
-            if not suggested_id:
-                final_id = real_next_id
-            else:
-                cursor.execute("SELECT 1 FROM tabProtocolos WHERE NroProtocolo = %s AND AnoProtocolo = %s", (suggested_id, current_year))
-                if cursor.fetchone():
-                    # Ocupado!
-                    final_id = real_next_id
-                    message = f"OS salva com sucesso! O número foi alterado para {final_id}/{current_year} pois {suggested_id} já estava em uso."
-                else:
-                    # Livre - Aceita sugestão (mesmo que seja buraco ou futuro)
-                    final_id = suggested_id
+            final_id, aceita = proximo_numero_os(
+                consultar_por_cursor(cursor),
+                current_year,
+                e_papelaria(suggested_id),
+                suggested_id,
+                mdb=numeracao_mdb,
+            )
+            if suggested_id and not aceita and int(suggested_id) != final_id:
+                message = f"OS salva com sucesso! O número foi alterado para {final_id}/{current_year} pois {suggested_id} já estava em uso."
 
         cota_estimada = cota_repro_from_calculos(data.Calculos)
         proto_nro = data.NroProtocolo if is_update else final_id
@@ -1165,6 +1172,7 @@ def save_os(data: SaveOSRequest, request: Request):
                     proto_fields=mdb_sync_plan["proto_fields"],
                     det_fields=mdb_sync_plan["det_fields"],
                     explicit_clears=mdb_sync_plan["explicit_clears"],
+                    nova_os=save_meta["was_insert"],
                 )
 
             _dispatch_mdb_sync("os_save", _sync_os_to_mdb, nro=res_id, ano=res_ano)
@@ -1214,6 +1222,7 @@ def duplicate_os(ano: int, id: int, req: DuplicateRequest):
                 dup.new_year,
                 sync_andamentos=True,
                 cod_statuses=[initial_cod],
+                nova_os=True,
             )
 
         _dispatch_mdb_sync(

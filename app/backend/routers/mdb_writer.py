@@ -919,6 +919,78 @@ def _execute_mdb_transaction(
                     conn.close()
                 except Exception:
                     pass
+def mdb_numeracao_os(
+    ano: int, papelaria: bool, sugerido: Optional[int] = None
+) -> Optional[Tuple[int, bool]]:
+    """Numeração de OS nova no MDB da faixa (só leitura).
+
+    Retorna (maior NroProtocolo do ano na faixa, sugerido já existe no MDB) ou None quando o
+    MDB não pode ser consultado agora (escrita desligada, circuit aberto ou erro). Nunca
+    propaga erro: quem chama segue só com o MySQL.
+    """
+    if not config_manager.is_mdb_write_enabled():
+        return None
+    with _MDB_CIRCUIT_LOCK:
+        aberto = _MDB_CIRCUIT_OPEN_UNTIL > time.monotonic()
+    if aberto:
+        logger.warning("Numeração de OS nova sem o MDB (circuit aberto) — ano %s", ano)
+        return None
+    faixa = "NroProtocolo >= 5000" if papelaria else "NroProtocolo < 5000"
+    conn: Optional[pyodbc.Connection] = None
+    try:
+        conn = get_connection(5001 if papelaria else 1)
+        cur = conn.cursor()
+        cur.execute(
+            f"SELECT MAX(NroProtocolo) FROM tabProtocolos WHERE AnoProtocolo = ? AND {faixa}",
+            (int(ano),),
+        )
+        row = cur.fetchone()
+        maximo = int(row[0]) if row and row[0] is not None else 0
+        existe = False
+        if sugerido:
+            cur.execute(
+                "SELECT COUNT(*) FROM tabProtocolos WHERE NroProtocolo = ? AND AnoProtocolo = ?",
+                (int(sugerido), int(ano)),
+            )
+            existe = bool(cur.fetchone()[0])
+        return maximo, existe
+    except Exception as exc:
+        logger.warning("Numeração de OS nova sem o MDB (ano %s): %s", ano, exc)
+        return None
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def _mesma_os_criada(mdb_row: Dict[str, Any], mysql_row: Dict[str, Any]) -> bool:
+    """True quando a OS já presente no MDB é a mesma criada na Web (gravação repetida)."""
+
+    def _txt(valor: Any) -> str:
+        return str(valor or "").strip().casefold()
+
+    def _data(valor: Any) -> Any:
+        if isinstance(valor, datetime):
+            return valor.date()
+        if hasattr(valor, "year") and hasattr(valor, "month"):
+            return valor
+        texto = str(valor or "").strip()[:10]
+        for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+            try:
+                return datetime.strptime(texto, fmt).date()
+            except ValueError:
+                continue
+        return texto
+
+    return (
+        _txt(mdb_row.get("NomeUsuario")) == _txt(mysql_row.get("NomeUsuario"))
+        and _txt(mdb_row.get("CategoriaLink")) == _txt(mysql_row.get("CategoriaLink"))
+        and _data(mdb_row.get("DataEntrada")) == _data(mysql_row.get("DataEntrada"))
+    )
+
+
 def get_connection(nro: int) -> pyodbc.Connection:
     """Conexão direta (preferir _execute_mdb_transaction para escrita)."""
     _configured, path = _mdb_path_for_connection(nro)
@@ -1605,8 +1677,20 @@ def _write_os_to_mdb_cursor(
     proto_fields: Optional[Collection[str]] = None,
     det_fields: Optional[Collection[str]] = None,
     explicit_clears: Optional[Collection[str]] = None,
+    nova_os: bool = False,
 ) -> None:
     mdb_path = get_mdb_path(nro)
+    if nova_os:
+        existente = _fetch_protocolo_row(cursor, nro, ano)
+        if existente is not None and not _mesma_os_criada(existente, proto_rows[0]):
+            # O mesmo número foi usado por uma OS criada no Access: não toca em nada dela
+            # (nem dados, nem andamentos / UltimoStatus).
+            logger.error(
+                "[MDB] OS nova %s/%s da Web já existe no MDB com outra OS (solicitante "
+                "MDB=%r, Web=%r) — nada gravado no MDB",
+                nro, ano, existente.get("NomeUsuario"), proto_rows[0].get("NomeUsuario"),
+            )
+            return
     proto = prepare_os_protocol_params(proto_rows[0])
     det = prepare_os_detalhes_params(det_raw or {})
     _ensure_os_lookups(cursor, proto, det, mdb_path=mdb_path)
@@ -1665,6 +1749,7 @@ def sync_os_from_mysql_to_mdb(
     proto_fields: Optional[Collection[str]] = None,
     det_fields: Optional[Collection[str]] = None,
     explicit_clears: Optional[Collection[str]] = None,
+    nova_os: bool = False,
 ) -> bool:
     """Replica OS do MySQL para o MDB (após commit no MySQL), com retry em lock.
 
@@ -1693,6 +1778,7 @@ def sync_os_from_mysql_to_mdb(
             proto_fields=proto_fields,
             det_fields=det_fields,
             explicit_clears=explicit_clears,
+            nova_os=nova_os,
         )
     _execute_mdb_transaction(nro, stage, _work)
     logger.info("Replicação MySQL→MDB concluída para OS %s/%s", nro, ano)
@@ -1710,6 +1796,7 @@ def sync_os_to_mdb(data, final_id: int, current_year: int, is_update: bool = Fal
         current_year,
         sync_andamentos=not is_update,
         cod_statuses=[initial_cod] if not is_update else None,
+        nova_os=not is_update,
     )
 def sync_andamento_from_mysql_to_mdb(
     cod_status: str,

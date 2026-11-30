@@ -17,6 +17,19 @@ function num(id: keyof GerenciaFormState, form: GerenciaFormState): string | num
   return v === "" ? 0 : v;
 }
 
+/** Nota que o Access põe no início da Obs ao duplicar: "Repetição da OS 123/26" + "-------". */
+export function withRepeticaoNote(obs: string, nro: number, ano: number): string {
+  const crlf = "\r\n";
+  const note = `Repetição da OS ${nro}/${String(ano).slice(-2)}${crlf}-------`;
+  const atual = obs ?? "";
+  return atual.trim() === "" ? note : `${note}${crlf}${atual}`;
+}
+
+function suggestedOsNumber(value: string): number | null {
+  const n = parseInt(String(value ?? "").trim(), 10);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 export function isGerenciaEditMode(params: GerenciaSearchParams): boolean {
   return Boolean(
     params.ano &&
@@ -41,7 +54,9 @@ export function formToSavePayload(
   const derived = applyTechSpecToForm(form, spec);
 
   return {
-    NroProtocolo: isEdit ? parseInt(params.id!, 10) : null,
+    // OS nova/duplicada: o número exibido vai como sugestão (sem ano), o que define a faixa
+    // (Papelaria >= 5001); o backend só aceita se estiver livre no MySQL e no MDB.
+    NroProtocolo: isEdit ? parseInt(params.id!, 10) : suggestedOsNumber(form.op_os),
     AnoProtocolo: isEdit ? parseInt(params.ano!, 10) : null,
 
     CodigoRequisicao: val("req_codigo", derived) || null,

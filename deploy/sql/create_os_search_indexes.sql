@@ -2,7 +2,8 @@
 -- Preferível: python deploy/scripts/apply_os_search_indexes.py  (idempotente)
 -- Ou execute manualmente em janela de manutenção (EXPLAIN antes/depois).
 
-CREATE INDEX idx_andamento_os_ultimo_data
+-- Mesmo nome do ensure da API; o antigo idx_andamento_os_ultimo_data era idêntico (removido na 0.139.0).
+CREATE INDEX idx_andamento_os_operacional
   ON tabAndamento (NroProtocoloLink, AnoProtocoloLink, UltimoStatus, `Data`, CodStatus);
 
 CREATE INDEX idx_andamento_filtros

@@ -1,7 +1,8 @@
 # Plano — Sincronia MDB ↔ MySQL orientada a eventos (rev. 5)
 
 **Data:** 2026-11-30
-**Status:** proposta para análise. Nenhuma alteração foi feita no sync, nos triggers ou nos MDBs.
+**Status:** decisões tomadas em 2026-11-30 (seção 8). **E1 implementada na 0.139.0**, aguardando
+deploy (seção 4). Triggers e consumidor ainda não foram feitos.
 **Base:** `docs/PLANO_OTIMIZACAO_SYNC_MDB_MYSQL.md` (rev. 4: diagnóstico da Fase 0 e escolha da
 abordagem). Este documento detalha **como** trocar o polling por eventos sem perder segurança
 nem integridade.
@@ -234,6 +235,9 @@ tombstones, `ensure_mysql_ultimo_status_from_mdb`) para não reescrever regras.
    - **MDB:** uma transação Jet por OS, com `UPDATE` condicional por campo. Se o valor mudou desde
      a leitura (0 linhas), cancela, relê e decide de novo, com no máximo 3 tentativas antes de
      reagendar. Erros -1812/HY001 (arquivo travado) reagendam com espera crescente.
+   - **Conferência depois de gravar:** depois do commit no MDB, o consumidor relê a linha pela
+     chave e compara com o que pretendia gravar. Só com a releitura igual o evento pode ser
+     marcado `processado`. Releitura diferente é tratada como erro e reagendada.
    - **`UltimoStatus` no MDB:** só nas linhas que divergem do valor canônico.
    - **MySQL:** uma transação com `@sagra_origem = 'sync'` que grava os dados, atualiza a baseline
      e marca os eventos da OS como `processado` (ou `ignorado`, quando nada mudou).
@@ -246,19 +250,16 @@ tombstones, `ensure_mysql_ultimo_status_from_mdb`) para não reescrever regras.
 
 ### 3.4 Conflito real (os dois lados mudaram o mesmo campo)
 
-- O horário de cada lado é o `recebido_em` (**relógio do servidor**) do evento mais recente
-  daquele lado para a OS: `cliente_mdb` para o MDB e `mysql_trigger` para a web.
-- **Vence o mais recente**, atrás da política `SYNC_CONFLICT_POLICY`:
-  - `ultimo_vence` é o novo padrão proposto;
-  - `mdb_vence` é o comportamento atual, para voltar sem deploy.
-- **Evento atrasado não vence pelo horário.** Se `recebido_em − alterado_em_cliente` passa de
-  2 min, já descontada a diferença típica de relógio daquela máquina (calculada com os eventos
-  recentes dela), o evento ficou na fila local (rede fora). Nesse caso vale a regra atual
-  (`SYNC_CONFLICT_WINNER`).
-- **Alteração no MDB sem evento** (cliente antigo ou ponto não instrumentado): não há horário, e
-  também vale a regra atual.
-- Todo conflito vai para `sync_conflitos`. Pelo volume medido, são casos raros, e a tabela mostra
-  se a política está acertando.
+**Decisão (2026-11-30): o MDB vence.** A regra atual (`SYNC_CONFLICT_WINNER=mdb`) é mantida.
+
+- Isso vale só quando **os dois lados** mudaram **o mesmo campo** para valores diferentes desde
+  a última sincronização.
+- Quando só a web mudou um campo, a web continua vencendo (decisão em 3 vias, tabela da 3.3). É
+  isso que corrige o risco atual de uma edição da web ser desfeita.
+- Todo conflito vai para `sync_conflitos` com os 3 valores (MDB, MySQL, baseline), o horário de
+  cada lado e o vencedor. Assim dá para revisar o valor que perdeu.
+- Os horários dos eventos (`recebido_em`) ficam só como informação. Se um dia a regra mudar para
+  "o mais recente vence", a decisão já tem os dados necessários.
 
 ### 3.5 Dual-write da web e a fila em memória
 
@@ -272,6 +273,21 @@ tombstones, `ensure_mysql_ultimo_status_from_mdb`) para não reescrever regras.
   **único processo que grava no MDB**. Isso reduz a disputa pelo `.ldb` e os erros nativos do
   pyodbc dentro da API, que era o objetivo da Fase 3 do plano rev. 4.
 - Custo para o usuário da web: a alteração chega ao MDB em ~1–3 s, em vez de ~imediato.
+
+**Decisão (2026-11-30): o dual-write será desligado**, desde que esteja garantido que toda
+alteração da web chegue ao MDB. Garantias exigidas antes da E6, todas verificáveis:
+
+| Garantia | Como é assegurada | Como é verificada |
+|---|---|---|
+| Toda gravação da web gera evento | trigger `AFTER` na mesma transação: se o evento não grava, a alteração da web também não grava | teste automatizado por tabela e operação, e inventário de todo código que grava nas 3 tabelas (API, scripts) para confirmar que nenhum usa `@sagra_origem` |
+| Nenhum evento é descartado | evento com falha nunca é apagado nem marcado `ignorado`: fica em `pendente`/`erro`, com retentativa e alerta, até ser aplicado | alerta do monitor para qualquer evento em `erro` ou pendente há mais de 60 s |
+| O MDB ficou de fato com o valor | releitura depois de gravar (3.3, passo 5) antes de marcar `processado` | contador de releituras divergentes no heartbeat (meta: zero) |
+| Nada escapa pelos lados | varredura diária MySQL × MDB nas 3 tabelas; toda diferença vira evento `varredura` e é registrada | relatório diário de "diferenças sem evento" (meta: zero por 2 semanas antes da E6) |
+| MDB indisponível não perde nada | o evento continua pendente no MySQL (persistido), diferente da fila em memória atual | teste em DEV: MDB travado por 30 min, depois tudo aplicado na ordem |
+| Volta rápida | variável de ambiente religa o dual-write sem deploy | testado em DEV antes da E6 |
+
+**Critério para desligar o dual-write:** 2 semanas de E5 com todas as metas acima em zero e
+nenhuma divergência na varredura diária.
 
 ### 3.6 Rede de segurança (varreduras)
 
@@ -322,28 +338,49 @@ com as mesmas regras.
 ## 4. Otimizações independentes (podem ir antes, sem esperar os eventos)
 
 São seguras, mantêm as regras atuais e já reduzem a carga enquanto o resto é construído.
+**Situação em 2026-11-30 (0.139.0):**
 
-1. **`UltimoStatus` no MDB só quando diverge**, uma vez por OS por ciclo (sem a repetição em
-   `_heal_os_batch`) e na conexão já aberta. Pela Fase 0, 100% das OS já estão corretas, então
-   isso elimina quase toda gravação do sync no Access.
-2. **Conexões MDB persistentes** na reconciliação (hoje abre uma conexão nova a cada passada).
-3. **Índice `idx_andamento_data (Data)` em `tabandamento`** no MySQL. A janela de 15 dias, a
-   formatação e o monitor fazem varredura (0,39 s por execução). A criação é online no MySQL 9.7
-   (`ALGORITHM=INPLACE, LOCK=NONE`); é preciso conferir o espaço em disco antes (a tabela tem
-   ~620 MB).
-4. **Remover o índice duplicado:** `idx_andamento_os_ultimo_data` é idêntico a
-   `idx_andamento_os_operacional`. Toda gravação em `tabandamento` atualiza os dois. Antes de
-   remover, tirá-lo de `deploy/scripts/apply_os_search_indexes.py` e de
-   `deploy/sql/create_os_search_indexes.sql`, senão o próximo deploy recria o índice. Nenhum
-   `FORCE INDEX` no código usa esse índice.
-5. **Baseline por OS** em vez de `SELECT` inteiro de `sync_related_baseline` (31,6 MB) a cada
-   reconciliação.
-6. **Monitor a cada 60 s** (hoje ~11 s), até o monitor por eventos da etapa E5.
-7. **Formatação de Observação/Ponto** só nas linhas que o próprio sync gravou, em vez de reler 30
-   dias a cada 10 ciclos.
+1. ✅ **`UltimoStatus` no MDB só quando diverge.**
+   - O sync confere a OS na conexão persistente que já tem aberta. Se o MDB já está canônico,
+     não grava nem abre conexão nova (`SYNC_ULTIMO_MDB_PRECHECK`, padrão ligado).
+   - `_fix_ultimo_status_mdb`, usado também pela API, lê a OS uma vez e só grava as linhas
+     erradas, pela chave primária. O resultado final é o mesmo de antes.
+   - O heal do fim do ciclo não refaz as OS já alinhadas depois da última alteração. Antes, cada
+     OS tocada era gravada 2 vezes por ciclo.
+   - Pela Fase 0, 100% das OS já estão corretas, então isso elimina quase toda gravação do sync
+     no Access.
+2. ✅ **Conexões MDB persistentes** na reconciliação de Protocolos/Detalhes, recicladas junto
+   com `SYNC_CONN_RECYCLE_SECONDS` e descartadas em qualquer erro (`SYNC_RELATED_PERSISTENT_MDB`,
+   padrão ligado).
+3. ⏳ **Índice `idx_andamento_data (Data)` em `tabandamento`**:
+   - **criado em DEV**;
+   - **em PROD a criação não passou:** o DDL esperou 10 s pelo metadata lock e desistiu, porque
+     o sync em produção mantém uma transação de leitura aberta por ~30 s a cada ciclo (item 8).
+   - Depois do deploy da 0.139.0, rodar
+     `python deploy/scripts/apply_sync_tabandamento_indexes.py`, que espera no máximo 8 s por
+     tentativa e tenta de novo. O ensure do startup da API também tenta, com limite de 5 s.
+4. ⏳ **Remover o índice duplicado** `idx_andamento_os_ultimo_data`, idêntico a
+   `idx_andamento_os_operacional`:
+   - removido em DEV e tirado de `apply_os_search_indexes.py` e de `create_os_search_indexes.sql`;
+   - em PROD, o mesmo script do item 3 remove, conferindo antes que as colunas são iguais.
+5. ➡️ **Baseline por OS** em vez de ler `sync_related_baseline` inteira: passa para a E5. A
+   reconciliação atual compara todas as linhas e precisaria da baseline inteira de qualquer forma.
+6. ✅ **Monitor a cada 30 s** (era 10 s; `MONITOR_SYNC_POLL_SECONDS`). Ficou em 30 s e não 60 s
+   para manter ao menos uma amostra dentro de `MONITOR_SYNC_DIVERGE_SECONDS` (30 s).
+7. ➡️ **Formatação de Observação/Ponto:** mantida como está. Ela já roda a cada ~60 s e, com o
+   índice em `Data`, deixa de varrer a tabela. Restringir às linhas do sync mudaria a regra, porque
+   ela também corrige linhas gravadas pela web.
+8. ✅ **Novo, encontrado ao criar o índice: transação longa do sync.**
+   - A conexão MySQL do ciclo (`autocommit=False`) deixava a transação de leitura aberta até a
+     próxima gravação, ~30 s.
+   - Isso segura o metadata lock de `tabandamento`: impede DDL e, enquanto um DDL espera, trava
+     as consultas da web na mesma tabela.
+   - Agora `read_mysql` encerra a transação logo após a leitura, e `perform_sync` encerra no fim
+     de todo ciclo, inclusive nos que abortam.
 
-Estimativa: essas 7 otimizações cortam bem mais da metade das ≈ 3,2 h diárias de consulta do sync
-no MySQL e quase todas as gravações no MDB, sem mudar nenhuma regra.
+Estimativa: estas otimizações cortam bem mais da metade das ≈ 3,2 h diárias de consulta do sync
+no MySQL e quase todas as gravações no MDB, sem mudar nenhuma regra. Medir de novo no
+`performance_schema` 1 semana após o deploy.
 
 ---
 
@@ -354,18 +391,24 @@ Cada etapa só começa quando a anterior cumpriu o critério de saída. A variá
 
 | Etapa | O que entra | Critério de saída | Como voltar |
 |---|---|---|---|
-| **E1** Otimizações independentes | Seção 4, itens 1–7, no sync atual | 1 semana sem divergências novas no monitor; tempo de consulta do sync no MySQL medido de novo | variáveis de ambiente e os índices (recriar ou remover) |
-| **E2** Clientes | `modSagraSync` nos 3 front-ends (OS `.mdb`, OS `.accdb`, Papelaria `.mdb`), começando pelos 13 pontos do inventário do OS `.mdb`; URL e token de produção; distribuição pelo "Clients Version Update" | ≥ 95% das máquinas enviando (`versao_cliente`/`maquina` em `sync_eventos`); nenhum relato de lentidão ou erro no Access | `SAGRA_ATIVO = False` no módulo (o cliente segue como hoje) ou token vazio na API (endpoint desligado, a fila local guarda) |
+| **E1** Otimizações independentes | Seção 4 (código na 0.139.0; índices de PROD pelo script depois do deploy) | 1 semana sem divergências novas no monitor; tempo de consulta do sync no MySQL medido de novo | variáveis de ambiente e os índices (recriar ou remover) |
+| **E2** Clientes | `modSagraSync` nos clientes OS `.mdb` (13 pontos do inventário) e Papelaria `.mdb` (mesma estrutura, já ajustado); URL e token de produção; distribuição pelo "Clients Version Update" | ≥ 95% das máquinas enviando (`versao_cliente`/`maquina` em `sync_eventos`); nenhum relato de lentidão ou erro no Access | `SAGRA_ATIVO = False` no módulo (o cliente segue como hoje) ou token vazio na API (endpoint desligado, a fila local guarda) |
 | **E3** Consumidor em sombra + testes dos triggers | Colunas novas (3.1); consumidor lê eventos e o estado e grava em `sync_conflitos`/log o que **faria**, sem gravar dados; o sync atual continua igual. Triggers testados num schema de teste no próprio MySQL 9.7 de produção (`CREATE TABLE ... LIKE`, sem tocar nas tabelas reais) e em DEV | 2 semanas em que tudo o que o sync atual gravou tinha um evento e a decisão do consumidor teria sido a mesma; diferenças explicadas | `SYNC_EVENTOS_MODO=desligado` |
 | **E4** Triggers em produção | Os 6 triggers nas tabelas reais; o consumidor segue em sombra também para os eventos da web | 1 semana sem aumento perceptível no tempo das gravações da web; `sync_eventos` crescendo no volume esperado; nenhum eco (evento `mysql_trigger` gerado por gravação do sync) | `drop_sync_triggers.sql` |
 | **E5** Consumidor ativo | `SYNC_EVENTOS_MODO=ativo`; o ciclo antigo vira só a rede de segurança (3.6); monitor por eventos (3.7) | 2 semanas: atraso < 5 s no p95, zero eventos em `erro` não explicados, zero diferenças sem evento vindas de clientes atualizados | `SYNC_EVENTOS_MODO=desligado` + intervalos antigos por env. A baseline é a mesma nos dois modos, então a troca não exige ressincronizar |
 | **E6** Consumidor como único escritor no MDB | Desligar o dual-write da API por variável de ambiente (`MDB_SYNC_ASYNC_ENABLED`/nova flag); a fila em memória deixa de ser usada | 2 semanas sem diferença de dados entre MDB e MySQL na varredura diária | religar a variável do dual-write |
 | **E7** Limpeza | Retenção de `sync_eventos`; reduzir as varreduras às frequências finais; remover tabelas `sync_*` vazias e sem uso (`sync_v2_*`, `sync_hash_*`, `sync_meta_*`, `sync_outbox*` etc., conferindo antes que nenhum código as cita); remover o código do ciclo antigo só depois de 1 mês estável | — | backup das tabelas antes de remover |
 
-**Janela de manutenção dos MDBs** (independente, pode ser junto da E1): Compactar e Reparar o OS
-Atual (103 MB para dados de 70 MB) e criar os índices em `Data` e `(NroProtocoloLink,
-AnoProtocoloLink)` no `tabAndamento` dos 2 MDBs. Isso acelera a leitura por OS do consumidor e o
-`UPDATE` de `UltimoStatus`. Plano rev. 4, itens 2.1/2.2.
+**Janela de manutenção dos MDBs** (independente, feita manualmente pelo administrador quando for
+oportuno): Compactar e Reparar o OS Atual (103 MB para dados de 70 MB) e criar os índices em
+`Data` e `(NroProtocoloLink, AnoProtocoloLink)` no `tabAndamento` dos 2 MDBs. Isso acelera a
+leitura por OS do consumidor e o `UPDATE` de `UltimoStatus`. Passo a passo exato:
+[`PASSO_A_PASSO_MANUTENCAO_MDB.md`](PASSO_A_PASSO_MANUTENCAO_MDB.md).
+
+**Clientes (E2):** o único cliente a instrumentar é o OS `.mdb`, que já tem o inventário dos 13
+pontos. O OS `.accdb` foi só um teste e está descartado. O cliente da Papelaria tem a mesma
+estrutura e já foi ajustado pelo administrador. Os dois serão distribuídos quando tudo estiver
+pronto.
 
 ---
 
@@ -415,20 +458,21 @@ do consumidor × gravações do sync atual, diferenças sem evento e conflitos.
 
 ---
 
-## 8. Decisões pendentes
+## 8. Decisões (2026-11-30)
 
-1. **Política de conflito real:** `ultimo_vence` (proposta) ou manter `mdb_vence` (3.4).
-2. **Desligar o dual-write da web** na E6, aceitando ~1–3 s de atraso até o MDB em troca de não
-   haver perda (3.5).
-3. **Índice em `Data` e remoção do índice duplicado** no MySQL de produção: confirmar o horário
-   (criação online, mas com I/O em uma tabela de ~620 MB).
-4. **Janela de manutenção** para compactar os MDBs e criar os índices do Access.
-5. **Retenção** de `sync_eventos`: 90 dias (proposta) ou mais, se for usada como auditoria.
-6. **Instrumentar os outros 2 front-ends** (OS `.accdb` e Papelaria `.mdb`): o inventário só foi
-   feito no OS `.mdb`.
+1. **Conflito real:** **o MDB vence** (regra atual mantida; 3.4).
+2. **Dual-write da web:** **será desligado na E6**, com as garantias e o critério da 3.5.
+3. **Índice em `Data` e remoção do duplicado no MySQL:** **aprovado para já**. Feito em DEV. Em
+   PROD, depende do deploy da 0.139.0 (seção 4, itens 3, 4 e 8).
+4. **Manutenção dos MDBs:** **o administrador faz manualmente**, quando for oportuno, seguindo
+   `PASSO_A_PASSO_MANUTENCAO_MDB.md`.
+5. **Retenção de `sync_eventos`:** **90 dias** (3.8).
+6. **Clientes:** **só o OS `.mdb`** (inventário pronto). O `.accdb` está descartado, e a Papelaria
+   tem a mesma estrutura e já foi ajustada pelo administrador.
 
-**Ordem recomendada:** E1 → janela de manutenção dos MDBs → E2 → E3 → E4 → E5 → E6 → E7.
-E1 e E2 podem andar em paralelo, porque uma é no servidor e a outra nos clientes.
+**Ordem:** E1 (código pronto na 0.139.0, falta o deploy e o script de índices) → E2 (distribuição
+dos clientes quando tudo estiver pronto) → E3 → E4 → E5 → E6 → E7. A manutenção dos MDBs pode
+acontecer a qualquer momento.
 
 ## Referências
 

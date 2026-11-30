@@ -1483,6 +1483,10 @@ def _fix_ultimo_status_mdb(
     Alinha UltimoStatus no MDB com o canônico do MySQL.
     Prefere `promoted_cod` / UltimoStatus=1 do MySQL; fallback: maior CodStatus
     (sufixo numérico) no Access, excluindo espelhos Sub OS.
+
+    Lê a OS uma vez e só grava as linhas cujo UltimoStatus diverge do canônico
+    (0.139.0). O resultado final é o mesmo de antes (zerar a OS e marcar o
+    escolhido), mas a OS já correta — quase todas — não recebe nenhuma gravação.
     """
     from services.andamento_operacional import (
         get_mirror_cod_statuses_for_os,
@@ -1497,55 +1501,71 @@ def _fix_ultimo_status_mdb(
 
     cursor.execute(
         """
-        UPDATE tabAndamento SET UltimoStatus = ?
-        WHERE NroProtocoloLink = ? AND AnoProtocoloLink = ?
-        """,
-        (to_mdb_bool(False), nro, ano),
-    )
-
-    if target:
-        cursor.execute(
-            """
-            SELECT COUNT(*) FROM tabAndamento
-            WHERE CodStatus = ? AND NroProtocoloLink = ? AND AnoProtocoloLink = ?
-            """,
-            (target, nro, ano),
-        )
-        count_row = cursor.fetchone()
-        exists = int(count_row[0] if count_row is not None else 0) > 0
-        if exists and target not in mirror_cods:
-            cursor.execute(
-                "UPDATE tabAndamento SET UltimoStatus = ? WHERE CodStatus = ?",
-                (to_mdb_bool(True), target),
-            )
-            return target
-
-    cursor.execute(
-        """
-        SELECT CodStatus, Data FROM tabAndamento
+        SELECT CodStatus, UltimoStatus, Data FROM tabAndamento
         WHERE NroProtocoloLink = ? AND AnoProtocoloLink = ?
         """,
         (nro, ano),
     )
-    candidates = []
+    rows: list[tuple[str, bool, Any]] = []
     for row in cursor.fetchall() or []:
-        cod = getattr(row, "CodStatus", None)
-        if not cod or str(cod).strip() in mirror_cods:
+        cod = str(getattr(row, "CodStatus", None) or "").strip()
+        if not cod:
             continue
-        data = getattr(row, "Data", None)
+        rows.append(
+            (cod, _mdb_flag_true(getattr(row, "UltimoStatus", None)), getattr(row, "Data", None))
+        )
+
+    chosen: Optional[str] = None
+    if target and target not in mirror_cods and any(cod == target for cod, _f, _d in rows):
+        chosen = target
+    else:
         # Maior sufixo primeiro; Data só como desempate (alinhado ao MySQL).
-        candidates.append((_cod_status_seq_key(cod), data or datetime.min, str(cod)))
+        candidates = [
+            (_cod_status_seq_key(cod), data or datetime.min, cod)
+            for cod, _flag, data in rows
+            if cod not in mirror_cods
+        ]
+        if candidates:
+            candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+            chosen = candidates[0][2]
 
-    if not candidates:
-        return None
-
-    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
-    chosen = candidates[0][2]
-    cursor.execute(
-        "UPDATE tabAndamento SET UltimoStatus = ? WHERE CodStatus = ?",
-        (to_mdb_bool(True), chosen),
+    wrong_true = [cod for cod, flag, _d in rows if flag and cod != chosen]
+    chosen_missing = chosen is not None and not any(
+        flag for cod, flag, _d in rows if cod == chosen
     )
+    if len(wrong_true) > _ULTIMO_MDB_BULK_RESET:
+        # Muitas linhas erradas (raro): o UPDATE único da OS é mais barato que N por PK.
+        cursor.execute(
+            """
+            UPDATE tabAndamento SET UltimoStatus = ?
+            WHERE NroProtocoloLink = ? AND AnoProtocoloLink = ?
+            """,
+            (to_mdb_bool(False), nro, ano),
+        )
+        chosen_missing = chosen is not None
+    else:
+        for cod in wrong_true:
+            cursor.execute(
+                "UPDATE tabAndamento SET UltimoStatus = ? WHERE CodStatus = ?",
+                (to_mdb_bool(False), cod),
+            )
+    if chosen_missing:
+        cursor.execute(
+            "UPDATE tabAndamento SET UltimoStatus = ? WHERE CodStatus = ?",
+            (to_mdb_bool(True), chosen),
+        )
     return chosen
+
+
+# Acima disso, _fix_ultimo_status_mdb zera a OS com um UPDATE só (comportamento antigo).
+_ULTIMO_MDB_BULK_RESET = 20
+
+
+def _mdb_flag_true(value: Any) -> bool:
+    """Sim/Não do Access via ODBC: True/False, -1/0 ou texto."""
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "-1", "true", "sim", "yes", "verdadeiro")
+    return bool(value)
 
 
 def push_os_ultimo_status_to_mdb(

@@ -22,7 +22,9 @@ from config_manager import config_manager  # noqa: E402
 INDEXES: list[tuple[str, str, str]] = [
     (
         "tabAndamento",
-        "idx_andamento_os_ultimo_data",
+        # Mesmo nome do ensure da API (os_search_indexes_schema.py). O antigo
+        # idx_andamento_os_ultimo_data era idêntico e foi removido (0.139.0).
+        "idx_andamento_os_operacional",
         "(NroProtocoloLink, AnoProtocoloLink, UltimoStatus, `Data`, CodStatus)",
     ),
     (

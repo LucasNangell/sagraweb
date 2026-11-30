@@ -58,7 +58,9 @@ SYNC_LOG_DIR = os.getenv("SYNC_LOG_DIR", "").strip()
 SYNC_LOG_MAX_BYTES = int(os.getenv("SYNC_LOG_MAX_BYTES", str(10 * 1024 * 1024)))
 SYNC_LOG_BACKUP_COUNT = int(os.getenv("SYNC_LOG_BACKUP_COUNT", "5"))
 
-MONITOR_POLL_SECONDS = float(os.getenv("MONITOR_SYNC_POLL_SECONDS", "10"))
+# 0.139.0: 30 s (era 10). Cada passada faz COUNTs nos 2 MDBs e no MySQL; 30 s ainda
+# dá ao menos uma amostra dentro de MONITOR_SYNC_DIVERGE_SECONDS. 10 = comportamento antigo.
+MONITOR_POLL_SECONDS = float(os.getenv("MONITOR_SYNC_POLL_SECONDS", "30"))
 # Default 15 = dias_monitoramento do sync (evita falso positivo na borda da janela).
 MONITOR_DAYS = int(os.getenv("MONITOR_SYNC_DAYS", "15"))
 # Tempo com contagens congeladas (sem progresso de cura) antes de virar candidato a stuck.

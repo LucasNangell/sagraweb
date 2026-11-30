@@ -16,6 +16,12 @@ _SEARCH_INDEXES = (
         "(NroProtocoloLink, AnoProtocoloLink, UltimoStatus, `Data`, CodStatus)",
     ),
     (
+        # Janelas por data do sync de andamentos, formatação e monitor (antes: varredura da tabela).
+        "idx_andamento_data",
+        "tabAndamento",
+        "(`Data`)",
+    ),
+    (
         # Pré-filtro da fila PCP por setor (GET /api/pcp/queue).
         "idx_andamento_setor_ultimo",
         "tabAndamento",
@@ -74,6 +80,13 @@ def ensure_os_search_indexes() -> None:
     db = Database()
     try:
         with db.cursor() as cursor:
+            # Índice novo precisa de metadata lock exclusivo por um instante. Sem limite
+            # (padrão do MySQL: 1 ano), o startup ficaria preso atrás de uma transação
+            # longa e enfileiraria as consultas da web. Falhou? Tenta no próximo startup.
+            try:
+                cursor.execute("SET SESSION lock_wait_timeout = 5")
+            except Exception:
+                pass
             for index_name, table_name, columns in _SEARCH_INDEXES:
                 try:
                     cursor.execute(
@@ -88,7 +101,19 @@ def ensure_os_search_indexes() -> None:
                         or "1061" in err
                     ):
                         continue
+                    if "1205" in err or "Lock wait timeout" in err:
+                        logger.warning(
+                            "Índice %s (%s) não criado agora (tabela ocupada); nova tentativa no próximo startup",
+                            index_name,
+                            table_name,
+                        )
+                        continue
                     logger.debug("Índice %s (%s): %s", index_name, table_name, exc)
+            # A conexão volta para o pool: não deixar o limite curto para as consultas da API.
+            try:
+                cursor.execute("SET SESSION lock_wait_timeout = DEFAULT")
+            except Exception:
+                pass
         logger.info("Índices de busca OS verificados")
     except Exception as exc:
         logger.error("Erro ao garantir índices de busca OS: %s", exc)

@@ -125,6 +125,13 @@ SYNC_BACKOFF_MIN = _env_float("SYNC_BACKOFF_MIN", 5.0)
 SYNC_BACKOFF_MAX = _env_float("SYNC_BACKOFF_MAX", 60.0)
 # 0 desliga. Recicla conexoes ODBC/MySQL entre ciclos para evitar handle zumbi.
 SYNC_CONN_RECYCLE_SECONDS = _env_float("SYNC_CONN_RECYCLE_SECONDS", 900.0)
+# 0.139.0 — antes de gravar UltimoStatus no MDB, confere na conexão persistente do
+# sync se a OS já está canônica (quase sempre está) e, se estiver, não grava nem
+# abre conexão nova. false = comportamento anterior (sempre grava).
+SYNC_ULTIMO_MDB_PRECHECK = _env_bool("SYNC_ULTIMO_MDB_PRECHECK", True)
+# 0.139.0 — reconciliação de Protocolos/Detalhes reaproveita a conexão MDB entre
+# passadas (reciclada junto com SYNC_CONN_RECYCLE_SECONDS). false = abre e fecha a cada passada.
+SYNC_RELATED_PERSISTENT_MDB = _env_bool("SYNC_RELATED_PERSISTENT_MDB", True)
 # Abaixo do AppStopMethodConsole (8000 ms) do NSSM: thread presa em ODBC nao
 # pode deixar o servico em StopPending.
 SYNC_SHUTDOWN_DEADLINE_SECONDS = _env_float("SYNC_SHUTDOWN_DEADLINE_SECONDS", 6.0)
@@ -370,6 +377,8 @@ def _empty_cycle_stats() -> Dict[str, int]:
         "os_del_executed": 0,
         "os_del_quarantined": 0,
         "os_del_aborted": 0,
+        "ultimo_mdb_skip": 0,
+        "ultimo_mdb_push": 0,
     }
 
 
@@ -1307,15 +1316,12 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
             ):
                 if not os.path.isfile(path):
                     self._svc_log.error("[RELATED_SYNC] MDB indisponível: %s", path)
+                    self._drop_related_mdb_conn(path)
                     continue
                 mdb_conn = None
+                failed = False
                 try:
-                    driver = "{Microsoft Access Driver (*.mdb, *.accdb)}"
-                    mdb_conn = pyodbc.connect(
-                        f"DRIVER={driver};DBQ={path};",
-                        autocommit=False,
-                        timeout=SYNC_CONNECT_TIMEOUT,
-                    )
+                    mdb_conn = self._related_mdb_conn(path)
                     for spec in _RELATED_TABLE_SPECS:
                         self._reconcile_related_table(
                             mdb_conn,
@@ -1327,6 +1333,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                             recent_web_keys,
                         )
                 except Exception as exc:
+                    failed = True
                     mysql_conn.rollback()
                     self._svc_log.error(
                         "[RELATED_SYNC] ciclo abortado para %s; a tabela em erro foi revertida: %s",
@@ -1334,11 +1341,8 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                         exc,
                     )
                 finally:
-                    if mdb_conn is not None:
-                        try:
-                            mdb_conn.close()
-                        except Exception:
-                            pass
+                    if mdb_conn is not None and (failed or not SYNC_RELATED_PERSISTENT_MDB):
+                        self._drop_related_mdb_conn(path)
         except Exception as exc:
             if mysql_conn is not None:
                 try:
@@ -1352,6 +1356,41 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                     mysql_conn.close()
                 except Exception:
                     pass
+
+    def _related_mdb_conn(self, path: str):
+        """Conexão MDB do worker de Protocolos/Detalhes (só leitura), reaproveitada.
+
+        Fica só nesta thread (pyodbc não deve ser compartilhado entre threads) e é
+        reaberta após SYNC_CONN_RECYCLE_SECONDS ou depois de qualquer erro.
+        """
+        conns = self.__dict__.setdefault("_related_mdb_conns", {})
+        entry = conns.get(path)
+        now = time.monotonic()
+        if entry is not None:
+            conn, opened = entry
+            if SYNC_CONN_RECYCLE_SECONDS <= 0 or now - opened < SYNC_CONN_RECYCLE_SECONDS:
+                return conn
+            self._drop_related_mdb_conn(path)
+        driver = "{Microsoft Access Driver (*.mdb, *.accdb)}"
+        conn = pyodbc.connect(
+            f"DRIVER={driver};DBQ={path};",
+            autocommit=False,
+            timeout=SYNC_CONNECT_TIMEOUT,
+        )
+        conns[path] = (conn, now)
+        return conn
+
+    def _drop_related_mdb_conn(self, path: str) -> None:
+        entry = self.__dict__.get("_related_mdb_conns", {}).pop(path, None)
+        if entry is not None:
+            try:
+                entry[0].close()
+            except Exception:
+                pass
+
+    def _close_related_mdb_conns(self) -> None:
+        for path in list(self.__dict__.get("_related_mdb_conns", {})):
+            self._drop_related_mdb_conn(path)
 
     def _run_background_sync(self):
         """Worker exclusivo de Protocolos/Detalhes; nunca aciona nem altera tabAndamento."""
@@ -1369,6 +1408,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                 step = min(0.2, remaining)
                 time.sleep(step)
                 remaining -= step
+        self._close_related_mdb_conns()
         self._svc_log.info("[RELATED_SYNC] finalizado")
 
     def sync_os_data_from_mdb(self, nro: int, ano: int, origem: str):
@@ -1688,6 +1728,8 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
             )
             result = cursor.fetchall()
             cursor.close()
+            # Leitura pura: encerra a transação para não segurar o metadata lock.
+            conn.commit()
             return result
         except Exception as e:
             self.logger.logger.error(f"[ERRO] Erro ao ler MySQL: {e}")
@@ -1775,12 +1817,73 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                 )
                 promoted = healed
             self._push_ultimo_status_to_mdb(nro, ano, promoted)
+            ok = getattr(self, "_ultimo_ok_cycle", None)
+            if ok is not None:
+                ok.add((int(nro), int(ano)))
             return promoted
         except Exception as e:
+            ok = getattr(self, "_ultimo_ok_cycle", None)
+            if ok is not None:
+                ok.discard((int(nro), int(ano)))
             self.logger.logger.error(
                 f"[ERRO] Erro ao alinhar UltimoStatus MySQL+MDB em {nro}/{ano}: {e}"
             )
             return None
+
+    def _push_ultimo_status_to_mdb(self, nro: int, ano: int, promoted):
+        """Só grava no MDB quando o UltimoStatus da OS diverge do canônico."""
+        if SYNC_ULTIMO_MDB_PRECHECK and promoted and self._mdb_ultimo_ja_canonico(
+            nro, ano, str(promoted).strip()
+        ):
+            self._cycle_stats["ultimo_mdb_skip"] = self._cycle_stats.get("ultimo_mdb_skip", 0) + 1
+            return
+        self._cycle_stats["ultimo_mdb_push"] = self._cycle_stats.get("ultimo_mdb_push", 0) + 1
+        super()._push_ultimo_status_to_mdb(nro, ano, promoted)
+
+    def _mdb_ultimo_ja_canonico(self, nro: int, ano: int, promoted: str) -> bool:
+        """True só se, no MDB, `promoted` é o único andamento da OS com UltimoStatus.
+
+        Lê pela conexão persistente do sync (sem abrir conexão nem gravar). Qualquer
+        dúvida ou erro devolve False: a gravação segue como antes.
+        """
+        conn = None
+        try:
+            from services.andamento_operacional import get_mirror_cod_statuses_for_os
+
+            if promoted in {str(c).strip() for c in get_mirror_cod_statuses_for_os(nro, ano)}:
+                return False
+            conn = self.conn_mgr.get_mdb_by_nro(nro)
+            cur = conn.cursor()
+            try:
+                cur.execute(
+                    """
+                    SELECT CodStatus, UltimoStatus FROM tabAndamento
+                    WHERE NroProtocoloLink = ? AND AnoProtocoloLink = ?
+                    """,
+                    (nro, ano),
+                )
+                rows = cur.fetchall() or []
+            finally:
+                cur.close()
+        except Exception as exc:
+            self._svc_log.debug("[ULTIMO] pré-checagem MDB falhou OS %s/%s: %s", nro, ano, exc)
+            if conn is not None:
+                self._invalidate_for_conn(conn)
+            return False
+
+        from routers.mdb_writer import _mdb_flag_true
+
+        found = False
+        for row in rows:
+            cod = str(row[0] or "").strip()
+            flag = _mdb_flag_true(row[1])
+            if cod == promoted:
+                if not flag:
+                    return False
+                found = True
+            elif flag:
+                return False
+        return found
 
     def _assert_or_fix_ultimo_mysql(self, nro: int, ano: int):
         try:
@@ -1801,7 +1904,12 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
             return None
 
     def _heal_os_batch(self, os_keys):
+        # OS já alinhadas neste ciclo, depois da última alteração, não são refeitas
+        # (antes cada OS tocada era recalculada e gravada 2x no MDB por ciclo).
+        ok = getattr(self, "_ultimo_ok_cycle", None) or set()
         for nro, ano in os_keys:
+            if (int(nro), int(ano)) in ok:
+                continue
             self.ensure_mysql_ultimo_status_from_mdb(int(nro), int(ano))
 
     def _heal_broken_ultimo_flags(self, limit: int = 50) -> int:
@@ -2426,6 +2534,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
     def perform_sync(self):
         self._hb.mark_progress("perform_sync")
         self._cycle_stats = _empty_cycle_stats()
+        self._ultimo_ok_cycle = set()
         touched_os = set()
         bidi = SYNC_TABANDAMENTO_BIDI and SYNC_MYSQL_TO_MDB_CATCHUP
         try:
@@ -2548,6 +2657,8 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                     )
                 except Exception as e:
                     self._cycle_stats["row_errors"] += 1
+                    # falha no meio de uma OS: o heal do fim do ciclo refaz todas as tocadas
+                    self._ultimo_ok_cycle.clear()
                     self._svc_log.warning(
                         "[M2Y] falha CodStatus=%s: %s — ciclo segue", code, e
                     )
@@ -2596,6 +2707,8 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                         self.ensure_mysql_ultimo_status_from_mdb(nro, ano)
                     except Exception as e:
                         self._cycle_stats["row_errors"] += 1
+                        # falha no meio de uma OS: o heal do fim do ciclo refaz todas as tocadas
+                        self._ultimo_ok_cycle.clear()
                         self._svc_log.warning(
                             "[CATCHUP] falha MySQL->MDB CodStatus=%s: %s — ciclo segue",
                             code,
@@ -2662,6 +2775,8 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                     self.ensure_mysql_ultimo_status_from_mdb(nro, ano)
                 except Exception as e:
                     self._cycle_stats["row_errors"] += 1
+                    # falha no meio de uma OS: o heal do fim do ciclo refaz todas as tocadas
+                    self._ultimo_ok_cycle.clear()
                     self._svc_log.warning(
                         "[UPDATE] falha CodStatus=%s dir=%s: %s — ciclo segue",
                         code,
@@ -2687,6 +2802,8 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                         )
                     except Exception as e:
                         self._cycle_stats["row_errors"] += 1
+                        # falha no meio de uma OS: o heal do fim do ciclo refaz todas as tocadas
+                        self._ultimo_ok_cycle.clear()
                         self._svc_log.warning(
                             "[DEL_Y] falha CodStatus=%s: %s — ciclo segue", code, e
                         )
@@ -2728,6 +2845,8 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                         )
                     except Exception as e:
                         self._cycle_stats["row_errors"] += 1
+                        # falha no meio de uma OS: o heal do fim do ciclo refaz todas as tocadas
+                        self._ultimo_ok_cycle.clear()
                         self._svc_log.warning(
                             "[BI] falha DELETE MDB CodStatus=%s: %s — ciclo segue",
                             code,
@@ -2782,6 +2901,23 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
             except Exception:
                 self.conn_mgr.invalidate_mysql()
             self._note_mdb_error(str(e))
+        finally:
+            self._end_mysql_transaction()
+
+    def _end_mysql_transaction(self) -> None:
+        """Encerra a transação da conexão MySQL do ciclo.
+
+        Com autocommit=False, as leituras deixavam uma transação aberta por ~30 s,
+        segurando o metadata lock de tabandamento (impedia criar índice e atrasava
+        DDL). Toda gravação do sync já faz commit próprio; aqui só sobra leitura.
+        """
+        conn = getattr(self.conn_mgr, "mysql_conn", None)
+        if conn is None:
+            return
+        try:
+            conn.commit()
+        except Exception:
+            self.conn_mgr.invalidate_mysql()
 
     def _maybe_recycle_connections(self) -> None:
         interval = SYNC_CONN_RECYCLE_SECONDS

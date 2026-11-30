@@ -137,55 +137,92 @@ class TestAlignUltimoStatusMysqlThenMdb:
         push.assert_not_called()
 
 
+def _mdb_rows(*rows):
+    """(CodStatus, UltimoStatus, Data) → linhas no formato pyodbc (atributos)."""
+    return [
+        SimpleNamespace(CodStatus=cod, UltimoStatus=flag, Data=data or datetime(2026, 1, 1))
+        for cod, flag, data in rows
+    ]
+
+
+def _run_fix(rows, promoted, mirrors=()):
+    from routers.mdb_writer import _fix_ultimo_status_mdb
+
+    cursor = MagicMock()
+    cursor.fetchall.return_value = rows
+    with patch(
+        "services.andamento_operacional.get_mirror_cod_statuses_for_os",
+        return_value=list(mirrors),
+    ), patch(
+        "services.andamento_operacional.get_ultimo_operacional_cod_mysql",
+        return_value=None,
+    ):
+        chosen = _fix_ultimo_status_mdb(cursor, 886, 2026, promoted_cod=promoted)
+    updates = [
+        c.args[1] for c in cursor.execute.call_args_list if str(c.args[0]).lstrip().startswith("UPDATE")
+    ]
+    return chosen, updates, cursor
+
+
 class TestFixUltimoStatusMdb:
     def test_promove_cod_do_mysql(self):
-        from routers.mdb_writer import _fix_ultimo_status_mdb
-
-        cursor = MagicMock()
-        cursor.fetchone.return_value = (1,)
-
-        with patch(
-            "services.andamento_operacional.get_mirror_cod_statuses_for_os",
-            return_value=[],
-        ), patch(
-            "services.andamento_operacional.get_ultimo_operacional_cod_mysql",
-            return_value="000882026-05",
-        ):
-            chosen = _fix_ultimo_status_mdb(
-                cursor, 886, 2026, promoted_cod="000882026-05"
-            )
+        rows = _mdb_rows(("000882026-04", True, None), ("000882026-05", False, None))
+        chosen, updates, _ = _run_fix(rows, "000882026-05")
 
         assert chosen == "000882026-05"
-        sqls = [str(c.args[0]) for c in cursor.execute.call_args_list]
-        assert any("UltimoStatus = ?" in s and "NroProtocoloLink" in s for s in sqls)
-        assert any(
-            "UPDATE tabAndamento SET UltimoStatus = ? WHERE CodStatus = ?" in s
-            for s in sqls
+        # Só as 2 linhas erradas, pela chave primária
+        assert updates == [(False, "000882026-04"), (True, "000882026-05")]
+
+    def test_os_ja_correta_nao_grava_nada(self):
+        rows = _mdb_rows(
+            ("000882026-03", False, None),
+            ("000882026-04", False, None),
+            ("000882026-05", True, None),
         )
+        chosen, updates, _ = _run_fix(rows, "000882026-05")
+        assert chosen == "000882026-05"
+        assert updates == []
+
+    def test_flag_access_como_inteiro(self):
+        rows = _mdb_rows(("000882026-04", 0, None), ("000882026-05", -1, None))
+        _chosen, updates, _ = _run_fix(rows, "000882026-05")
+        assert updates == []
+
+    def test_dois_marcados_zera_o_errado(self):
+        rows = _mdb_rows(("000882026-04", True, None), ("000882026-05", True, None))
+        _chosen, updates, _ = _run_fix(rows, "000882026-05")
+        assert updates == [(False, "000882026-04")]
+
+    def test_promovido_espelho_usa_fallback(self):
+        rows = _mdb_rows(("000882026-04", False, None), ("000882026-05", True, None))
+        chosen, updates, _ = _run_fix(rows, "000882026-05", mirrors=["000882026-05"])
+        assert chosen == "000882026-04"
+        assert updates == [(False, "000882026-05"), (True, "000882026-04")]
+
+    def test_sem_candidato_zera_marcados(self):
+        rows = _mdb_rows(("000882026-05", True, None))
+        chosen, updates, _ = _run_fix(rows, None, mirrors=["000882026-05"])
+        assert chosen is None
+        assert updates == [(False, "000882026-05")]
+
+    def test_muitas_linhas_erradas_usa_update_unico_da_os(self):
+        rows = _mdb_rows(*[(f"000882026-{i:02d}", True, None) for i in range(1, 30)])
+        chosen, updates, _ = _run_fix(rows, "000882026-29")
+        assert chosen == "000882026-29"
+        assert updates == [(False, 886, 2026), (True, "000882026-29")]
 
     def test_fallback_escolhe_maior_sufixo(self):
-        from routers.mdb_writer import _fix_ultimo_status_mdb
-
-        cursor = MagicMock()
-        # COUNT for promoted missing
-        cursor.fetchone.return_value = (0,)
-        cursor.fetchall.return_value = [
-            SimpleNamespace(CodStatus="000882026-99", Data=datetime(2026, 1, 1)),
-            SimpleNamespace(CodStatus="000882026-100", Data=datetime(2026, 1, 1)),
-            SimpleNamespace(CodStatus="000882026-50", Data=datetime(2026, 1, 2)),
+        rows = [
+            SimpleNamespace(CodStatus="000882026-99", UltimoStatus=False, Data=datetime(2026, 1, 1)),
+            SimpleNamespace(CodStatus="000882026-100", UltimoStatus=False, Data=datetime(2026, 1, 1)),
+            SimpleNamespace(CodStatus="000882026-50", UltimoStatus=True, Data=datetime(2026, 1, 2)),
         ]
-
-        with patch(
-            "services.andamento_operacional.get_mirror_cod_statuses_for_os",
-            return_value=[],
-        ), patch(
-            "services.andamento_operacional.get_ultimo_operacional_cod_mysql",
-            return_value=None,
-        ):
-            chosen = _fix_ultimo_status_mdb(cursor, 886, 2026, promoted_cod=None)
+        # Promovido do MySQL inexistente no Access → fallback
+        chosen, updates, _ = _run_fix(rows, "000882026-07")
 
         # Maior sufixo (100) vence Data mais nova do -50
         assert chosen == "000882026-100"
+        assert updates == [(False, "000882026-50"), (True, "000882026-100")]
 
 
 class TestSyncAndamentoUpsertFixesOs:

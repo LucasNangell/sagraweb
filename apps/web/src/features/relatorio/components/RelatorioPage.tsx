@@ -34,7 +34,7 @@ export function RelatorioPage() {
 
   const [filters, setFilters] = useState<OsSearchFilters>(defaultOsFilters);
   const [sortBy, setSortBy] = useState(DEFAULT_SORT_BY);
-  const [sortOrder, setSortOrder] = useState<RelatorioSortOrder>("DESC");
+  const [sortOrder, setSortOrder] = useState<RelatorioSortOrder>("ASC");
   const [fieldSelection, setFieldSelection] = useState(getDefaultFieldSelection);
   const [savedFilterId, setSavedFilterId] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);

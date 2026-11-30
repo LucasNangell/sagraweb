@@ -30,10 +30,12 @@ describe("visualização do relatório", () => {
   it("abre a lista com os campos selecionados e atualiza ao alterar a seleção", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><RelatorioPage /></QueryClientProvider>);
+    expect(screen.getByLabelText("Ordem")).toHaveValue("ASC");
     expect(fetchPreview).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Visualizar" }));
     const region = screen.getByRole("region", { name: "Visualização do relatório" });
     expect(await within(region).findByText("2244")).toBeInTheDocument();
+    expect(fetchPreview.mock.calls[0]?.[0].sort_order).toBe("ASC");
     expect(screen.getByLabelText("Título")).toBeVisible();
     expect(screen.getByLabelText("Título").compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(region).getByText("03/02/2025")).toBeInTheDocument();

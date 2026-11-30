@@ -34,6 +34,20 @@ def test_preview_query_uses_parameterized_limit_and_offset():
     assert params["report_offset"] == 50
 
 
+@pytest.mark.parametrize("direction", ["ASC", "DESC"])
+def test_default_report_order_applies_direction_to_year_and_number(direction):
+    request = ReportPreviewRequest(
+        filters={},
+        columns=[ReportColumn(id="os", label="Número OS", db_field="p.NroProtocolo")],
+        sort_by="p.AnoProtocolo DESC, p.NroProtocolo",
+        sort_order=direction,
+    )
+    with patch("routers.report_custom_routes.db.execute_query", return_value=[]) as query:
+        fetch_report_data(request)
+    sql, _ = query.call_args.args
+    assert f"ORDER BY p.AnoProtocolo {direction}, p.NroProtocolo {direction}" in sql
+
+
 @pytest.mark.parametrize("field,label,sort", [
     ("p.NroProtocolo; DROP TABLE tabProtocolos", "Número OS", "p.NroProtocolo"),
     ("p.NroProtocolo", "OS` FROM tabProtocolos --", "p.NroProtocolo"),

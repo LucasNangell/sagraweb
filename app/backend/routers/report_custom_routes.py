@@ -12,6 +12,7 @@ from openpyxl.styles import Font, PatternFill, Alignment
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+_REPORT_DEFAULT_SORT = "p.AnoProtocolo DESC, p.NroProtocolo"
 
 class ReportColumn(BaseModel):
     id: str
@@ -177,7 +178,9 @@ def fetch_report_data(req: ReportRequest, *, limit: Optional[int] = None, offset
          safe_sort = sort_by.replace(';', '').replace('DROP', '').replace('DELETE', '').strip()
 
          # Special case: default composite sort
-         if 'Num' in safe_sort or 'Ano' in safe_sort:
+         if safe_sort == _REPORT_DEFAULT_SORT:
+             order_by = f" ORDER BY p.AnoProtocolo {sort_order}, p.NroProtocolo {sort_order}"
+         elif 'Num' in safe_sort or 'Ano' in safe_sort:
              order_by = f" ORDER BY {safe_sort} {sort_order}"
          else:
              order_by = f" ORDER BY {safe_sort} {sort_order}, p.AnoProtocolo DESC, p.NroProtocolo DESC"
@@ -239,7 +242,6 @@ _REPORT_PREVIEW_FIELDS = {
     "p.CotaCartao",
     "md.MidiaDigitDescricao",
 }
-_REPORT_DEFAULT_SORT = "p.AnoProtocolo DESC, p.NroProtocolo"
 
 
 @router.post("/reports/preview")

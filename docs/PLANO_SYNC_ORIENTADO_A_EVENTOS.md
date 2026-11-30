@@ -132,7 +132,7 @@ Protocolos/Detalhes pela web por semana. Ou seja, o sync gasta **horas por dia**
 | Mudança | Motivo |
 |---|---|
 | `origem` ganha o valor `'varredura'` | diferença encontrada pela rede de segurança entra pelo mesmo caminho de gravação |
-| `nro INT NULL`, `ano SMALLINT NULL` preenchidos na gravação (API e trigger), índice `(status, nro, ano)` | agrupar por OS sem decompor a chave em SQL |
+| `nro INT NULL`, `ano SMALLINT NULL` preenchidos na gravação (trigger) ou pelo consumidor ao marcar o evento (cliente), índice `(nro, ano, id)` | agrupar por OS sem decompor a chave em SQL; a busca dos pendentes já usa `(status, id)` e o índice por OS serve à verificação e à cobertura |
 | `proxima_tentativa DATETIME(6) NULL` | espera crescente em erros sem travar a fila |
 | `status` ganha `'sombra'` | o modo sombra (E3) registra o que faria sem confundir com processado |
 
@@ -401,6 +401,39 @@ Cada etapa só começa quando a anterior cumpriu o critério de saída. A variá
 | **E5** Consumidor ativo | `SYNC_EVENTOS_MODO=ativo`; o ciclo antigo vira só a rede de segurança (3.6); monitor por eventos (3.7) | 2 semanas: atraso < 5 s no p95, zero eventos em `erro` não explicados, zero diferenças sem evento vindas de clientes atualizados | `SYNC_EVENTOS_MODO=desligado` + intervalos antigos por env. A baseline é a mesma nos dois modos, então a troca não exige ressincronizar |
 | **E6** Consumidor como único escritor no MDB | Desligar o dual-write da API por variável de ambiente (`MDB_SYNC_ASYNC_ENABLED`/nova flag); a fila em memória deixa de ser usada | 2 semanas sem diferença de dados entre MDB e MySQL na varredura diária | religar a variável do dual-write |
 | **E7** Limpeza | Retenção de `sync_eventos`; reduzir as varreduras às frequências finais; remover tabelas `sync_*` vazias e sem uso (`sync_v2_*`, `sync_hash_*`, `sync_meta_*`, `sync_outbox*` etc., conferindo antes que nenhum código as cita); remover o código do ciclo antigo só depois de 1 mês estável | — | backup das tabelas antes de remover |
+
+**Estado da E3 (0.141.0).** Código pronto e testado; ligar com `SYNC_EVENTOS_MODO=sombra` no
+`shared/config/.env` e reiniciar só o `SAGRA-SyncAndamentos`.
+
+- `sync_eventos_consumidor.py` roda como thread do serviço, com conexão MySQL própria
+  (`autocommit`, `READ COMMITTED`, `GET_LOCK('sagra_sync_consumidor')`) e conexões MDB próprias
+  (abertas só quando há evento; fechadas após 5 min ociosas ou `SYNC_CONN_RECYCLE_SECONDS`).
+- Na 1ª vez aplica `deploy/sql/sync_eventos_e3_sombra.sql` sozinho (espera de lock de 5 s; se
+  não conseguir, tenta de novo em 5 min). A API atual não muda: o consumidor preenche
+  `nro`/`ano` dos eventos do cliente ao marcá-los.
+- Por OS: lê andamentos, protocolo e detalhes nos dois lados (sem `FOR UPDATE`), as baselines
+  pela chave e os tombstones, e decide em 3 vias (3.3). Grava 1 linha em `sync_sombra` (decisões
+  com o hash/valor esperado; para Protocolos/Detalhes também a decisão que o ciclo antigo tomaria,
+  campo `o`), os conflitos em `sync_conflitos` e marca os eventos `sombra`. Medido em PROD (só
+  leitura): ~0,06 s por OS.
+- **Verificação:** depois de `SYNC_EVENTOS_VERIFICAR_APOS` (600 s; a reconciliação antiga só
+  grava Protocolos/Detalhes depois de o valor ficar estável, o que numa OS sendo digitada leva
+  minutos) relê a OS: `igual` (o sync antigo chegou ao mesmo estado), `diferente` (chegou a outro,
+  sem evento novo: é o que precisa de explicação), `substituido` (houve evento ou decisão mais
+  nova), `nao_convergiu` (os lados ainda diferem; ex.: andamento fora da janela de 15 dias,
+  marcado `fj=1`), `sem_acao`.
+- **Cobertura:** cada gravação do ciclo antigo (`ins_m2y`, `upd_m2y`, `del_y`, `ins_y2m`,
+  `upd_y2m`, `del_m`, `rel_ins`, `rel_upd`) vai para `sync_cobertura` com o evento
+  correspondente (`com_evento`/`sem_evento`; as gravações MySQL → MDB ficam como `web`, porque
+  só terão evento com os triggers da E4) e se a sombra tinha decidido o mesmo (`concorda`).
+- `sync_consumidor_estado`: heartbeat a cada 10 s com pendentes, idade do mais antigo, eventos
+  em erro e contadores. O monitor ainda não lê essa tabela (E5).
+- Relatório do critério de saída: `python deploy/scripts/relatorio_sync_sombra.py --horas 24`.
+- Retenção: `sync_sombra` e `sync_cobertura` com mais de `SYNC_EVENTOS_RETENCAO_DIAS` (30) são
+  apagadas em lotes de 5 mil, 1 vez por hora. `sync_eventos` segue para a E7.
+- Teste manual só de leitura: `python sync_eventos_consumidor.py [--todos]` mostra o que seria
+  decidido para os pendentes, sem gravar nada.
+- Falta na E3: o gerador dos triggers e o teste em schema de teste (3.2).
 
 **Janela de manutenção dos MDBs** (independente, feita manualmente pelo administrador quando for
 oportuno): Compactar e Reparar o OS Atual (103 MB para dados de 70 MB) e criar os índices em

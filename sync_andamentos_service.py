@@ -1039,6 +1039,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
         year_field = spec["year_field"]
         cursor = mysql_conn.cursor(dictionary=True)
         written: List[tuple] = []
+        gravados: List[tuple] = []
         try:
             for candidate in candidates:
                 record = candidate["record"]
@@ -1098,6 +1099,12 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                 ano = record.get(year_field, key[1])
                 self._upsert_related_baseline(cursor, table, nro, ano, baseline_after)
                 written.append(identity)
+                gravados.append(
+                    (
+                        "rel_ins" if operation == "INSERT" else "rel_upd",
+                        nro, ano, list(patch) if operation == "UPDATE" else None,
+                    )
+                )
                 self._svc_log.info(
                     "[RELATED_SYNC] %s confirmado após %s ciclos: %s %s/%s (%s) cols=%s",
                     table,
@@ -1118,6 +1125,8 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
         else:
             for identity in written:
                 self._related_gate().mark_written(identity)
+            for acao, nro, ano, campos in gravados:
+                self._registrar_escrita(table, acao, f"{nro}/{ano}", nro, ano, source_name, campos)
         finally:
             cursor.close()
 
@@ -1921,6 +1930,23 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
         except ImportError:
             return None
 
+    def _registrar_escrita(
+        self, tabela: str, acao: str, chave: Any, nro: Any, ano: Any, banco: Optional[str],
+        campos: Optional[List[str]] = None,
+    ) -> None:
+        """Anota uma gravação do ciclo antigo para o consumidor de eventos conferir a
+        cobertura (E3). Sem consumidor ligado, a fila não existe e nada é feito."""
+        fila = getattr(self, "_escritas_sync", None)
+        if fila is None:
+            return
+        try:
+            fila.append(
+                (datetime.now(), tabela, acao, str(chave), int(nro), int(ano), banco,
+                 list(campos) if campos else None)
+            )
+        except Exception:
+            pass
+
     def _heal_os_batch(self, os_keys):
         # OS já alinhadas neste ciclo, depois da última alteração, não são refeitas
         # (antes cada OS tocada era recalculada e gravada 2x no MDB por ciclo).
@@ -2664,6 +2690,10 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                         continue
                     self._mark_baseline(code, self._payload_hash(and_))
                     self._cycle_stats["ins_m2y"] += 1
+                    self._registrar_escrita(
+                        "tabAndamento", "ins_m2y", code,
+                        and_["NroProtocoloLink"], and_["AnoProtocoloLink"], origem,
+                    )
                     self._cycle_stats["mdb_only_remaining"] = max(
                         0, self._cycle_stats["mdb_only_remaining"] - 1
                     )
@@ -2714,6 +2744,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                         self.insert_mdb(and_, mdb_conn, destino)
                         self._mark_baseline(code, self._payload_hash(and_))
                         self._cycle_stats["ins_y2m"] += 1
+                        self._registrar_escrita("tabAndamento", "ins_y2m", code, nro, ano, destino)
                         touched_os.add((nro, ano))
                         self._svc_log.info(
                             "[CATCHUP] MySQL->MDB INSERT CodStatus=%s OS=%s/%s destino=%s",
@@ -2778,6 +2809,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                         self.update_mdb(mysql_rec, mdb_conn, destino)
                         self._mark_baseline(code, self._payload_hash(mysql_rec))
                         self._cycle_stats["upd_y2m"] += 1
+                        self._registrar_escrita("tabAndamento", "upd_y2m", code, nro, ano, destino)
                         self._svc_log.info(
                             "[BI] UPDATE MySQL->MDB CodStatus=%s OS=%s/%s",
                             code,
@@ -2789,6 +2821,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                         self.update_mysql(mdb_rec, origem)
                         self._mark_baseline(code, self._payload_hash(mdb_rec))
                         self._cycle_stats["upd_m2y"] += 1
+                        self._registrar_escrita("tabAndamento", "upd_m2y", code, nro, ano, origem)
 
                     self.ensure_mysql_ultimo_status_from_mdb(nro, ano)
                 except Exception as e:
@@ -2812,6 +2845,10 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                         self.delete_mysql(code, and_)
                         self._forget_baseline(code)
                         self._cycle_stats["del_y"] += 1
+                        self._registrar_escrita(
+                            "tabAndamento", "del_y", code,
+                            and_["NroProtocoloLink"], and_["AnoProtocoloLink"], None,
+                        )
                         touched_os.add(
                             (and_["NroProtocoloLink"], and_["AnoProtocoloLink"])
                         )
@@ -2849,6 +2886,10 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                         self.delete_mdb(code, and_, mdb_conn, origem or "OS_Atual")
                         self._forget_baseline(code)
                         self._cycle_stats["del_m"] += 1
+                        self._registrar_escrita(
+                            "tabAndamento", "del_m", code,
+                            and_["NroProtocoloLink"], and_["AnoProtocoloLink"], origem,
+                        )
                         touched_os.add(
                             (and_["NroProtocoloLink"], and_["AnoProtocoloLink"])
                         )
@@ -3093,6 +3134,17 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                 target=self._watchdog_loop, daemon=True, name="watchdog"
             )
             self._watchdog_thread.start()
+
+            # E3: consumidor de sync_eventos (modo sombra). Isolado: conexões próprias e
+            # nenhuma exceção sai dele; sem o arquivo ou desligado, o sync segue igual.
+            try:
+                import sync_eventos_consumidor
+
+                self._eventos_thread = sync_eventos_consumidor.iniciar_thread(
+                    self, self._svc_log, sys.modules[__name__]
+                )
+            except Exception as e:
+                self._svc_log.warning("[EVENTOS] consumidor indisponível: %s", e)
 
             backoff = 0.0
             while self.running:

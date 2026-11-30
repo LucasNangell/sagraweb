@@ -368,6 +368,7 @@ $rootRuntimePy = @(
     "sync_andamentos_v2_Old.py",
     "sync_policy.py",
     "sync_os_deletes.py",
+    "sync_eventos_consumidor.py",
     "monitor_sync_andamentos_service.py",
     "organizador_email_sepim_service.py"
 )

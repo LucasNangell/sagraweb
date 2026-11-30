@@ -498,6 +498,7 @@ End Function
    consultas e tabelas em `analise-clients-access/<cliente>/` (pasta fora do git). Na análise,
    procurar formulários vinculados às 3 tabelas, `Execute`/`RunSQL`, `.AddNew`/`.Edit`/`.Delete`
    e consultas de ação (acréscimo, atualização, exclusão).
+   **Feito para o client OS `.mdb`:** 13 pontos, em `docs/INVENTARIO_PONTOS_SYNC_CLIENT_MDB.md`.
 3. **Produção em modo sombra**: tabela, endpoint e consumidor só registram (não gravam); o sync
    atual continua igual; comparar por 1–2 semanas o que os eventos cobrem versus a varredura.
 4. **Ativar o consumidor** e reduzir a varredura para rede de segurança (5–10 min / madrugada).

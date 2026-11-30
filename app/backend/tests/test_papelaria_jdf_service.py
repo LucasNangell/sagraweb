@@ -163,6 +163,11 @@ def test_build_apogee_jdf_xml_a5_2x1(tmp_path: Path):
     assert "_Imposição" not in xml
     assert "06227-06227" not in xml
     assert "6227-06227" not in xml
+    # Só Imposition: DigitalDelivery/ProofImaging faziam o Apogee criar uma
+    # segunda linha no plano (Sfc NoImpose → Sfc Digit Export → … → SM 74 - Gray).
+    assert 'Types="Imposition"' in xml
+    assert "DigitalDelivery" not in xml
+    assert "ProofImaging" not in xml
 
 
 def test_build_apogee_jdf_xml_strip_os_da_descricao_e_export(tmp_path: Path):

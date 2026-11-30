@@ -536,6 +536,10 @@ def build_apogee_jdf_xml(
     job_part = nro5
     root_features = escape(_named_features(root=True))
     imp_features = escape(_named_features(root=False))
+    # O nó IMP declara só Types="Imposition". Com "DigitalDelivery
+    # ProofImaging" o Apogee acrescentava uma 2ª linha ao plano do Hot Ticket
+    # (Sfc NoImpose → Sfc Digit Export → … → SM 74 - Gray); o export do PDF
+    # vem do próprio plano (ramo «Espelho»), testado na OS 6151.
 
     if marcas_corte:
         marcas_url = escape(path_to_file_url(marcas_pdf_path))
@@ -685,7 +689,7 @@ def build_apogee_jdf_xml(
     </JDF>
 
     <JDF ID="IMP_{nro5}" JobPartID="IMP_{nro5}" Type="ProcessGroup"
-         Types="Imposition DigitalDelivery ProofImaging"
+         Types="Imposition"
          Category="MISPRE.ImpositionProofing" Status="Waiting" DescriptiveName="GB Export PDF Imposto"
          NamedFeatures="{imp_features}">
       <ResourceLinkPool>

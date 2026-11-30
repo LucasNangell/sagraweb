@@ -34,6 +34,8 @@ describe("visualização do relatório", () => {
     fireEvent.click(screen.getByRole("button", { name: "Visualizar" }));
     const region = screen.getByRole("region", { name: "Visualização do relatório" });
     expect(await within(region).findByText("2244")).toBeInTheDocument();
+    expect(screen.getByLabelText("Título")).toBeVisible();
+    expect(screen.getByLabelText("Título").compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(region).getByText("03/02/2025")).toBeInTheDocument();
     expect(within(region).getByRole("columnheader", { name: "Título" })).toBeInTheDocument();
     expect(within(region).getByRole("button", { name: "Exportar Excel" })).toBeInTheDocument();

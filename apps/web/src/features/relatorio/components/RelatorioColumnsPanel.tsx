@@ -33,7 +33,7 @@ export function RelatorioColumnsPanel({
         : "0 registros encontrados com os filtros atuais.";
 
   return (
-    <section className="flex flex-col rounded-lg border border-sagra-border bg-white shadow-sm md:min-h-0 md:flex-1 md:overflow-hidden">
+    <section className="flex shrink-0 flex-col rounded-lg border border-sagra-border bg-white shadow-sm">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sagra-border px-3 py-2">
         <h2 className="text-sm font-semibold text-secondary-blue">
           Configuração de Colunas do Relatório
@@ -57,7 +57,7 @@ export function RelatorioColumnsPanel({
         </div>
       </div>
 
-      <div className="p-2 md:min-h-0 md:flex-1 md:overflow-y-auto">
+      <div className="p-2">
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,140px),1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] md:grid-cols-[repeat(auto-fill,minmax(200px,1fr))]">
           {AVAILABLE_FIELDS.map((group) => (
             <div key={group.category} className="contents">

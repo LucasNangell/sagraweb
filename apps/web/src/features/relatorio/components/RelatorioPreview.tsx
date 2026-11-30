@@ -34,7 +34,7 @@ export function RelatorioPreview({ open, columns, data, loading, error, onRetry,
             : columns.length === 0 ? <p className="text-sm text-neutral-600">Selecione pelo menos um campo para visualizar.</p>
             : !data?.rows.length ? <p className="text-sm text-neutral-600">Nenhum registro encontrado.</p>
             : <>
-                <div className="max-h-[28rem] overflow-auto rounded border border-sagra-border">
+                <div className="overflow-x-auto rounded border border-sagra-border">
                   <table className="w-full text-left text-sm">
                     <thead className="sticky top-0 bg-slate-100 text-neutral-700"><tr>
                       {columns.map((column) => <th key={column.id} scope="col" className="whitespace-nowrap border-b border-sagra-border px-3 py-2">{column.label}</th>)}

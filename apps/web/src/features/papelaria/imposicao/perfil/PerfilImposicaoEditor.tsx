@@ -236,16 +236,14 @@ export function PerfilImposicaoEditor({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [pagGrade, setPagGrade] = useState(1);
   const marcasFileRef = useRef<HTMLInputElement | null>(null);
-  const marcasTamanhoDiverge = (info: { largura_mm: number | null; altura_mm: number | null } | null | undefined) =>
-    Boolean(
-      info &&
-        perfil.folha.largura_mm &&
-        perfil.folha.altura_mm &&
-        info.largura_mm &&
-        info.altura_mm &&
-        (Math.abs(info.largura_mm - perfil.folha.largura_mm) > 0.5 ||
-          Math.abs(info.altura_mm - perfil.folha.altura_mm) > 0.5),
-    );
+  /** Marcas devem ter o tamanho da folha ou, com chapa, o da chapa inteira. */
+  const marcasTamanhoDiverge = (info: { largura_mm: number | null; altura_mm: number | null } | null | undefined) => {
+    if (!info?.largura_mm || !info.altura_mm || !perfil.folha.largura_mm || !perfil.folha.altura_mm) return false;
+    const mesmo = (w: number | null | undefined, h: number | null | undefined) =>
+      w != null && h != null && Math.abs(info.largura_mm! - w) <= 0.5 && Math.abs(info.altura_mm! - h) <= 0.5;
+    const ch = chapaDe(perfil);
+    return !mesmo(perfil.folha.largura_mm, perfil.folha.altura_mm) && !mesmo(ch.largura_mm, ch.altura_mm);
+  };
   const duplex = perfil.faces === "frente_verso";
   const faceAtual: Face = duplex ? face : "frente";
   const usaVariasPaginas =
@@ -395,8 +393,9 @@ export function PerfilImposicaoEditor({
 
         <Section n={2} title="Chapa" resumo={chapaResumo} problems={errosDe("chapa").length} defaultOpen={false}>
           <p className={hintCls}>
-            Tamanho da chapa de impressão (offset), diferente do tamanho da folha. Vai no JDF como mídia do tipo
-            chapa, com a posição da folha sobre ela. Deixe vazio para o Apogee usar a chapa padrão dele.
+            Tamanho da chapa de impressão (offset), diferente do tamanho da folha. Com chapa, o layout do JDF e o
+            PDF exportado pelo Apogee (espelho de chapa) ficam no tamanho da chapa, com a folha na posição abaixo.
+            Deixe vazio para o layout ficar no tamanho da folha.
           </p>
           <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
             <NumberInput
@@ -663,7 +662,7 @@ export function PerfilImposicaoEditor({
             onChange={(v) =>
               set("marcas", { ...perfil.marcas, ativo: v, carimbar_op: v ? perfil.marcas.carimbar_op : false })
             }
-            hint="Entra no JDF como conteúdo da folha (não marcas automáticas do Apogee). Deve ter o tamanho da folha."
+            hint="Entra no JDF como conteúdo da folha (não marcas automáticas do Apogee). Deve ter o tamanho da folha (ou da chapa, se a chapa estiver configurada)."
           />
           {perfil.marcas.ativo ? (
             <>

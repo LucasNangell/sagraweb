@@ -756,15 +756,26 @@ def validar_perfil(
         def conferir_tamanho(info: dict[str, Any], campo: str) -> None:
             if folha is not None and info.get("largura_mm") and info.get("altura_mm"):
                 mw, mh = float(info["largura_mm"]), float(info["altura_mm"])
-                if (
-                    abs(mw - folha[0]) > TOLERANCIA_MARCAS_MM
-                    or abs(mh - folha[1]) > TOLERANCIA_MARCAS_MM
-                ):
-                    err(
-                        campo,
-                        f"PDF de marcas tem {mw:g}×{mh:g} mm; a folha é "
-                        f"{folha[0]:g}×{folha[1]:g} mm.",
+
+                def mesmo_tamanho(w: float, h: float) -> bool:
+                    return (
+                        abs(mw - w) <= TOLERANCIA_MARCAS_MM
+                        and abs(mh - h) <= TOLERANCIA_MARCAS_MM
                     )
+
+                # Com chapa, o PDF de marcas pode ser da folha (vai deslocado
+                # para a posição da folha) ou da chapa inteira (vai na origem).
+                chapa_cfg = chapa_config(perfil)
+                if mesmo_tamanho(*folha) or (
+                    chapa_cfg and mesmo_tamanho(chapa_cfg["largura"], chapa_cfg["altura"])
+                ):
+                    return
+                esperado = f"a folha é {folha[0]:g}×{folha[1]:g} mm"
+                if chapa_cfg:
+                    esperado += (
+                        f" e a chapa {chapa_cfg['largura']:g}×{chapa_cfg['altura']:g} mm"
+                    )
+                err(campo, f"PDF de marcas tem {mw:g}×{mh:g} mm; {esperado}.")
 
         if marcas.get("arquivo"):
             if verificar_arquivos:

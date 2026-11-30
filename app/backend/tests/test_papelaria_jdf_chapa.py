@@ -1,7 +1,6 @@
 """Testes — tamanho da chapa (Plate) separado do tamanho da folha no JDF."""
 from __future__ import annotations
 
-import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -69,7 +68,23 @@ def test_sem_chapa_jdf_igual_ao_de_antes(tmp_path: Path):
     assert "TransferCurve" not in xml
 
 
-def test_chapa_centralizada_vira_media_plate_e_transfer_curve(tmp_path: Path):
+def _pdf_tamanho(path: Path, w_mm: float, h_mm: float) -> Path:
+    import fitz
+
+    doc = fitz.open()
+    doc.new_page(width=jdf.mm_to_pt(w_mm), height=jdf.mm_to_pt(h_mm))
+    doc.save(str(path))
+    doc.close()
+    return path
+
+
+def _content_objects(xml: str) -> list[ET.Element]:
+    root = ET.fromstring(xml.encode("utf-8"))
+    return root.findall(".//j:Surface[@Side='Front']/j:ContentObject", NS)
+
+
+def test_chapa_centralizada_layout_no_tamanho_da_chapa(tmp_path: Path):
+    """O Apogee exporta no tamanho do SurfaceContentsBox: com chapa, é a chapa."""
     cfg = _config(chapa_mm={"largura": 745, "altura": 605})
     xml = _xml(tmp_path, cfg)
     root = ET.fromstring(xml.encode("utf-8"))
@@ -81,26 +96,66 @@ def test_chapa_centralizada_vira_media_plate_e_transfer_curve(tmp_path: Path):
     assert plate.get("MediaType") == "Plate"
     assert plate.get("Dimension") == f"{_pt(745)} {_pt(605)}"
     assert plate.get("Brand")
+    # Posição já aplicada nas coordenadas: sem TransferCurvePool (evita
+    # deslocar duas vezes).
+    assert "TransferCurve" not in xml
 
     sheet = root.find(".//j:Layout/j:Signature/j:Sheet", NS)
     assert sheet.find("j:MediaRef", NS).get("rRef") == plate.get("ID")
-    tcp_id = sheet.find("j:TransferCurvePoolRef", NS).get("rRef")
-    tcp = root.find(f".//j:TransferCurvePool[@ID='{tcp_id}']", NS)
-    sets = {s.get("Name"): s.get("CTM") for s in tcp.findall("j:TransferCurveSet", NS)}
-    assert sets["Plate"] == "1 0 0 1 0 0"
-    # Folha 660×480 centralizada na chapa 745×605 → (42,5; 62,5) mm.
-    assert sets["Paper"] == f"1 0 0 1 {_pt(42.5)} {_pt(62.5)}"
-
-    # A folha continua sendo o espaço do Layout (SurfaceContentsBox).
     surface = sheet.find("j:Surface", NS)
-    assert surface.get("SurfaceContentsBox") == f"0 0 {_pt(660)} {_pt(480)}"
+    assert surface.get("SurfaceContentsBox") == f"0 0 {_pt(745)} {_pt(605)}"
+
+    # Folha 660×480 centralizada na chapa 745×605 → canto em (42,5; 62,5) mm.
+    # 2 páginas A5 centralizadas na folha: x = 182 e 330 na folha.
+    sem = _xml(tmp_path, _config())
+    xs_sem = [c.get("CTM") for c in _content_objects(sem)]
+    xs_com = [c.get("CTM") for c in _content_objects(xml)]
+    assert xs_sem == [f"1 0 0 1 {_pt(182)} {_pt(135)}", f"1 0 0 1 {_pt(330)} {_pt(135)}"]
+    assert xs_com == [
+        f"1 0 0 1 {_pt(182 + 42.5)} {_pt(135 + 62.5)}",
+        f"1 0 0 1 {_pt(330 + 42.5)} {_pt(135 + 62.5)}",
+    ]
 
 
 def test_chapa_com_posicao_da_folha_manual(tmp_path: Path):
-    cfg = _config(chapa_mm={"largura": 745, "altura": 605, "folha_x": 42.5, "folha_y": 20})
+    cfg = _config(chapa_mm={"largura": 745, "altura": 605, "folha_x": 40, "folha_y": 20})
+    ctms = [c.get("CTM") for c in _content_objects(_xml(tmp_path, cfg))]
+    assert ctms[0] == f"1 0 0 1 {_pt(182 + 40)} {_pt(135 + 20)}"
+
+
+def test_marcas_do_tamanho_da_folha_vao_deslocadas(tmp_path: Path):
+    marcas = _pdf_tamanho(tmp_path / "marcas.pdf", 660, 480)
+    cfg = _config(
+        chapa_mm={"largura": 745, "altura": 605, "folha_x": 40, "folha_y": 20},
+        marcas_corte=True,
+        marcas_pdf_path=str(marcas),
+    )
+    obj = _content_objects(_xml(tmp_path, cfg))[-1]
+    assert obj.get("Ord") == "1"
+    assert obj.get("CTM") == f"1 0 0 1 {_pt(40)} {_pt(20)}"
+    assert obj.get("ClipBox") == f"{_pt(40)} {_pt(20)} {_pt(700)} {_pt(500)}"
+
+
+def test_marcas_do_tamanho_da_chapa_vao_na_origem(tmp_path: Path):
+    marcas = _pdf_tamanho(tmp_path / "marcas.pdf", 745, 605)
+    cfg = _config(
+        chapa_mm={"largura": 745, "altura": 605},
+        marcas_corte=True,
+        marcas_pdf_path=str(marcas),
+    )
+    obj = _content_objects(_xml(tmp_path, cfg))[-1]
+    assert obj.get("CTM") == "1 0 0 1 0 0"
+    assert obj.get("ClipBox") == f"0 0 {_pt(745)} {_pt(605)}"
+
+
+def test_sem_chapa_marcas_continuam_na_origem_da_folha(tmp_path: Path):
+    marcas = _pdf_tamanho(tmp_path / "marcas.pdf", 660, 480)
+    cfg = _config(marcas_corte=True, marcas_pdf_path=str(marcas))
     xml = _xml(tmp_path, cfg)
-    m = re.search(r'TransferCurveSet Name="Paper" CTM="([^"]+)"', xml)
-    assert m and m.group(1) == f"1 0 0 1 {_pt(42.5)} {_pt(20)}"
+    obj = _content_objects(xml)[-1]
+    assert obj.get("CTM") == "1 0 0 1 0 0"
+    assert obj.get("ClipBox") == f"0 0 {_pt(660)} {_pt(480)}"
+    assert f'SurfaceContentsBox="0 0 {_pt(660)} {_pt(480)}"' in xml
 
 
 @pytest.mark.parametrize(
@@ -175,3 +230,22 @@ def test_perfil_from_v1_traz_chapa():
         "folha_x_mm": 42.5,
         "folha_y_mm": None,
     }
+
+
+@pytest.mark.parametrize(
+    ("tamanho", "ok"),
+    [((660, 480), True), ((745, 605), True), ((700, 500), False)],
+)
+def test_perfil_marcas_aceita_tamanho_da_folha_ou_da_chapa(tamanho, ok):
+    p = _perfil(largura_mm=745, altura_mm=605)
+    p["marcas"] = {
+        "ativo": True,
+        "arquivo": None,
+        "nome_original": None,
+        "pdf_path": r"\\srv\marcas.pdf",
+        "carimbar_op": False,
+    }
+    info = {"existe": True, "paginas": 1, "largura_mm": tamanho[0], "altura_mm": tamanho[1]}
+    val = perfil_svc.validar_perfil(p, verificar_arquivos=True, pdf_info_reader=lambda _p: info)
+    erros_marcas = [e for e in val["erros"] if e["campo"].startswith("marcas")]
+    assert (erros_marcas == []) is ok

@@ -346,12 +346,15 @@ baixa.
 | `campos` | `TEXT` NULL | campos alterados (ex.: `SituacaoLink,Observaçao`) — opcional |
 | `alterado_em_cliente` | `DATETIME(3)` NULL | relógio do PC (só informativo) |
 | `recebido_em` | `DATETIME(6)` `DEFAULT CURRENT_TIMESTAMP(6)` | **relógio do servidor**: usado para ordenar e decidir conflitos |
-| `maquina`, `usuario`, `versao_cliente` | `VARCHAR` | auditoria e controle de versão dos clientes |
+| `rotina` | `VARCHAR(60)` NULL | rotina do client que gerou o evento |
+| `maquina`, `usuario`, `versao_cliente` | `VARCHAR` | capturados no PC **no momento da alteração**: auditoria e controle de versão dos clientes |
+| `ip_origem` | `VARCHAR(45)` NULL | IP que enviou o lote |
 | `status` | `ENUM('pendente','processado','ignorado','erro')` | controle do consumo |
 | `tentativas`, `processado_em`, `erro` | | retentativa e diagnóstico |
 
 Índices: `(status, id)` para o consumo e `(tabela, chave, recebido_em)` para conflitos e auditoria.
-Script SQL manual em `deploy/sql/` (o projeto não tem migrador). Retenção sugerida: apagar
+Script SQL manual: `deploy/sql/create_sync_eventos.sql` (o projeto não tem migrador) — **criada
+em DEV e PROD em 2026-11-30**; endpoint `POST /api/sync/eventos` na 0.138.0. Retenção sugerida: apagar
 processados com mais de 90 dias, de madrugada — antes disso a tabela serve de **auditoria**
 ("quem alterou o quê e quando", inclusive no Access).
 

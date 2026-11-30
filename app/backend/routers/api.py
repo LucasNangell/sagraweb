@@ -70,6 +70,7 @@ from routers import (
     analise_lab_routes,
     orcamento_routes,
     sync_andamentos_status_routes,
+    sync_eventos_routes,
     letreiro_routes,
     painel_remote_routes,
     painel_terminal_routes,
@@ -982,6 +983,8 @@ app.include_router(sequencia_producao_routes.router, prefix="/api")
 app.include_router(os_fluxo_producao_routes.router, prefix="/api")
 app.include_router(dev_features_routes.router, prefix="/api")
 app.include_router(sync_andamentos_status_routes.router, prefix="/api")
+# Eventos dos clients Access (token próprio no middleware; independe de SYNC_ANDAMENTOS_ENABLED)
+app.include_router(sync_eventos_routes.router, prefix="/api")
 app.include_router(cliente_gabinete_routes.router)
 app.include_router(proof_portal_routes.router, prefix="/api")
 app.include_router(analise_routes.router, prefix="/api")

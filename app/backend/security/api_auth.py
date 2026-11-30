@@ -442,6 +442,22 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
                 content={"detail": "Worker não autorizado."},
             )
 
+        # Clients Access (modSagraSync) — token X-Sagra-Cliente + rede interna, antes das regras de /api/sync/*
+        from security.sync_eventos_auth import (
+            is_sync_eventos_authorized,
+            is_sync_eventos_path,
+        )
+
+        if is_sync_eventos_path(api_path, method):
+            client_ip = resolve_client_ip(request)
+            if is_sync_eventos_authorized(request, client_ip):
+                return await call_next(request)
+            logger.warning("Eventos sync negados: ip=%s path=%s", client_ip, path)
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Cliente de sync não autorizado."},
+            )
+
         if not api_path.startswith("/api/"):
             return await call_next(request)
 

@@ -78,7 +78,7 @@ afeta a tabela local.
 5. Incluir as chamadas da seção 3.
 6. Depurar › Compilar (o módulo não depende de referências DAO/MSXML: usa `CreateObject`).
 
-### 2.4 Formato do envio (contrato do endpoint, ainda a criar na API)
+### 2.4 Formato do envio (contrato do endpoint `POST /api/sync/eventos`)
 
 `POST {SAGRA_URL_EVENTOS}` (ex.: `/api/sync/eventos`), cabeçalho `X-Sagra-Cliente: <token>`:
 
@@ -104,6 +104,27 @@ afeta a tabela local.
   (plano, seção 5.2). Os do bloco `cliente` são de quem enviou o lote.
 - O endpoint deve aceitar só a rede interna (`security/api_auth.py`/nginx) e validar `banco`,
   `tabela`, `operacao` e o formato da `chave`.
+
+**Implementado (0.138.0):** `app/backend/routers/sync_eventos_routes.py`,
+`services/sync_eventos_service.py` e `security/sync_eventos_auth.py`; testes em
+`tests/test_sync_eventos.py`. Tabela criada em DEV e PROD por `deploy/sql/create_sync_eventos.sql`.
+
+- **Token:** `SAGRA_SYNC_CLIENTE_TOKEN` no `.env` do servidor, com o mesmo valor de
+  `SAGRA_TOKEN_CLIENTE` no módulo. Sem o token configurado o endpoint responde `401` (desligado).
+- **Rede:** só IP privado/loopback (resolvido como no resto da API, atrás do nginx).
+- A liberação fica no `APIAccessMiddleware`, **antes** das regras de `/api/sync/*` (MASTER_IP e
+  `503` com `SYNC_ANDAMENTOS_ENABLED=false`); as demais rotas `/api/sync/*` continuam iguais.
+- **Respostas:** `200 {"ok":true,"recebidos","gravados","duplicados","descartados"}`;
+  `401` token/rede; `422` corpo inválido ou mais de 500 eventos; `503` erro no MySQL (o client
+  reenvia). Eventos inválidos (guid, banco, tabela, operação ou chave) são descartados e vão
+  para o log da API.
+- **Validação da chave:** `Nro/Ano` (`^\d{1,6}/\d{4}$`) para `O` e para `tabProtocolos`/
+  `tabDetalhesServico`; `CodStatus` (`^\d{5,12}-\d{1,4}$`) para `tabAndamento` em `I`/`U`/`D`.
+- Gravação: `INSERT ... ON DUPLICATE KEY UPDATE id = id` (guid único), `origem='cliente_mdb'`,
+  `status='pendente'`. Ainda **não há consumidor**: os eventos se acumulam como auditoria até o
+  sincronizador da seção 5.5 do plano.
+- URL para o módulo: `https://<servidor>/sagra/api/sync/eventos` (o mesmo endereço que os PCs
+  já usam para o SAGRA Web).
 
 ### 2.5 Teste feito
 

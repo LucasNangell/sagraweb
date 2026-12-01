@@ -145,12 +145,14 @@ export default defineConfig(({ mode }) => {
   const apiPort = Number(env.PORT || env.VITE_API_PORT || 8001);
   const apiTarget = `http://127.0.0.1:${apiPort}`;
   const sagraBuildId = createSagraBuildId();
+  const sagraVersion = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8")).version as string;
 
   return {
   envDir: path.join(repoRoot, "config"),
   base: basePath,
   define: {
     "import.meta.env.VITE_SAGRA_BUILD_ID": JSON.stringify(sagraBuildId),
+    "import.meta.env.VITE_SAGRA_VERSION": JSON.stringify(sagraVersion),
   },
   plugins: [
     TanStackRouterVite({

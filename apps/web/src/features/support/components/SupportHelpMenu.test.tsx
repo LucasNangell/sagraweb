@@ -19,7 +19,7 @@ vi.mock("@/api/support", () => ({
   userManualUrl: () => "/manual",
 }));
 
-function renderMenu() {
+function renderMenu(variant: "sidebar-bottom" | "mobile-nav" = "mobile-nav") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -28,7 +28,7 @@ function renderMenu() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <SupportHelpMenu variant="mobile-nav" />
+      <SupportHelpMenu variant={variant} />
     </QueryClientProvider>,
   );
 }
@@ -36,8 +36,21 @@ function renderMenu() {
 describe("SupportHelpMenu tutorial guiado", () => {
   afterEach(() => {
     navigate.mockReset();
+    vi.unstubAllEnvs();
     useGuidedTourStore.getState().stop();
   });
+
+  it.each(["sidebar-bottom", "mobile-nav"] as const)(
+    "exibe a versão no rodapé do menu %s",
+    (variant) => {
+      vi.stubEnv("VITE_SAGRA_VERSION", "1.2.3");
+      renderMenu(variant);
+
+      fireEvent.click(screen.getByRole("button", { name: "Ajuda" }));
+
+      expect(screen.getByText("Versão 1.2.3")).toBeInTheDocument();
+    },
+  );
 
   it("mostra Tutorial guiado e inicia o tour de andamentos", () => {
     renderMenu();

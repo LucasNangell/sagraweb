@@ -28,7 +28,7 @@ param(
     [switch]$CredentialFromStdin,
     [string]$RestartServices = "api,watchdog,sync,monitor,email",
     [string]$PublisherFileName = 'publicar-release-prod.ps1',
-    [int]$TimeoutMin = 15,
+    [int]$TimeoutMin = 25,
     [int]$HeartbeatSec = 15
 )
 
@@ -39,7 +39,8 @@ $requestedServices = @($RestartServices -split ',' | Where-Object { $_ })
 if ($RestartServices -ne 'none' -and (@($requestedServices | Where-Object { $allowedServices -notcontains $_ }).Count -gt 0 -or $requestedServices.Count -eq 0)) {
     throw 'Selecao de servicos invalida.'
 }
-if ($PublisherFileName -notmatch '^publicar-release-(prod|selective-[a-f0-9]{32})\.ps1$') { throw 'Publicador invalido.' }
+# ensaio-zero-downtime.ps1: sobe e derruba a ponte da release (sem tocar Nginx/API).
+if ($PublisherFileName -notmatch '^(publicar-release-(prod|selective-[a-f0-9]{32})|ensaio-zero-downtime)\.ps1$') { throw 'Publicador invalido.' }
 
 $credDir = Join-Path $env:LOCALAPPDATA "SagraWeb"
 $credFile = Join-Path $credDir "publicar-remoto-$RemoteHost.xml"
@@ -268,7 +269,7 @@ $remoteScript = {
 
     Write-Step "5/5 Publicando $ReleaseName"
     if (($RestartServices -split ',') -contains 'api') {
-        Write-Host "  API pode ficar indisponivel por ~1-3 min."
+        Write-Host "  Troca sem queda quando possivel (ponte + Nginx); senao a API fica fora ~1-3 min."
     } else {
         Write-Host "  API nao selecionada: codigo anterior permanece em execucao." -ForegroundColor Yellow
     }

@@ -102,9 +102,13 @@ describe("apiFetch — sessão e rede", () => {
 
   it("falha de rede vira mensagem clara com code network", async () => {
     const { isNetworkError } = await import("@/lib/sessionEvents");
+    const { setApiRetryDelaysForTests } = await import("@/lib/api");
+    setApiRetryDelaysForTests([0, 0, 0]);
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
 
-    const err = await apiFetch("/os/search").catch((e: unknown) => e);
+    const err = await apiFetch("/os/search")
+      .catch((e: unknown) => e)
+      .finally(() => setApiRetryDelaysForTests(null));
     expect(isNetworkError(err)).toBe(true);
     expect((err as Error).message).toMatch(/conectar ao servidor/i);
   });
@@ -137,5 +141,94 @@ describe("fetchCurrentSession — falha transitória", () => {
       vi.fn().mockResolvedValue({ ok: false, status: 500, statusText: "Error" }),
     );
     await expect(fetchCurrentSession()).rejects.toThrow(/500/);
+  });
+});
+
+describe("apiFetch durante troca de release", () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    const { setApiRetryDelaysForTests } = await import("@/lib/api");
+    setApiRetryDelaysForTests(null);
+  });
+
+  const okJson = (body: unknown) => ({
+    ok: true,
+    status: 200,
+    statusText: "OK",
+    text: async () => JSON.stringify(body),
+  });
+  const gateway = (status: number) => ({
+    ok: false,
+    status,
+    statusText: "Bad Gateway",
+    text: async () => "<html>bad gateway</html>",
+  });
+
+  it("GET repete em 502/503/504 e erro de rede até a API voltar", async () => {
+    const { setApiRetryDelaysForTests } = await import("@/lib/api");
+    setApiRetryDelaysForTests([0, 0, 0]);
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(gateway(502))
+      .mockResolvedValueOnce(gateway(503))
+      .mockResolvedValueOnce(okJson({ ok: 1 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiFetch<{ ok: number }>("/os/search")).resolves.toEqual({ ok: 1 });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("GET desiste depois das tentativas e mostra o erro de sempre", async () => {
+    const { setApiRetryDelaysForTests } = await import("@/lib/api");
+    setApiRetryDelaysForTests([0, 0]);
+    const fetchMock = vi.fn().mockResolvedValue(gateway(504));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiFetch("/os/search")).rejects.toThrow(/504/);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("POST nunca repete (pode já ter gravado)", async () => {
+    const { setApiRetryDelaysForTests } = await import("@/lib/api");
+    setApiRetryDelaysForTests([0, 0, 0]);
+    const fetchMock = vi.fn().mockResolvedValue(gateway(502));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiFetch("/os/1/2026/history", { method: "POST", body: "{}" })).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const netMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", netMock);
+    await expect(apiFetch("/os", { method: "PUT", body: "{}" })).rejects.toThrow();
+    expect(netMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("não repete 500 (erro real do servidor)", async () => {
+    const { setApiRetryDelaysForTests } = await import("@/lib/api");
+    setApiRetryDelaysForTests([0, 0, 0]);
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      statusText: "Error",
+      text: async () => "Internal error",
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(apiFetch("/os/search")).rejects.toThrow(/500/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancelar durante a espera interrompe sem nova tentativa", async () => {
+    const { setApiRetryDelaysForTests } = await import("@/lib/api");
+    setApiRetryDelaysForTests([10_000]);
+    const fetchMock = vi.fn().mockResolvedValue(gateway(502));
+    vi.stubGlobal("fetch", fetchMock);
+    const controller = new AbortController();
+    const pending = apiFetch("/os/search", { signal: controller.signal });
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

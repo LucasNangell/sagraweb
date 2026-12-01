@@ -202,28 +202,82 @@ function buildHttpError(status: number, text: string): ApiRequestError {
   );
 }
 
+/**
+ * Leituras (GET/HEAD) repetem sozinhas quando a API está trocando de release ou o
+ * Nginx reinicia (rede caiu / 502 / 503 / 504). Gravações nunca repetem: o servidor
+ * pode já ter gravado.
+ */
+const DEFAULT_IDEMPOTENT_RETRY_DELAYS_MS = [700, 1500, 3000] as const;
+let idempotentRetryDelaysMs: readonly number[] = DEFAULT_IDEMPOTENT_RETRY_DELAYS_MS;
+
+/** Só para testes: encurta/zera as esperas entre tentativas. */
+export function setApiRetryDelaysForTests(delays: readonly number[] | null): void {
+  idempotentRetryDelaysMs = delays ?? DEFAULT_IDEMPOTENT_RETRY_DELAYS_MS;
+}
+
+export function isRetriableGatewayStatus(status: number): boolean {
+  return status === 502 || status === 503 || status === 504;
+}
+
+function isIdempotentRequest(init?: RequestInit): boolean {
+  const method = (init?.method ?? "GET").toUpperCase();
+  return method === "GET" || method === "HEAD";
+}
+
+function waitBeforeRetry(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export async function apiFetch<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
   const url = apiUrl(path);
-  let res: Response;
-  try {
-    const { headers: initHeaders, ...restInit } = init ?? {};
-  res = await fetch(url, {
-      credentials: "include",
-      ...restInit,
-      headers: {
-        Accept: "application/json",
-        "X-Requested-With": "XMLHttpRequest",
-        ...(initHeaders ?? {}),
-      },
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") {
-      throw err;
+  const retryDelays = isIdempotentRequest(init) ? idempotentRetryDelaysMs : [];
+  let res!: Response;
+  for (let attempt = 0; ; attempt += 1) {
+    const canRetry = attempt < retryDelays.length;
+    try {
+      const { headers: initHeaders, ...restInit } = init ?? {};
+      res = await fetch(url, {
+        credentials: "include",
+        ...restInit,
+        headers: {
+          Accept: "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+          ...(initHeaders ?? {}),
+        },
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        throw err;
+      }
+      if (!canRetry) {
+        throw createApiError(NETWORK_ERROR_MESSAGE, 0, { code: NETWORK_ERROR_CODE });
+      }
+      await waitBeforeRetry(retryDelays[attempt], init?.signal);
+      continue;
     }
-    throw createApiError(NETWORK_ERROR_MESSAGE, 0, { code: NETWORK_ERROR_CODE });
+    if (canRetry && isRetriableGatewayStatus(res.status)) {
+      await res.text().catch(() => "");
+      await waitBeforeRetry(retryDelays[attempt], init?.signal);
+      continue;
+    }
+    break;
   }
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);

@@ -586,6 +586,36 @@ def get_mdb_sync_snapshot() -> dict[str, Any]:
         return {"error": str(exc)[:200]}
 
 
+def mdb_sync_pending() -> int:
+    """Gravações MDB ainda não concluídas (na fila, em execução ou aguardando vaga)."""
+    try:
+        with _MDB_SYNC_QUEUE.mutex:
+            unfinished = int(_MDB_SYNC_QUEUE.unfinished_tasks)
+        with _MDB_OVERFLOW_LOCK:
+            overflow = int(_MDB_OVERFLOW_ACTIVE)
+        return max(0, unfinished) + max(0, overflow)
+    except Exception:
+        return 0
+
+
+def wait_mdb_sync_drained(timeout: float, poll: float = 0.25) -> bool:
+    """Espera a fila de dual-write MDB esvaziar (deploy/desligamento). Não levanta exceção.
+
+    Retorna True quando não sobra nada pendente dentro do prazo.
+    """
+    try:
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        while True:
+            if mdb_sync_pending() <= 0:
+                return True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            time.sleep(min(poll, remaining))
+    except Exception:
+        return mdb_sync_pending() <= 0
+
+
 _MDB_ACCESS_PROBE_INTERVAL_SECONDS = 300.0
 _MDB_ACCESS_LOCK = threading.Lock()
 _MDB_ACCESS_STATE: dict[str, Any] = {

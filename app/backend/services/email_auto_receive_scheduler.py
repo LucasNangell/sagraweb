@@ -21,6 +21,16 @@ def _interval_sec() -> int:
     return _DEFAULT_INTERVAL_SEC
 
 
+def _is_leader() -> bool:
+    """Só o processo líder roda o ciclo (duas instâncias durante o deploy sem queda)."""
+    try:
+        from services.scheduler_leader import is_scheduler_leader
+
+        return is_scheduler_leader()
+    except Exception:
+        return True
+
+
 async def _auto_receive_loop() -> None:
     interval = _interval_sec()
     logger.info(
@@ -29,7 +39,7 @@ async def _auto_receive_loop() -> None:
     )
     while True:
         try:
-            settings = get_auto_receive_settings()
+            settings = get_auto_receive_settings() if _is_leader() else {}
             if settings.get("enabled_os") or settings.get("enabled_sp"):
                 await asyncio.to_thread(run_auto_receive_cycle)
         except asyncio.CancelledError:

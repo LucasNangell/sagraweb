@@ -14,6 +14,16 @@ _started = False
 _lock = threading.Lock()
 
 
+def _is_leader() -> bool:
+    """Só o processo líder roda o ciclo (duas instâncias durante o deploy sem queda)."""
+    try:
+        from services.scheduler_leader import is_scheduler_leader
+
+        return is_scheduler_leader()
+    except Exception:
+        return True
+
+
 async def _reconcile_loop() -> None:
     cfg = reconcile_config()
     interval = cfg["interval_seconds"]
@@ -24,7 +34,7 @@ async def _reconcile_loop() -> None:
     )
     while True:
         try:
-            if cfg["enabled"]:
+            if cfg["enabled"] and _is_leader():
                 await asyncio.to_thread(run_reconcile_cycle)
         except asyncio.CancelledError:
             raise

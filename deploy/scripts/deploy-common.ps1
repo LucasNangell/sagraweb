@@ -1463,6 +1463,8 @@ function Copy-DeployScriptsToProd {
         "deploy-release-prod.bat",
         "fix-config-bom.ps1",
         "publicar-release-prod.ps1",
+        "deploy-zero-downtime.ps1",
+        "ensaio-zero-downtime.ps1",
         "check_release_runtime.py",
         "check_tiff_runtime.py",
         "run-release-tests.ps1"

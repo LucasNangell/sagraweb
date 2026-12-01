@@ -80,6 +80,7 @@ from logging_setup import configure_root_api_logging
 from config_manager import config_manager
 from static_files import (
     SpaStaticFiles,
+    resolve_assets_archive_dir,
     SafeStaticFiles,
     is_spa_frontend,
     resolve_frontend_dir,
@@ -818,6 +819,10 @@ app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(SlowRequestLoggingMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
+# Mais externo: conta HTTP em andamento e atende /health/deploy* (deploy sem queda).
+from services.deploy_drain import DeployDrainMiddleware
+
+app.add_middleware(DeployDrainMiddleware)
 
 # --- ROTAS DE MONITORAMENTO ---
 @app.get("/health/live")
@@ -879,6 +884,11 @@ def health(request: Request):
         if release_info:
             payload["release"] = release_info.get("release")
             payload["deployed_at"] = release_info.get("deployed_at")
+        instance_label = (os.getenv("SAGRA_INSTANCE_LABEL") or "").strip()
+        if instance_label:
+            # Só a instância "ponte" do deploy sem queda define; o script confirma
+            # pelo Nginx para qual processo o tráfego está indo.
+            payload["instance"] = instance_label[:64]
         if _is_direct_loopback_request(request):
             payload.update(_health_runtime_fields())
         return payload
@@ -1005,6 +1015,12 @@ async def startup_bind_realtime_loop():
     from services.support_fix_version import SUPPORT_WS_FIX_VERSION
 
     bind_main_event_loop(asyncio.get_running_loop())
+    try:
+        from services.scheduler_leader import start_scheduler_leader_election
+
+        await asyncio.to_thread(start_scheduler_leader_election)
+    except Exception as exc:
+        logger.warning("Startup: eleição de líder dos agendadores indisponível: %s", exc)
     from services.os_materialized_reconcile_scheduler import (
         start_materialized_reconcile_scheduler,
     )
@@ -1058,6 +1074,33 @@ async def startup_bind_realtime_loop():
         SUPPORT_WS_FIX_VERSION,
         os.getpid(),
     )
+
+
+@app.on_event("shutdown")
+async def shutdown_drain_background_work():
+    """Desligamento: solta os agendadores e dá alguns segundos para a fila MDB terminar."""
+    import asyncio
+
+    try:
+        from services.scheduler_leader import release_scheduler_leadership
+
+        await asyncio.to_thread(release_scheduler_leadership)
+    except Exception as exc:
+        logger.warning("Shutdown: falha ao liberar agendadores: %s", exc)
+    try:
+        from routers.mdb_writer import mdb_sync_pending, wait_mdb_sync_drained
+
+        pending = mdb_sync_pending()
+        if pending:
+            drained = await asyncio.to_thread(wait_mdb_sync_drained, 5.0)
+            logger.info(
+                "Shutdown: fila MDB pendente=%s esvaziada=%s restante=%s",
+                pending,
+                drained,
+                mdb_sync_pending(),
+            )
+    except Exception as exc:
+        logger.warning("Shutdown: falha ao esperar fila MDB: %s", exc)
 
 
 @app.on_event("startup")
@@ -1511,6 +1554,16 @@ if _FRONTEND_DIR and _FRONTEND_DIR.is_dir():
     mount_kwargs = {"directory": str(_FRONTEND_DIR), "html": True}
     if static_cls is SpaStaticFiles and _LEGACY_PORTAL_DIR:
         mount_kwargs["legacy_directory"] = str(_LEGACY_PORTAL_DIR)
+    if static_cls is SpaStaticFiles:
+        try:
+            from config_manager import PROJECT_ROOT as _ROOT_FOR_ARCHIVE
+
+            _archive_dir = resolve_assets_archive_dir(_ROOT_FOR_ARCHIVE)
+            if _archive_dir:
+                mount_kwargs["archive_directory"] = str(_archive_dir)
+                logger.info("SPA: assets de releases anteriores em %s", _archive_dir)
+        except Exception as exc:
+            logger.warning("SPA: arquivo de assets antigos indisponível: %s", exc)
     app.mount("/", static_cls(**mount_kwargs), name="static")
 else:
     logger.error("Diretório frontend ausente em %s", _PROJECT_ROOT / "app" / "frontend")

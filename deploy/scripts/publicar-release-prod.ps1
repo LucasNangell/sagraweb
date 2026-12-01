@@ -21,7 +21,13 @@ param(
     [switch]$InteractiveApi,
     [switch]$AllowNoApiService,
     [string]$RestartServices = "api,watchdog,sync,monitor,email",
-    [int]$HealthWaitSec = 60
+    [int]$HealthWaitSec = 60,
+    # Auto: troca sem queda (ponte + Nginx) quando possivel; senao a tradicional.
+    # ZeroDowntime: so sem queda (aborta sem mexer em nada se nao der). Legacy: tradicional.
+    [ValidateSet("Auto", "ZeroDowntime", "Legacy")]
+    [string]$ApiSwitchMode = "Auto",
+    [int]$BridgePort = 8051,
+    [string]$PublicHost = "cgrafsysvm.redecamara.camara.gov.br"
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,9 +40,12 @@ if ($RestartServices -ne 'none' -and (@($selectedServices | Where-Object { $allo
 }
 
 . "$PSScriptRoot\deploy-common.ps1"
+$zeroDowntimeScript = Join-Path $PSScriptRoot "deploy-zero-downtime.ps1"
+$zeroDowntimeAvailable = Test-Path -LiteralPath $zeroDowntimeScript
+if ($zeroDowntimeAvailable) { . $zeroDowntimeScript }
 
 if (-not $ConfirmProductionSwitch) {
-    throw "Use -ConfirmProductionSwitch (aceita ~1-3 min sem API durante a troca)."
+    throw "Use -ConfirmProductionSwitch (troca a release ativa em producao)."
 }
 
 $ProdPath = Resolve-DeployProdPath -ProdPath $ProdPath
@@ -122,11 +131,189 @@ try {
     else { $env:PYTHONNOUSERSITE = $previousNoUserSite }
 }
 
+function Invoke-PublishRollback {
+    <# Volta current para a release anterior e sobe a API nela. Retorna $true se saudavel. #>
+    if (-not $activeNow -or $activeNow -eq $ReleaseName) {
+        Write-DeployWarn "Sem release anterior conhecida para rollback automatico."
+        return $false
+    }
+    Write-DeployStep "Rollback automatico para $activeNow"
+    try {
+        if (Test-SagraPortListening -Port $port) {
+            Stop-SagraApiForDeploy -ProdPath $ProdPath -FreePortTimeoutSec 10
+        }
+        $rollbackPath = Update-CurrentPointer -ProdPath $ProdPath -ReleaseName $activeNow -ConfirmProductionSwitch
+        Connect-ReleaseToShared -ReleasePath $rollbackPath -SharedRoot $layout.Shared -ProdLocalPath $ProdPath | Out-Null
+        Repair-DeployConfigBom -ProdPath $ProdPath -ReleaseName $activeNow
+        Start-SagraApiForDeploy -CurrentRoot $currentRoot
+        $rollbackHealth = Wait-SagraHealthCheck -ProdPath $ProdPath -TimeoutSec $HealthWaitSec
+        if ($rollbackHealth.Ok) {
+            Write-DeployLog -ProdPath $ProdPath -Level "WARN" -Message "Release $ReleaseName falhou health; rollback automatico para $activeNow OK"
+            return $true
+        }
+        Write-DeployLog -ProdPath $ProdPath -Level "ERROR" -Message "Release $ReleaseName falhou e health do rollback $activeNow tambem falhou: $($rollbackHealth.Body)"
+    } catch {
+        Write-DeployLog -ProdPath $ProdPath -Level "ERROR" -Message "Falha no rollback automatico para ${activeNow}: $_"
+    }
+    return $false
+}
+
+# Troca sem queda: decide antes de entrar em manutencao (nada muda se nao der).
+$useZeroDowntime = $false
+$nginx = $null
+$oldHealth = $null
+if ($restartApi -and $ApiSwitchMode -ne "Legacy") {
+    Write-DeployStep "Troca sem queda: pre-requisitos"
+    $zdReason = $null
+    if (-not $zeroDowntimeAvailable) { $zdReason = "deploy-zero-downtime.ps1 ausente em $PSScriptRoot" }
+    if (-not $zdReason) {
+        $nginx = Get-SagraNginxLayout
+        if (-not $nginx) { $zdReason = "Nginx (nginx.exe/nginx.conf) nao encontrado" }
+    }
+    if (-not $zdReason -and -not $apiServicePresent) { $zdReason = "servico $SagraApiServiceName ausente" }
+    if (-not $zdReason -and $BridgePort -eq $port) { $zdReason = "porta da ponte igual a da API ($port)" }
+    if (-not $zdReason) {
+        $oldHealth = Invoke-ReleaseHealthCheck -Port $port
+        if (-not $oldHealth.Ok) { $zdReason = "API atual fora do ar em $port (nada a preservar)" }
+    }
+    if (-not $zdReason) {
+        if (-not (Initialize-SagraNginxUpstreamInclude -Nginx $nginx -ApiPort $port -ProdPath $ProdPath)) {
+            $zdReason = "nao foi possivel usar include no upstream do Nginx"
+        }
+    }
+    if (-not $zdReason) {
+        $activeUpstream = Get-SagraUpstreamActivePort -Nginx $nginx
+        if ($activeUpstream -ne $port) {
+            # Publicacao anterior deixou o Nginx na ponte; a API em $port esta saudavel.
+            Write-DeployWarn "Nginx estava em 127.0.0.1:$activeUpstream; devolvendo para $port antes de comecar"
+            if (-not (Switch-SagraNginxUpstream -Nginx $nginx -Port $port -ExpectedRelease ([string]$oldHealth.Release) -ProdPath $ProdPath -PublicHost $PublicHost)) {
+                $zdReason = "nao foi possivel devolver o Nginx para $port"
+            }
+        }
+    }
+    if (-not $zdReason -and (Test-SagraPortListening -Port $BridgePort)) {
+        if (-not (Stop-SagraBridge -ProdPath $ProdPath -BridgePort $BridgePort)) {
+            $zdReason = "porta da ponte $BridgePort ocupada por outro processo"
+        }
+    }
+    if ($zdReason) {
+        if ($ApiSwitchMode -eq "ZeroDowntime") {
+            throw "Troca sem queda indisponivel: $zdReason. Nada foi alterado; API atual preservada."
+        }
+        Write-DeployWarn "Troca sem queda indisponivel ($zdReason): usando a troca tradicional (API fica fora ~1 min)."
+    } else {
+        $useZeroDowntime = $true
+        Write-DeployOk "Troca sem queda: ponte em 127.0.0.1:$BridgePort, Nginx via $($nginx.Include)"
+    }
+}
+
 $maintenanceEntered = $false
 try {
     $null = Enter-SystemWatchdogMaintenance -ProdPath $ProdPath -Reason "publicar release $ReleaseName"
     $maintenanceEntered = $true
 
+    $health = $null
+    if ($useZeroDowntime) {
+        $bridgeUp = $false
+        $nginxOnBridge = $false
+        try {
+            # 2) Ponte com a release nova + Nginx para ela (reload gracioso, nada derrubado)
+            Write-DeployStep "2/6 Ponte da release nova (127.0.0.1:$BridgePort)"
+            Save-SagraFrontendAssetsArchive -ProdPath $ProdPath -ActiveRelease $activeNow
+            $requireMdb = if ($oldHealth.Mdb -eq "ok") { "ok" } else { "" }
+            $bridge = Start-SagraBridge -ProdPath $ProdPath -ReleaseName $ReleaseName -BridgePort $BridgePort -RequireMdb $requireMdb
+            if (-not $bridge.Ok) {
+                throw "Ponte da release nova nao ficou saudavel ($($bridge.Error)). Nada foi trocado; API atual preservada. Log: $($bridge.Log)"
+            }
+            $bridgeUp = $true
+            Write-DeployStep "Nginx -> ponte ($BridgePort)"
+            if (-not (Switch-SagraNginxUpstream -Nginx $nginx -Port $BridgePort -ExpectedRelease $ReleaseName -ExpectedInstance $bridge.Label -ProdPath $ProdPath -PublicHost $PublicHost)) {
+                throw "Nginx nao passou para a ponte (continua em $port). Nada foi trocado."
+            }
+            $nginxOnBridge = $true
+
+            # Drenar a API anterior: requisicoes em andamento + fila de gravacao no Access.
+            Write-DeployStep "Drenar e parar a API anterior ($port)"
+            $null = Invoke-SagraApiDrain -Port $port -MdbTimeoutSec 240 -InflightTimeoutSec 90 -ProdPath $ProdPath
+            Stop-SagraApiForDeploy -ProdPath $ProdPath -FreePortTimeoutSec 15
+            Start-Sleep -Seconds 1
+            if (Test-SagraPortListening -Port $port) {
+                throw "Porta $port ainda em uso apos parar $SagraApiServiceName."
+            }
+            Write-DeployOk "API anterior parada; usuarios seguem na ponte"
+
+            # 3) Ativar current -> release
+            Write-DeployStep "3/6 Ativar current"
+            & (Join-Path $PSScriptRoot "activate-release.ps1") `
+                -ReleaseName $ReleaseName `
+                -ProdPath $ProdPath `
+                -ConfirmProductionSwitch `
+                -SkipHealthCheck
+
+            # 4) Config shared -> release + remover BOM
+            Write-DeployStep "4/6 Config (shared + sem BOM)"
+            Connect-ReleaseToShared -ReleasePath $targetRelease -SharedRoot $layout.Shared -ProdLocalPath $ProdPath | Out-Null
+            Repair-DeployConfigBom -ProdPath $ProdPath -ReleaseName $ReleaseName
+
+            # 5) Subir o servico com a release nova
+            Write-DeployStep "5/6 Iniciar API em current\"
+            Start-SagraApiForDeploy -CurrentRoot $currentRoot -InteractiveApi:$InteractiveApi
+
+            # 6) Health do servico; o Nginx so volta para $port com ele saudavel
+            Write-DeployStep "6/6 Health check"
+            $health = Wait-SagraHealthCheck -ProdPath $ProdPath -TimeoutSec $HealthWaitSec `
+                -ExpectedRelease $ReleaseName `
+                -RequireNetworkProcessUser:$apiServicePresent
+            if (-not $health.Ok) {
+                Write-DeployErr "Health falhou: $($health.Body)"
+                Write-Host "  Logs: shared\logs\api\uvicorn_stderr.log" -ForegroundColor Yellow
+                if (Invoke-PublishRollback) {
+                    if (Switch-SagraNginxUpstream -Nginx $nginx -Port $port -ExpectedRelease $activeNow -ProdPath $ProdPath -PublicHost $PublicHost) {
+                        $nginxOnBridge = $false
+                        $null = Stop-SagraBridge -ProdPath $ProdPath -BridgePort $BridgePort -Drain
+                    }
+                } else {
+                    Write-DeployErr "$SagraApiServiceName fora do ar; usuarios continuam atendidos pela ponte em $BridgePort (release $ReleaseName)."
+                }
+                $bridgeUp = $false
+                exit 1
+            }
+            Write-DeployOk "Health: $($health.Body)"
+
+            Write-DeployStep "Nginx -> API nova ($port)"
+            if (-not (Switch-SagraNginxUpstream -Nginx $nginx -Port $port -ExpectedRelease $ReleaseName -ProdPath $ProdPath -PublicHost $PublicHost)) {
+                Write-DeployErr "Nginx continua na ponte $BridgePort (release $ReleaseName). Usuarios atendidos; publique de novo para concluir."
+                $bridgeUp = $false
+                exit 1
+            }
+            $nginxOnBridge = $false
+            Write-DeployStep "Drenar e encerrar a ponte"
+            if (Stop-SagraBridge -ProdPath $ProdPath -BridgePort $BridgePort -Drain) {
+                Write-DeployOk "Ponte encerrada"
+            } else {
+                Write-DeployWarn "Ponte nao encerrou na porta $BridgePort; Nginx ja esta em $port (sem efeito para os usuarios)"
+            }
+            $bridgeUp = $false
+            Write-DeployLog -ProdPath $ProdPath -Message "publicacao sem queda concluida: $ReleaseName"
+        } catch {
+            $zdErr = $_
+            Write-DeployErr "Troca sem queda interrompida: $zdErr"
+            Write-ZdLog -ProdPath $ProdPath -Level "ERROR" -Message "interrompida: $zdErr"
+            if ($nginxOnBridge) {
+                $apiNow = Invoke-ReleaseHealthCheck -Port $port
+                if ($apiNow.Ok -and (Switch-SagraNginxUpstream -Nginx $nginx -Port $port -ExpectedRelease ([string]$apiNow.Release) -ProdPath $ProdPath -PublicHost $PublicHost)) {
+                    $nginxOnBridge = $false
+                } else {
+                    Write-DeployErr "Nginx mantido na ponte $BridgePort ($SagraApiServiceName indisponivel). Usuarios atendidos pela ponte."
+                    $bridgeUp = $false
+                }
+            }
+            if ($bridgeUp -and -not $nginxOnBridge) {
+                $null = Stop-SagraBridge -ProdPath $ProdPath -BridgePort $BridgePort -Drain
+            }
+            throw $zdErr
+        }
+    } else {
     # 2) Parar API somente se porta em uso
     Write-DeployStep "2/6 API"
     if (-not $restartApi) {
@@ -156,7 +343,6 @@ try {
     Connect-ReleaseToShared -ReleasePath $targetRelease -SharedRoot $layout.Shared -ProdLocalPath $ProdPath | Out-Null
     Repair-DeployConfigBom -ProdPath $ProdPath -ReleaseName $ReleaseName
 
-    $health = $null
     if ($restartApi) {
         # 5) Subir API
         Write-DeployStep "5/6 Iniciar API em current\"
@@ -171,34 +357,14 @@ try {
         Write-DeployErr "Health falhou: $($health.Body)"
         Write-Host "  Logs: $currentRoot\logs\api\uvicorn_stderr.log" -ForegroundColor Yellow
         Write-Host "  (tambem shared\logs\api\uvicorn_stderr.log se a API for servico)" -ForegroundColor Yellow
-        if ($activeNow -and $activeNow -ne $ReleaseName) {
-            Write-DeployStep "Rollback automatico para $activeNow"
-            try {
-                if (Test-SagraPortListening -Port $port) {
-                    Stop-SagraApiForDeploy -ProdPath $ProdPath -FreePortTimeoutSec 10
-                }
-                $rollbackPath = Update-CurrentPointer -ProdPath $ProdPath -ReleaseName $activeNow -ConfirmProductionSwitch
-                Connect-ReleaseToShared -ReleasePath $rollbackPath -SharedRoot $layout.Shared -ProdLocalPath $ProdPath | Out-Null
-                Repair-DeployConfigBom -ProdPath $ProdPath -ReleaseName $activeNow
-                Start-SagraApiForDeploy -CurrentRoot $currentRoot
-                $rollbackHealth = Wait-SagraHealthCheck -ProdPath $ProdPath -TimeoutSec $HealthWaitSec
-                if ($rollbackHealth.Ok) {
-                    Write-DeployLog -ProdPath $ProdPath -Level "WARN" -Message "Release $ReleaseName falhou health; rollback automatico para $activeNow OK"
-                } else {
-                    Write-DeployLog -ProdPath $ProdPath -Level "ERROR" -Message "Release $ReleaseName falhou e health do rollback $activeNow tambem falhou: $($rollbackHealth.Body)"
-                }
-            } catch {
-                Write-DeployLog -ProdPath $ProdPath -Level "ERROR" -Message "Falha no rollback automatico para ${activeNow}: $_"
-            }
-        } else {
-            Write-DeployWarn "Sem release anterior conhecida para rollback automatico."
-        }
+        $null = Invoke-PublishRollback
         exit 1
     }
         Write-DeployOk "Health: $($health.Body)"
     } else {
         Write-DeployWarn "API nao reiniciada: processo anterior permanece em execucao. Health da nova versao e rollback automatico nao foram verificados."
         Write-DeployWarn "Frontend e servicos reiniciados podem nao ser compativeis com a API anterior. Reinicie a API para concluir a atualizacao."
+    }
     }
 
     # Atualiza o processo do watchdog para o codigo da nova release enquanto o

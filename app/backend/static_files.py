@@ -85,6 +85,35 @@ def resolve_frontend_dir(project_root: Path) -> Path | None:
     return None
 
 
+ASSETS_ARCHIVE_DIRNAME = "frontend_assets_archive"
+
+
+def resolve_assets_archive_dir(project_root: Path) -> Path | None:
+    """Arquivo morto de assets de releases anteriores (shared/frontend_assets_archive).
+
+    Quem abriu o sistema antes da troca de release ainda pede os chunks antigos
+    (lazy import). Sem eles o React mostra erro de carregamento. O deploy copia os
+    assets da release ativa para cá antes de trocar; aqui só lemos.
+    ``SAGRA_ASSETS_ARCHIVE_DIR`` sobrepõe o caminho.
+    """
+    import os
+
+    try:
+        override = (os.getenv("SAGRA_ASSETS_ARCHIVE_DIR") or "").strip()
+        if override:
+            path = Path(override)
+            return path if path.is_dir() else None
+        root = Path(project_root)
+        # releases/<nome> -> ../../shared ; current (sem resolver junction) -> ../shared
+        for shared in (root.parent.parent / "shared", root.parent / "shared"):
+            candidate = shared / ASSETS_ARCHIVE_DIRNAME
+            if candidate.is_dir():
+                return candidate
+    except Exception:
+        return None
+    return None
+
+
 def resolve_legacy_portal_dir(project_root: Path) -> Path | None:
     """Pasta com client_pt.html (legado), usada quando o frontend ativo é SPA."""
     legacy = project_root / "app" / "frontend" / "legacy"
@@ -188,10 +217,40 @@ class SafeStaticFiles(StaticFiles):
 class SpaStaticFiles(SafeStaticFiles):
     """Arquivos estáticos com fallback para index.html (rotas do React Router)."""
 
-    def __init__(self, *args, legacy_directory: str | None = None, **kwargs):
+    def __init__(
+        self,
+        *args,
+        legacy_directory: str | None = None,
+        archive_directory: str | None = None,
+        **kwargs,
+    ):
         self._legacy_directory = Path(legacy_directory) if legacy_directory else None
         self._legacy_static: SafeStaticFiles | None = None
+        self._archive_directory = Path(archive_directory) if archive_directory else None
+        self._archive_static: SafeStaticFiles | None = None
         super().__init__(*args, **kwargs)
+
+    def _archive_files(self) -> SafeStaticFiles | None:
+        if not self._archive_directory or not self._archive_directory.is_dir():
+            return None
+        if self._archive_static is None:
+            self._archive_static = SafeStaticFiles(directory=str(self._archive_directory))
+        return self._archive_static
+
+    async def _try_archive(self, norm: str, scope):
+        """Chunk de release anterior (assets/...) que não existe mais na release ativa."""
+        try:
+            if not norm.lower().startswith("assets/"):
+                return None
+            archive = self._archive_files()
+            if not archive:
+                return None
+            response = await archive.get_response(norm, scope)
+            if getattr(response, "status_code", 200) != 200:
+                return None
+            return response
+        except Exception:
+            return None
 
     def _legacy_files(self) -> SafeStaticFiles | None:
         if not self._legacy_directory or not self._legacy_directory.is_dir():
@@ -236,6 +295,9 @@ class SpaStaticFiles(SafeStaticFiles):
             legacy_resp = await self._try_legacy(norm, scope)
             if legacy_resp is not None:
                 return self._finalize_static_response(norm, legacy_resp)
+            archived = await self._try_archive(norm, scope)
+            if archived is not None:
+                return self._finalize_static_response(norm, archived)
             if norm and "." in Path(norm).name:
                 raise
             return await super().get_response("index.html", scope)
@@ -244,6 +306,9 @@ class SpaStaticFiles(SafeStaticFiles):
             legacy_resp = await self._try_legacy(norm, scope)
             if legacy_resp is not None:
                 return self._finalize_static_response(norm, legacy_resp)
+            archived = await self._try_archive(norm, scope)
+            if archived is not None:
+                return self._finalize_static_response(norm, archived)
             if norm and "." in Path(norm).name:
                 return response
             return await super().get_response("index.html", scope)

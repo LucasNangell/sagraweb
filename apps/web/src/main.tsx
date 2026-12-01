@@ -7,6 +7,7 @@ import { AuthBootstrap } from "@/components/auth/AuthBootstrap";
 import { PwaProvider } from "@/components/pwa/PwaUpdatePrompt";
 import { AppErrorBoundary } from "@/components/ui/AppErrorBoundary";
 import { AppToastHost } from "@/components/ui/AppToastHost";
+import { installChunkReloadHandler } from "@/lib/chunkReload";
 import { queryClient } from "@/lib/query-client";
 import { routeTree } from "./routeTree.gen";
 import "./index.css";
@@ -41,6 +42,8 @@ declare module "@tanstack/react-router" {
     router: typeof router;
   }
 }
+
+installChunkReloadHandler();
 
 const rootEl = document.getElementById("root");
 if (!rootEl) {

@@ -51,7 +51,7 @@ if ($nginx) {
     Assert-Ensaio ($hasInclude -or $oneServer) "upstream sagra_backend convertivel para include (include ja ativo: $hasInclude)"
 }
 $viaNginx = Get-SagraNginxHealth -PublicHost $PublicHost
-Assert-Ensaio ($viaNginx -and [string]$viaNginx.status -eq "ok") "Health pelo Nginx (https://$PublicHost/sagra/health): release=$($viaNginx.release)"
+Assert-Ensaio ($viaNginx -and [string]$viaNginx.status -eq "ok") "Health pelo Nginx (https://$PublicHost/health): release=$($viaNginx.release)"
 
 # 2) API atual
 $old = Invoke-ReleaseHealthCheck -Port $port

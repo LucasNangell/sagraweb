@@ -157,9 +157,9 @@ function Initialize-SagraNginxUpstreamInclude {
 }
 
 function Get-SagraNginxHealth {
-    <# /sagra/health pelo Nginx (HTTPS no proprio servidor). Retorna objeto ou $null. #>
+    <# /health pelo Nginx (location / -> sagra_backend; /sagra/health cai no SPA). Retorna objeto ou $null. #>
     param([string]$PublicHost = "cgrafsysvm.redecamara.camara.gov.br", [int]$TimeoutSec = 5)
-    $url = "https://$PublicHost/sagra/health?zd=" + [guid]::NewGuid().ToString("N")
+    $url = "https://$PublicHost/health?zd=" + [guid]::NewGuid().ToString("N")
     $prevCb = [System.Net.ServicePointManager]::ServerCertificateValidationCallback
     $prevProto = [System.Net.ServicePointManager]::SecurityProtocol
     try {
@@ -239,7 +239,7 @@ function Switch-SagraNginxUpstream {
     if ($test.Ok -and $reload.Ok) {
         $serving = Wait-SagraNginxServing -ExpectedRelease $ExpectedRelease -ExpectedInstance $ExpectedInstance -PublicHost $PublicHost
         if ($serving.Ok) {
-            Write-DeployOk "Nginx -> 127.0.0.1:$Port (confirmado pelo /sagra/health)"
+            Write-DeployOk "Nginx -> 127.0.0.1:$Port (confirmado pelo /health via Nginx)"
             Write-ZdLog -ProdPath $ProdPath -Message "nginx upstream -> $Port"
             return $true
         }

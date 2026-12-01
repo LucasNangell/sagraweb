@@ -2333,18 +2333,104 @@ def check_vinculo_replicacao(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+def _ponto_vinculo(criado_por: Optional[str]) -> Optional[str]:
+    return format_ponto("".join(filter(str.isdigit, criado_por or ""))) or None
+
+
+def _pares_vinculo_validados(
+    id: int,
+    ano: int,
+    numero: Optional[int],
+    ano_b: Optional[int],
+    req: "VinculoRequest | VinculoNovaOsRequest",
+) -> list:
+    """Pares andamento+setor do grupo; exige ao menos um quando nenhuma OS tem grupo.
+
+    numero/ano_b = None quando a outra OS ainda vai ser criada (sem grupo).
+    """
+    from services.os_vinculo_grupo_service import (
+        get_grupo_id_for_os,
+        normalize_andamentos_input,
+    )
+
+    andamentos_payload = [item.model_dump() for item in (req.andamentos or [])]
+    pares = normalize_andamentos_input(andamentos_payload, req.situacao, req.setor)
+    grupo_a = get_grupo_id_for_os(id, ano)
+    grupo_b = get_grupo_id_for_os(numero, ano_b) if numero is not None else None
+    if grupo_a is None and grupo_b is None and not pares:
+        raise HTTPException(
+            status_code=400,
+            detail="Informe ao menos um andamento e setor para definir o comportamento do grupo.",
+        )
+    return pares
+
+
+def _inserir_vinculo_cursor(
+    cursor,
+    *,
+    id: int,
+    ano: int,
+    numero: int,
+    ano_b: int,
+    req: "VinculoRequest | VinculoNovaOsRequest",
+    pares: list,
+) -> None:
+    """Grava tabOSVinculadas (só MySQL), grupo e auditoria do vínculo."""
+    from services.os_vinculo_grupo_service import (
+        assign_grupo_to_component,
+        resolve_grupo_for_new_vinculo,
+    )
+
+    grupo_id = resolve_grupo_for_new_vinculo(
+        id,
+        ano,
+        numero,
+        ano_b,
+        req.situacao,
+        req.setor,
+        req.criado_por,
+        andamentos=pares,
+        cursor=cursor,
+    )
+    cursor.execute(
+        """
+        INSERT INTO tabOSVinculadas
+            (os_principal_numero, os_principal_ano, os_vinculada_numero, os_vinculada_ano, grupo_id)
+        VALUES (%s,%s,%s,%s,%s)
+        """,
+        (id, ano, numero, ano_b, grupo_id),
+    )
+    assign_grupo_to_component(id, ano, grupo_id, cursor=cursor)
+    log_vinculo_added(
+        cursor,
+        nro=id,
+        ano=ano,
+        vinculo_nro=numero,
+        vinculo_ano=ano_b,
+        ponto=_ponto_vinculo(req.criado_por),
+    )
+
+
+def _sync_observ_vinculo_mdb(nro: int, ano: int) -> None:
+    """Só o Observ (nota "Grupo de OS's") vai para o MDB; o vínculo fica no MySQL."""
+
+    def _sync() -> None:
+        from .mdb_writer import sync_os_from_mysql_to_mdb
+
+        sync_os_from_mysql_to_mdb(nro, ano, det_fields={"Observ"})
+
+    _dispatch_mdb_sync("os_vinculo_observ", _sync, nro=nro, ano=ano)
+
+
 @router.post("/os/{ano}/{id}/vincular", response_model=StatusResponse)
 def create_vinculo(ano: int, id: int, req: VinculoRequest):
-    """Cria vínculo entre a OS (id, ano) e (req.numero, req.ano)."""
-    try:
-        from services.os_vinculo_grupo_service import (
-            assign_grupo_to_component,
-            get_grupo_id_for_os,
-            normalize_andamentos_input,
-            resolve_grupo_for_new_vinculo,
-        )
+    """Cria vínculo entre a OS (id, ano) e (req.numero, req.ano).
 
+    Como o Access, põe a nota "Grupo de OS's" no Observ da OS vinculada.
+    """
+    try:
         from services.os_protocolo_guard import OsProtocoloGuardError, normalize_ano
+        from services.os_vinculo_observ_service import aplicar_nota_grupo_cursor
 
         try:
             ano = normalize_ano(ano)
@@ -2368,52 +2454,24 @@ def create_vinculo(ano: int, id: int, req: VinculoRequest):
         if dup:
             raise HTTPException(status_code=409, detail="Vínculo já existe.")
 
-        andamentos_payload = [item.model_dump() for item in (req.andamentos or [])]
-        pares = normalize_andamentos_input(
-            andamentos_payload, req.situacao, req.setor
-        )
-        grupo_a = get_grupo_id_for_os(id, ano)
-        grupo_b = get_grupo_id_for_os(req.numero, req.ano)
-        if grupo_a is None and grupo_b is None:
-            if not pares:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Informe ao menos um andamento e setor para definir o comportamento do grupo.",
-                )
+        pares = _pares_vinculo_validados(id, ano, req.numero, req.ano, req)
 
-        # Insert canonical direction as provided
         def transaction_logic(cursor):
-            grupo_id = resolve_grupo_for_new_vinculo(
-                id,
-                ano,
-                req.numero,
-                req.ano,
-                req.situacao,
-                req.setor,
-                req.criado_por,
-                andamentos=pares,
-                cursor=cursor,
+            _inserir_vinculo_cursor(
+                cursor, id=id, ano=ano, numero=req.numero, ano_b=req.ano, req=req, pares=pares
             )
-            cursor.execute(
-                """
-                INSERT INTO tabOSVinculadas
-                    (os_principal_numero, os_principal_ano, os_vinculada_numero, os_vinculada_ano, grupo_id)
-                VALUES (%s,%s,%s,%s,%s)
-                """,
-                (id, ano, req.numero, req.ano, grupo_id),
-            )
-            assign_grupo_to_component(id, ano, grupo_id, cursor=cursor)
-            log_vinculo_added(
+            return aplicar_nota_grupo_cursor(
                 cursor,
-                nro=id,
-                ano=ano,
-                vinculo_nro=req.numero,
-                vinculo_ano=req.ano,
-                ponto=format_ponto(''.join(filter(str.isdigit, req.criado_por or ''))) or None,
+                alvo_nro=req.numero,
+                alvo_ano=req.ano,
+                atual_nro=id,
+                atual_ano=ano,
+                ponto=_ponto_vinculo(req.criado_por),
             )
-            return {"status": "ok"}
 
-        db.execute_transaction([transaction_logic])
+        observ_alterado = db.execute_transaction([transaction_logic])[0]
+        if observ_alterado:
+            _sync_observ_vinculo_mdb(req.numero, req.ano)
         return StatusResponse(status="ok")
     except HTTPException:
         raise
@@ -2422,6 +2480,93 @@ def create_vinculo(ano: int, id: int, req: VinculoRequest):
     except Exception as e:
         logger.error(f"Error creating vinculo: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+class VinculoNovaOsRequest(BaseModel):
+    """Cria uma OS a partir da atual já vinculada a ela (Desmembrar do Access)."""
+
+    usuario: str
+    situacao: Optional[str] = None
+    setor: Optional[str] = None
+    criado_por: Optional[str] = None
+    andamentos: Optional[List[VinculoGrupoAndamento]] = None
+
+
+@router.post("/os/{ano}/{id}/vincular/nova-os", response_model=DuplicateOsResponse)
+def create_vinculo_nova_os(ano: int, id: int, req: VinculoNovaOsRequest):
+    """Duplica a OS como o Access (nota "Grupo de OS's" no Observ) e vincula as duas.
+
+    A OS nova vai inteira para o MDB (como Duplicar); o vínculo fica só no MySQL.
+    """
+    try:
+        from services.os_duplicate_service import duplicate_os_sql
+        from services.os_protocolo_guard import OsProtocoloGuardError, normalize_ano
+        from services.os_vinculo_observ_service import nota_grupo_os
+
+        try:
+            ano = normalize_ano(ano)
+        except OsProtocoloGuardError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not (req.usuario or "").strip():
+            raise HTTPException(status_code=400, detail="Usuário obrigatório.")
+        if not req.criado_por:
+            req.criado_por = req.usuario
+
+        pares = _pares_vinculo_validados(id, ano, None, None, req)
+
+        def transaction_logic(cursor):
+            dup = duplicate_os_sql(
+                source_nro=id,
+                source_ano=ano,
+                usuario=req.usuario,
+                obs_andamento=f"Desmembrado da OS {id}/{ano}",
+                cursor=cursor,
+                como_access=True,
+                nota_observ_fn=lambda nro, ano_novo: nota_grupo_os(id, ano, nro, ano_novo),
+            )
+            _inserir_vinculo_cursor(
+                cursor,
+                id=id,
+                ano=ano,
+                numero=dup.new_id,
+                ano_b=dup.new_year,
+                req=req,
+                pares=pares,
+            )
+            return dup
+
+        dup = db.execute_transaction([transaction_logic])[0]
+
+        _broadcast_os_system_update(dup.new_id, dup.new_year, "os_created")
+
+        def _sync_nova_os_to_mdb() -> None:
+            from .mdb_writer import sync_os_from_mysql_to_mdb
+
+            sync_os_from_mysql_to_mdb(
+                dup.new_id,
+                dup.new_year,
+                sync_andamentos=True,
+                cod_statuses=[dup.cod_status],
+                nova_os=True,
+            )
+
+        _dispatch_mdb_sync(
+            "os_vinculo_nova_os",
+            _sync_nova_os_to_mdb,
+            cod_status=dup.cod_status,
+            nro=dup.new_id,
+            ano=dup.new_year,
+        )
+        return DuplicateOsResponse(new_id=dup.new_id, new_year=dup.new_year)
+    except HTTPException:
+        raise
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except Exception as e:
+        logger.error("Error creating vinculo nova OS: %s", e)
+        raise HTTPException(status_code=500, detail="Não foi possível criar a OS vinculada.") from e
 
 
 @router.delete("/os/{ano}/{id}/vinculo/{v_num}/{v_ano}", response_model=StatusResponse)

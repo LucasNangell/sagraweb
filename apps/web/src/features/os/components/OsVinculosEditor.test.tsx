@@ -8,6 +8,8 @@ import type { OsSearchRow } from "../types";
 const fetchOsVinculos = vi.fn();
 const fetchOsVinculoGrupoConfig = vi.fn();
 const createOsVinculo = vi.fn();
+const createOsVinculoNovaOs = vi.fn();
+const canMock = vi.fn((key: string) => key !== "__none__");
 const updateOsVinculoGrupoAndamentos = vi.fn();
 const deleteOsVinculo = vi.fn();
 const fetchProtocoloLookup = vi.fn();
@@ -17,6 +19,7 @@ vi.mock("@/api/os", () => ({
   fetchOsVinculoGrupoConfig: (...args: unknown[]) =>
     fetchOsVinculoGrupoConfig(...args),
   createOsVinculo: (...args: unknown[]) => createOsVinculo(...args),
+  createOsVinculoNovaOs: (...args: unknown[]) => createOsVinculoNovaOs(...args),
   updateOsVinculoGrupoAndamentos: (...args: unknown[]) =>
     updateOsVinculoGrupoAndamentos(...args),
   deleteOsVinculo: (...args: unknown[]) => deleteOsVinculo(...args),
@@ -40,6 +43,10 @@ vi.mock("@/features/auth/authStore", () => ({
     sel({ user: { ponto: 1234 } }),
 }));
 
+vi.mock("@/features/auth/useAccessControl", () => ({
+  useAccessControl: () => ({ can: (key: string) => canMock(key) }),
+}));
+
 const row: OsSearchRow = { nr_os: 100, ano: 2026 };
 
 function renderEditor() {
@@ -58,6 +65,8 @@ describe("OsVinculosEditor", () => {
     fetchOsVinculos.mockReset();
     fetchOsVinculoGrupoConfig.mockReset();
     createOsVinculo.mockReset();
+    createOsVinculoNovaOs.mockReset();
+    canMock.mockImplementation(() => true);
     updateOsVinculoGrupoAndamentos.mockReset();
     deleteOsVinculo.mockReset();
     fetchProtocoloLookup.mockReset();
@@ -107,5 +116,50 @@ describe("OsVinculosEditor", () => {
     expect(screen.getByTestId("os-vincular-save-andamentos")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("os-vincular-add-andamento"));
     expect(screen.getByTestId("os-vincular-andamento-2")).toBeInTheDocument();
+  });
+
+  it("cria nova OS vinculada com os pares do grupo", async () => {
+    fetchOsVinculoGrupoConfig.mockResolvedValue({
+      grupo_id: 9,
+      membros: [],
+      andamentos: [{ situacao: "Recebido", setor: "SEFOC" }],
+    });
+    createOsVinculoNovaOs.mockResolvedValue({ new_id: 101, new_year: 2026 });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderEditor();
+    await waitFor(() => {
+      expect(screen.getAllByLabelText(/Andamento/)[0]).toHaveValue("Recebido");
+    });
+    fireEvent.click(screen.getByTestId("os-vincular-nova-os"));
+    await waitFor(() => {
+      expect(createOsVinculoNovaOs).toHaveBeenCalledWith(2026, 100, {
+        usuario: "1234",
+        andamentos: [{ situacao: "Recebido", setor: "SEFOC" }],
+        criado_por: "1234",
+      });
+    });
+    expect(createOsVinculo).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it("sem par andamento+setor não cria a OS", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderEditor();
+    await waitFor(() => {
+      expect(screen.getByTestId("os-vincular-nova-os")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("os-vincular-nova-os"));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(createOsVinculoNovaOs).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it("esconde o botão sem permissão de duplicar", async () => {
+    canMock.mockImplementation((key) => key !== "ctx_duplicar_os");
+    renderEditor();
+    await waitFor(() => {
+      expect(screen.getByText("Nenhuma vinculação.")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("os-vincular-nova-os")).not.toBeInTheDocument();
   });
 });

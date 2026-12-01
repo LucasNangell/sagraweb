@@ -972,3 +972,34 @@ def log_midia_changed(
         return
     ensure_audit_table(cursor)
     insert_entries(cursor, entries)
+
+
+def log_observ_grupo(
+    cursor,
+    *,
+    nro: int,
+    ano: int,
+    antes: str,
+    depois: str,
+    ponto: Optional[str] = None,
+    origem: str = "API",
+) -> None:
+    """Registra a nota "Grupo de OS's" incluída no Observ ao vincular."""
+    ensure_audit_table(cursor)
+    insert_entries(
+        cursor,
+        [
+            _entry(
+                nro=nro,
+                ano=ano,
+                acao="UPDATE",
+                entidade="detalhes",
+                campo="Observ",
+                ponto=ponto,
+                origem=origem,
+                descricao="Nota de grupo de OS incluída no Observ (vínculo)",
+                valor_anterior=antes,
+                valor_novo=depois,
+            )
+        ],
+    )

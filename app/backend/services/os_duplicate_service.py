@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from database import db
 from services.os_numeracao import (
@@ -92,6 +92,7 @@ def duplicate_os_sql(
     entreg_data: Optional[date | str] = None,
     cursor: Any = None,
     como_access: bool = True,
+    nota_observ_fn: Optional[Callable[[int, int], str]] = None,
 ) -> DuplicateOsResult:
     """
     Duplica OS. Se `cursor` for passado, usa a transação externa;
@@ -100,7 +101,8 @@ def duplicate_os_sql(
     Número: maior do ano na faixa entre MySQL e MDB + 1 (Papelaria a partir de 5001).
     DataEntrada = hoje. Com `como_access` (Duplicar da tela), faz o que o Access faz:
     nota "Repetição da OS X/AA" no início da Observ e limpa responsável, prazo,
-    data e período de entrega.
+    data e período de entrega. `nota_observ_fn(novo_nro, novo_ano)` troca a nota
+    (ex.: "Grupo de OS's" ao criar OS vinculada, intDuplicarDesmembrarOS = 2).
     """
     source_nro = int(source_nro)
     source_ano = int(source_ano)
@@ -169,7 +171,11 @@ def duplicate_os_sql(
         )
 
         if como_access:
-            nota = nota_repeticao(source_nro, source_ano)
+            nota = (
+                nota_observ_fn(new_id, current_year)
+                if nota_observ_fn is not None
+                else nota_repeticao(source_nro, source_ano)
+            )
             cur.execute(
                 """
                 UPDATE tabDetalhesServico

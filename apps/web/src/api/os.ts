@@ -757,6 +757,29 @@ export async function createOsVinculo(
   });
 }
 
+/** Cria OS a partir da (id, ano) já vinculada a ela, com a nota "Grupo de OS's" no Observ. */
+export async function createOsVinculoNovaOs(
+  ano: number,
+  id: number,
+  options: {
+    usuario: string;
+    andamentos?: { situacao: string; setor: string }[];
+    criado_por?: string;
+  },
+): Promise<{ new_id: number; new_year: number }> {
+  return apiFetch(`/os/${ano}/${id}/vincular/nova-os`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      usuario: options.usuario,
+      situacao: options.andamentos?.[0]?.situacao,
+      setor: options.andamentos?.[0]?.setor,
+      andamentos: options.andamentos,
+      criado_por: options.criado_por,
+    }),
+  });
+}
+
 export async function updateOsVinculoGrupoAndamentos(
   ano: number,
   id: number,

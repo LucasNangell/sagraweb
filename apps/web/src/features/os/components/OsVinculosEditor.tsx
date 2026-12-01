@@ -6,6 +6,7 @@ import { useSetoresLookup, useSituacoesLookup } from "@/api/hooks/useAuxLookups"
 import { fetchProtocoloLookup } from "@/api/email";
 import {
   createOsVinculo,
+  createOsVinculoNovaOs,
   deleteOsVinculo,
   fetchOsVinculoGrupoConfig,
   fetchOsVinculos,
@@ -13,6 +14,7 @@ import {
 } from "@/api/os";
 import { queryKeys } from "@/api/query-keys";
 import { useAuthStore } from "@/features/auth/authStore";
+import { useAccessControl } from "@/features/auth/useAccessControl";
 import { homeTestIds } from "@/lib/testId";
 import {
   OS_ANO_MAX,
@@ -55,6 +57,8 @@ function toDraftPairs(andamentos: OsVinculoGrupoAndamento[]): DraftPair[] {
 export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProps) {
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
+  const { can } = useAccessControl();
+  const canCriarNovaOs = can("ctx_duplicar_os");
   const formId = useId();
   const [numero, setNumero] = useState("");
   const [vAno, setVAno] = useState("");
@@ -124,6 +128,22 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
       queryKey: queryKeys.os.vinculoGrupo(ano, id),
     });
   };
+
+  const novaOsMutation = useMutation({
+    mutationFn: (andamentos: OsVinculoGrupoAndamento[]) => {
+      const ponto = user?.ponto != null ? String(user.ponto) : "";
+      return createOsVinculoNovaOs(ano, id, {
+        usuario: ponto,
+        andamentos,
+        criado_por: ponto || undefined,
+      });
+    },
+    onSuccess: (data) => {
+      invalidate();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.os.searchPrefix });
+      toast.success(`OS ${data.new_id}/${data.new_year} criada e vinculada.`);
+    },
+  });
 
   const addMutation = useMutation({
     mutationFn: ({
@@ -213,6 +233,30 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
       });
     } catch (e) {
       toast.error(`Erro ao vincular: ${e instanceof Error ? e.message : "falha"}`,);
+    }
+  };
+
+  const handleNovaOs = async () => {
+    if (user?.ponto == null) {
+      toast.warning("Usuário sem ponto identificado.");
+      return;
+    }
+    if (!grupoId && completePairs.length === 0) {
+      toast.warning("Informe ao menos um andamento e setor que definem o comportamento do grupo.",);
+      return;
+    }
+    if (
+      !window.confirm(
+        `Criar uma nova OS a partir da ${id}/${ano} e vincular as duas?`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await persistAndamentosIfNeeded();
+      await novaOsMutation.mutateAsync(completePairs);
+    } catch (e) {
+      toast.error(`Erro ao criar OS vinculada: ${e instanceof Error ? e.message : "falha"}`,);
     }
   };
 
@@ -397,6 +441,24 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
             <p className="mt-1 text-xs text-neutral-600">
               OS {vinculoPair.os}/{vinculoPair.ano} encontrada.
             </p>
+          ) : null}
+          {canCriarNovaOs ? (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded border border-dashed border-sagra-border p-2">
+              <p className="text-xs text-neutral-600">
+                Ou crie uma nova OS a partir da {id}/{ano}, já vinculada a ela
+                (nota "Grupo de OS's" no Observ).
+              </p>
+              <button
+                type="button"
+                disabled={novaOsMutation.isPending || saveAndamentosMutation.isPending}
+                onClick={() => void handleNovaOs()}
+                className="sagra-btn sagra-btn--secondary sagra-btn--md inline-flex items-center gap-1"
+                data-testid={homeTestIds.osVincularNovaOs}
+              >
+                <Plus className="size-3.5" aria-hidden />
+                {novaOsMutation.isPending ? "Criando..." : "Criar nova OS vinculada"}
+              </button>
+            </div>
           ) : null}
         </>
       ) : null}

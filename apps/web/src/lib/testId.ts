@@ -185,6 +185,7 @@ export const homeTestIds = {
   osVincularRoot: "os-vincular-root",
   osVincularClose: "os-vincular-close",
   osVincularConfirm: "os-vincular-confirm",
+  osVincularNovaOs: "os-vincular-nova-os",
   osVincularCancel: "os-vincular-cancel",
   osVincularAddAndamento: "os-vincular-add-andamento",
   osVincularSaveAndamentos: "os-vincular-save-andamentos",

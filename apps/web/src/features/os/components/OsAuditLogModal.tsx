@@ -12,6 +12,8 @@ import {
   formatAuditActionLabel,
   formatAuditClientIp,
   formatAuditEventDate,
+  formatAuditOriginSummary,
+  isAccessAuditOrigem,
   resolveAuditDetailText,
   splitAuditTextWithUrls,
 } from "../auditLogFormat";
@@ -127,6 +129,15 @@ export function OsAuditLogModal({ row, open, onClose }: OsAuditLogModalProps) {
                     </td>
                     <td className="break-words px-3 py-2 font-medium text-secondary-blue">
                       {formatAuditActionLabel(entry.acao)}
+                      <span
+                        className={
+                          isAccessAuditOrigem(entry.origem)
+                            ? "block text-xs font-normal text-amber-700"
+                            : "block text-xs font-normal text-neutral-500"
+                        }
+                      >
+                        {formatAuditOriginSummary(entry)}
+                      </span>
                     </td>
                     <td className="break-words px-3 py-2 text-neutral-700">
                       <AuditDetailCell text={resolveAuditDetailText(entry)} />

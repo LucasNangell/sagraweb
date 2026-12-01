@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, Iterable, Mapping, Optional
@@ -16,6 +17,16 @@ logger = logging.getLogger(__name__)
 
 _AUDIT_TABLE_READY = False
 _AUDIT_CLIENT_IP_COLUMN_READY = False
+# Colunas de origem de alterações feitas fora da web (Access via sync_eventos).
+_ORIGEM_COLUMNS = (
+    ("maquina", "VARCHAR(64) NULL"),
+    ("usuario_rede", "VARCHAR(64) NULL"),
+    ("rotina", "VARCHAR(60) NULL"),
+)
+_AUDIT_ORIGEM_COLUMNS_READY = False
+_AUDIT_ORIGEM_RETRY_AT = 0.0
+_AUDIT_ORIGEM_CRIAR_RETRY_AT = 0.0
+ORIGEM_ACCESS = "ACCESS"
 _audit_client_ip: ContextVar[Optional[str]] = ContextVar("audit_client_ip", default=None)
 
 
@@ -59,6 +70,18 @@ INSERT INTO tab_os_audit_log (
     %(nro_protocolo)s, %(ano_protocolo)s, %(evento_em)s, %(acao)s, %(entidade)s,
     %(campo)s, %(valor_anterior)s, %(valor_novo)s, %(ponto)s, %(client_ip)s,
     %(ref_cod)s, %(origem)s, %(descricao)s
+)
+"""
+
+INSERT_SQL_ORIGEM = """
+INSERT INTO tab_os_audit_log (
+    nro_protocolo, ano_protocolo, evento_em, acao, entidade,
+    campo, valor_anterior, valor_novo, ponto, client_ip, ref_cod, origem, descricao,
+    maquina, usuario_rede, rotina
+) VALUES (
+    %(nro_protocolo)s, %(ano_protocolo)s, %(evento_em)s, %(acao)s, %(entidade)s,
+    %(campo)s, %(valor_anterior)s, %(valor_novo)s, %(ponto)s, %(client_ip)s,
+    %(ref_cod)s, %(origem)s, %(descricao)s, %(maquina)s, %(usuario_rede)s, %(rotina)s
 )
 """
 
@@ -236,12 +259,63 @@ def _ensure_client_ip_column(cursor) -> None:
     _AUDIT_CLIENT_IP_COLUMN_READY = True
 
 
+def _ensure_origem_columns(cursor, criar: bool = False) -> bool:
+    """maquina/usuario_rede/rotina (alterações vindas do Access). Nunca levanta erro.
+
+    ``criar=False`` (padrão, usado dentro das transações da API) só confere: um ALTER faz
+    COMMIT implícito no MySQL e quebraria a transação de quem chamou. Quem cria é o sync,
+    numa conexão própria fora de transação (``criar=True``), ou o script
+    ``deploy/sql/alter_os_audit_log_origem.sql``. O ALTER (ADD COLUMN, instantâneo no
+    MySQL 8) espera no máximo 5 s pelo lock de metadados. Sem as colunas o histórico segue
+    como antes; nova conferência em 10 min.
+    """
+    global _AUDIT_ORIGEM_COLUMNS_READY, _AUDIT_ORIGEM_RETRY_AT, _AUDIT_ORIGEM_CRIAR_RETRY_AT
+    if _AUDIT_ORIGEM_COLUMNS_READY:
+        return True
+    agora = time.monotonic()
+    if agora < (_AUDIT_ORIGEM_CRIAR_RETRY_AT if criar else _AUDIT_ORIGEM_RETRY_AT):
+        return False
+    try:
+        cursor.execute(
+            """
+            SELECT COLUMN_NAME AS nome
+            FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tab_os_audit_log'
+            """
+        )
+        existentes = {
+            str((r.get("nome") if isinstance(r, dict) else r[0]) or "").lower()
+            for r in cursor.fetchall() or []
+        }
+        faltando = [(n, t) for n, t in _ORIGEM_COLUMNS if n not in existentes]
+        if faltando and not criar:
+            _AUDIT_ORIGEM_RETRY_AT = time.monotonic() + 600
+            return False
+        if faltando:
+            cursor.execute("SET SESSION lock_wait_timeout = 5")
+            try:
+                for nome, tipo in faltando:
+                    cursor.execute(f"ALTER TABLE tab_os_audit_log ADD COLUMN {nome} {tipo}")
+            finally:
+                cursor.execute("SET SESSION lock_wait_timeout = DEFAULT")
+        _AUDIT_ORIGEM_COLUMNS_READY = True
+        return True
+    except Exception as exc:
+        if criar:
+            _AUDIT_ORIGEM_CRIAR_RETRY_AT = time.monotonic() + 600
+        else:
+            _AUDIT_ORIGEM_RETRY_AT = time.monotonic() + 600
+        logger.warning("Colunas de origem do histórico indisponíveis: %s", exc)
+        return False
+
+
 def ensure_audit_table(cursor) -> None:
     global _AUDIT_TABLE_READY
     if not _AUDIT_TABLE_READY:
         cursor.execute(CREATE_TABLE_SQL)
         _AUDIT_TABLE_READY = True
     _ensure_client_ip_column(cursor)
+    _ensure_origem_columns(cursor)
 
 
 def normalize_ponto(ponto: Optional[str]) -> Optional[str]:
@@ -285,9 +359,15 @@ def _entry(
     descricao: Optional[str] = None,
     evento_em: Optional[datetime] = None,
     client_ip: Optional[str] = None,
+    maquina: Optional[str] = None,
+    usuario_rede: Optional[str] = None,
+    rotina: Optional[str] = None,
 ) -> dict[str, Any]:
     resolved_ip = (client_ip or get_audit_client_ip() or "").strip() or None
     return {
+        "maquina": (maquina or "").strip()[:64] or None,
+        "usuario_rede": (usuario_rede or "").strip()[:64] or None,
+        "rotina": (rotina or "").strip()[:60] or None,
         "nro_protocolo": nro,
         "ano_protocolo": ano,
         "evento_em": evento_em or datetime.now(),
@@ -307,6 +387,12 @@ def _entry(
 def insert_entries(cursor, entries: Iterable[dict[str, Any]]) -> None:
     rows = list(entries)
     if not rows:
+        return
+    if _AUDIT_ORIGEM_COLUMNS_READY:
+        for row in rows:
+            for nome, _tipo in _ORIGEM_COLUMNS:
+                row.setdefault(nome, None)
+        cursor.executemany(INSERT_SQL_ORIGEM, rows)
         return
     cursor.executemany(INSERT_SQL, rows)
 
@@ -369,7 +455,7 @@ def diff_entity_fields(
                 ref_cod=ref_cod,
             )
         )
-        return entries
+    return entries
 
 
 def diff_changed_fields(
@@ -804,12 +890,24 @@ def log_link_generated_db(db, **kwargs) -> None:
 
 def backfill_legacy_audit(cursor, nro: int, ano: int) -> None:
     ensure_audit_table(cursor)
+    # Registros vindos do Access (sync) não contam: sem eles a OS ainda não tem histórico
+    # da web e o legado precisa ser montado; os andamentos já registrados pelo Access não
+    # são repetidos.
     cursor.execute(
-        "SELECT COUNT(*) AS total FROM tab_os_audit_log WHERE nro_protocolo = %s AND ano_protocolo = %s",
+        f"SELECT COUNT(*) AS total FROM tab_os_audit_log WHERE nro_protocolo = %s "
+        f"AND ano_protocolo = %s AND origem <> '{ORIGEM_ACCESS}'",
         (nro, ano),
     )
     if (cursor.fetchone() or {}).get("total"):
         return
+    cursor.execute(
+        f"SELECT ref_cod FROM tab_os_audit_log WHERE nro_protocolo = %s AND ano_protocolo = %s "
+        f"AND origem = '{ORIGEM_ACCESS}' AND acao = 'ANDAMENTO_ADD'",
+        (nro, ano),
+    )
+    ja_do_access = {
+        str(r.get("ref_cod") or "") for r in cursor.fetchall() or [] if isinstance(r, dict)
+    }
 
     entries: list[dict[str, Any]] = []
 
@@ -842,6 +940,8 @@ def backfill_legacy_audit(cursor, nro: int, ano: int) -> None:
 
     for row in andamentos:
         cod = row.get("CodStatus")
+        if str(cod or "") in ja_do_access:
+            continue
         situacao = normalize_value(row.get("SituacaoLink"))
         setor = normalize_value(row.get("SetorLink"))
         obs = normalize_value(row.get("Observaçao"))
@@ -909,10 +1009,15 @@ def _attach_usuario_nomes(cursor, rows: list[dict[str, Any]]) -> list[dict[str, 
 def fetch_audit_log(cursor, nro: int, ano: int) -> list[dict[str, Any]]:
     ensure_audit_table(cursor)
     backfill_legacy_audit(cursor, nro, ano)
+    extras = (
+        "maquina, usuario_rede, rotina"
+        if _AUDIT_ORIGEM_COLUMNS_READY
+        else "NULL AS maquina, NULL AS usuario_rede, NULL AS rotina"
+    )
     cursor.execute(
-        """
+        f"""
         SELECT id, evento_em, acao, entidade, campo, valor_anterior, valor_novo,
-               ponto, client_ip, origem, descricao
+               ponto, client_ip, origem, descricao, {extras}
         FROM tab_os_audit_log
         WHERE nro_protocolo = %s AND ano_protocolo = %s
         ORDER BY evento_em ASC, id ASC

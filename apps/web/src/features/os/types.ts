@@ -299,9 +299,14 @@ export interface OsAuditLogRow {
   valor_novo?: string | null;
   ponto?: string | null;
   client_ip?: string | null;
+  /** API, ANALISE, EMAIL, PORTAL_CLIENTE, BACKFILL… ou ACCESS (gravado pelo sync a partir do MDB). */
   origem?: string | null;
   descricao?: string | null;
   usuario_nome?: string | null;
+  /** Alterações do Access (sync_eventos): máquina, login do Windows e rotina do Access. */
+  maquina?: string | null;
+  usuario_rede?: string | null;
+  rotina?: string | null;
 }
 
 export interface OsVinculo {

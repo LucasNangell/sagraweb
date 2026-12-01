@@ -165,6 +165,9 @@ SYNC_OS_ALVO = _env_bool("SYNC_OS_ALVO", True)
 SYNC_OS_ALVO_TENTATIVAS = max(1, _env_int("SYNC_OS_ALVO_TENTATIVAS", 10))
 # Teto de OS avisadas tratadas por ciclo (o resto fica para o ciclo seguinte).
 SYNC_OS_ALVO_MAX_POR_CICLO = max(1, _env_int("SYNC_OS_ALVO_MAX_POR_CICLO", 30))
+# Histórico da OS: grava em tab_os_audit_log o que veio do Access (quem/IP/máquina pelo
+# sync_eventos). Kill-switch: SYNC_HISTORICO_ACCESS=0.
+SYNC_HISTORICO_ACCESS = _env_bool("SYNC_HISTORICO_ACCESS", True)
 SYNC_MUTEX_NAME = os.getenv("SYNC_MUTEX_NAME", r"Global\SagraSyncAndamentos")
 SYNC_LOG_DIR = os.getenv("SYNC_LOG_DIR", "").strip()
 SYNC_LOG_MAX_BYTES = _env_int("SYNC_LOG_MAX_BYTES", 10 * 1024 * 1024)
@@ -1091,6 +1094,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
         cursor = mysql_conn.cursor(dictionary=True)
         written: List[tuple] = []
         gravados: List[tuple] = []
+        auditoria: List[Dict[str, Any]] = []
         try:
             for candidate in candidates:
                 record = candidate["record"]
@@ -1151,6 +1155,15 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                 ano = record.get(year_field, key[1])
                 self._upsert_related_baseline(cursor, table, nro, ano, baseline_after)
                 written.append(identity)
+                auditoria.append({
+                    "tipo": "relacionada", "tabela": table, "nro": nro, "ano": ano,
+                    "antigo": dict(live_record) if live_record is not None else None,
+                    "novos": (
+                        dict(patch) if operation == "UPDATE"
+                        else {c: record.get(c) for c in sync_columns}
+                    ),
+                    "campos_chave": list(pk_fields) + [nro_field, year_field],
+                })
                 gravados.append(
                     (
                         "rel_ins" if operation == "INSERT" else "rel_upd",
@@ -1182,6 +1195,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                     self._registrar_escrita(
                         table, acao, f"{nro}/{ano}", nro, ano, source_name, campos
                     )
+            self._auditar_access(mysql_conn, auditoria)
         finally:
             cursor.close()
         return gravados
@@ -2050,6 +2064,60 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
             pass
 
     # ------------------------------------------------------------------
+    # Histórico da OS (tab_os_audit_log) das alterações feitas no Access
+    # ------------------------------------------------------------------
+    _AUDITORIA_MAX_POR_CICLO = 2000
+
+    def _auditar_access(self, conn, pendentes: List[Dict[str, Any]]) -> None:
+        """Grava no histórico da OS o que o sync acabou de aplicar vindo do Access.
+
+        Só depois do COMMIT da gravação (o ALTER das colunas novas faz COMMIT implícito)
+        e nunca derruba o sync: qualquer erro vira um aviso no log.
+        """
+        if not pendentes or not SYNC_HISTORICO_ACCESS:
+            return
+        try:
+            from services.os_audit_access_service import gravar
+
+            gravar(conn, pendentes)
+        except Exception as exc:
+            self._svc_log.warning("[HISTORICO_ACCESS] não gravado: %s", exc)
+
+    def _auditar_andamento(
+        self, acao: str, nro: Any, ano: Any, code: Any,
+        novo: Optional[Dict[str, Any]] = None, antigo: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """Enfileira um andamento gravado no MySQL a partir do MDB (flush no fim do ciclo)."""
+        if not SYNC_HISTORICO_ACCESS:
+            return
+        try:
+            fila = getattr(self, "_auditoria_ciclo", None)
+            if fila is None:
+                fila = self._auditoria_ciclo = []
+            if len(fila) >= self._AUDITORIA_MAX_POR_CICLO:
+                return
+            fila.append({
+                "tipo": "andamento", "acao": acao, "nro": int(nro), "ano": int(ano),
+                "cod_status": str(code),
+                "novo": dict(novo) if novo else None,
+                "antigo": dict(antigo) if antigo else None,
+            })
+        except Exception:
+            pass
+
+    def _flush_auditoria(self) -> None:
+        fila = getattr(self, "_auditoria_ciclo", None)
+        if not fila:
+            return
+        self._auditoria_ciclo = []
+        try:
+            conn = self.conn_mgr.get_mysql()
+        except Exception as exc:
+            self._svc_log.warning("[HISTORICO_ACCESS] sem conexão MySQL: %s", exc)
+            return
+        self._auditar_access(conn, fila)
+
+    # ------------------------------------------------------------------
     # E5.1: chave fora da janela e OS avisadas pelo consumidor de eventos
     # ------------------------------------------------------------------
     _COLS_ANDAMENTO_SQL = (
@@ -2194,6 +2262,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
         self._cycle_stats["upd_m2y"] += 1
         self._cycle_stats[contador] = self._cycle_stats.get(contador, 0) + 1
         self._registrar_escrita("tabAndamento", "upd_m2y", code, nro, ano, origem)
+        self._auditar_andamento("update", nro, ano, code, novo=mdb_rec, antigo=mysql_rec)
         oss = {(int(nro), int(ano))}
         try:
             oss.add((int(mysql_rec.get("NroProtocoloLink")), int(mysql_rec.get("AnoProtocoloLink"))))
@@ -2336,6 +2405,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                 self._cycle_stats["ins_m2y"] += 1
                 self._cycle_stats["alvo_ins"] += 1
                 self._registrar_escrita("tabAndamento", "ins_m2y", code, nro, ano, origem)
+                self._auditar_andamento("add", nro, ano, code, novo=r_mdb)
                 self._svc_log.info("[ALVO] INSERT MDB->MySQL CodStatus=%s OS=%s/%s", code, nro, ano)
                 escreveu = True
             else:
@@ -2357,6 +2427,7 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                 self._cycle_stats["del_y"] += 1
                 self._cycle_stats["alvo_del"] += 1
                 self._registrar_escrita("tabAndamento", "del_y", code, nro, ano, None)
+                self._auditar_andamento("delete", nro, ano, code, antigo=r_mysql)
                 self._svc_log.info(
                     "[ALVO] DELETE MySQL CodStatus=%s OS=%s/%s (excluido no MDB; Data=%s)",
                     code, nro, ano, r_mysql.get("Data"),
@@ -3144,6 +3215,9 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                         "tabAndamento", "ins_m2y", code,
                         and_["NroProtocoloLink"], and_["AnoProtocoloLink"], origem,
                     )
+                    self._auditar_andamento(
+                        "add", and_["NroProtocoloLink"], and_["AnoProtocoloLink"], code, novo=and_
+                    )
                     self._cycle_stats["mdb_only_remaining"] = max(
                         0, self._cycle_stats["mdb_only_remaining"] - 1
                     )
@@ -3272,6 +3346,9 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                         self._mark_baseline(code, self._payload_hash(mdb_rec))
                         self._cycle_stats["upd_m2y"] += 1
                         self._registrar_escrita("tabAndamento", "upd_m2y", code, nro, ano, origem)
+                        self._auditar_andamento(
+                            "update", nro, ano, code, novo=mdb_rec, antigo=mysql_rec
+                        )
 
                     self.ensure_mysql_ultimo_status_from_mdb(nro, ano)
                 except Exception as e:
@@ -3298,6 +3375,10 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                         self._registrar_escrita(
                             "tabAndamento", "del_y", code,
                             and_["NroProtocoloLink"], and_["AnoProtocoloLink"], None,
+                        )
+                        self._auditar_andamento(
+                            "delete", and_["NroProtocoloLink"], and_["AnoProtocoloLink"],
+                            code, antigo=and_,
                         )
                         touched_os.add(
                             (and_["NroProtocoloLink"], and_["AnoProtocoloLink"])
@@ -3410,10 +3491,12 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
 
             self._maybe_prune_baseline(mysql_codes | mdb_all_codes)
             self._flush_baseline()
+            self._flush_auditoria()
             self._cycle_stats["baseline_rows"] = len(self._baseline)
             self._hb.mark_cycle_ok(self._cycle_stats)
 
         except Exception as e:
+            self._flush_auditoria()  # o que já foi gravado no MySQL entra no histórico
             self.logger.logger.error(f"[ERRO] Erro no ciclo de sincronizacao: {e}")
             self.logger.logger.error(traceback.format_exc())
             self._hb.mark_cycle_error(str(e))

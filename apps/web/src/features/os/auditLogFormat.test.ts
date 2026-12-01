@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import type { OsAuditLogRow } from "./types";
 import {
   auditLaunchDescriptionRows,
+  auditOriginDetails,
   formatAuditActionLabel,
+  formatAuditOrigem,
+  formatAuditOriginSummary,
+  formatAuditRotina,
   groupAuditLogLaunches,
 } from "./auditLogFormat";
 
@@ -83,5 +87,51 @@ describe("groupAuditLogLaunches", () => {
     expect(auditLaunchDescriptionRows(grouped[0]!)[0]?.valorAtual).toBe(
       "Vínculo 10/2026",
     );
+  });
+});
+
+describe("origem das alterações (web x Access)", () => {
+  const access = {
+    origem: "ACCESS",
+    client_ip: "10.41.12.27",
+    maquina: "DC-402437",
+    usuario_rede: "P_923935",
+    rotina: "AdicionarEditarAndamento",
+  };
+
+  it("resume a origem na lista", () => {
+    expect(formatAuditOriginSummary(access)).toBe("Access · DC-402437 · P_923935");
+    expect(formatAuditOriginSummary({ origem: "API", client_ip: "10.1.1.1" })).toBe("Web");
+    expect(formatAuditOrigem(null)).toBe("Web");
+    expect(formatAuditOrigem("PORTAL_CLIENTE")).toBe("Portal do cliente");
+  });
+
+  it("detalha quem, máquina, IP e rotina só quando preenchidos", () => {
+    expect(auditOriginDetails(access)).toEqual([
+      { label: "Origem", value: "Access" },
+      { label: "Usuário Windows", value: "P_923935" },
+      { label: "Máquina", value: "DC-402437" },
+      { label: "IP", value: "10.41.12.27" },
+      { label: "Rotina do Access", value: "Adicionar/editar andamento" },
+    ]);
+    expect(auditOriginDetails({ origem: "API", client_ip: " " })).toEqual([
+      { label: "Origem", value: "Web" },
+    ]);
+    expect(formatAuditRotina("RotinaNova")).toBe("RotinaNova");
+  });
+
+  it("não junta no mesmo lançamento alteração da web e do Access no mesmo segundo", () => {
+    const evento = "2026-12-01T11:38:20";
+    const grouped = groupAuditLogLaunches([
+      row({ id: 1, acao: "UPDATE", evento_em: evento, ponto: "923935", origem: "API",
+        campo: "Título", valor_novo: "A" }),
+      row({ id: 2, acao: "UPDATE", evento_em: evento, ponto: "923935", ...access,
+        campo: "Qtde", valor_novo: "10" }),
+      row({ id: 3, acao: "UPDATE", evento_em: evento, ponto: "923935", ...access,
+        campo: "Obs", valor_novo: "x" }),
+    ]);
+    expect(grouped).toHaveLength(2);
+    expect(grouped[0].maquina).toBe("DC-402437");
+    expect(grouped[0].rows).toHaveLength(2);
   });
 });

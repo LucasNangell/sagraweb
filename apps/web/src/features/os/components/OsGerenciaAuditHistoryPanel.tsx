@@ -9,9 +9,12 @@ import { formatPonto } from "@/lib/format";
 
 import {
   auditLaunchDescriptionRows,
+  auditOriginDetails,
   formatAuditActionLabel,
   formatAuditEventDateParts,
+  formatAuditOriginSummary,
   groupAuditLogLaunches,
+  isAccessAuditOrigem,
   type AuditLogLaunch,
 } from "../auditLogFormat";
 
@@ -51,6 +54,7 @@ export function OsGerenciaAuditHistoryPanel({
 
   const selected = launches.find((item) => item.id === selectedId) ?? null;
   const descriptionRows = selected ? auditLaunchDescriptionRows(selected) : [];
+  const originDetails = selected ? auditOriginDetails(selected) : [];
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden rounded-md border border-slate-200 bg-white">
@@ -126,6 +130,25 @@ export function OsGerenciaAuditHistoryPanel({
               Clique em um lançamento para ver os detalhes.
             </p>
           ) : (
+            <>
+            <dl
+              className="mb-2 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 rounded border border-slate-200 bg-white px-2 py-1.5 text-[11px]"
+              aria-label="Origem da alteração"
+            >
+              {originDetails.map((item) => (
+                <div key={item.label} className="contents">
+                  <dt className="font-semibold text-slate-600">{item.label}</dt>
+                  <dd
+                    className={cn(
+                      "min-w-0 break-words text-slate-800",
+                      item.label === "IP" && "font-mono",
+                    )}
+                  >
+                    {item.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
             <table className="w-full table-fixed border-collapse text-[11px]">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-600">
@@ -157,6 +180,7 @@ export function OsGerenciaAuditHistoryPanel({
                 ))}
               </tbody>
             </table>
+            </>
           )}
         </div>
       </aside>
@@ -186,6 +210,15 @@ function AuditLaunchRow({
       <td className="whitespace-nowrap px-2 py-1.5 text-slate-700">{time}</td>
       <td className="break-words px-2 py-1.5 font-medium text-secondary-blue">
         {formatAuditActionLabel(launch.acao)}
+        <span
+          className={cn(
+            "block truncate text-[10px] font-normal",
+            isAccessAuditOrigem(launch.origem) ? "text-amber-700" : "text-slate-500",
+          )}
+          title={formatAuditOriginSummary(launch)}
+        >
+          {formatAuditOriginSummary(launch)}
+        </span>
       </td>
       <td className="whitespace-nowrap px-2 py-1.5 text-slate-700">
         {launch.ponto ? formatPonto(launch.ponto) : "—"}

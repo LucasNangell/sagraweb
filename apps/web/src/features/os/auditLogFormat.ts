@@ -92,6 +92,92 @@ export function formatAuditClientIp(ip?: string | null): string {
   return value || "-";
 }
 
+const AUDIT_ORIGEM_LABELS: Record<string, string> = {
+  ACCESS: "Access",
+  API: "Web",
+  API_REPLICATE_JUNTADA: "Web (replicação na juntada)",
+  ANALISE: "Web (Análise)",
+  EMAIL: "E-mail",
+  EMAIL_AUTO: "E-mail automático",
+  PORTAL_CLIENTE: "Portal do cliente",
+  PROVA_WEB: "Prova web",
+  BACKFILL: "Importado do Access",
+};
+
+/** Rotinas do Access que enviam eventos para sync_eventos. */
+const AUDIT_ROTINA_LABELS: Record<string, string> = {
+  AdicionarEditarAndamento: "Adicionar/editar andamento",
+  RemoverAndamento: "Remover andamento",
+  CriarTramitacao: "Criar tramitação",
+  CriarTramitInicial: "Tramitação inicial",
+  cxTramitacaoObs_Exit: "Observação da tramitação",
+  formPrincipalDetalhesSub: "Detalhes do serviço",
+  ReimprimirOS: "Reimpressão da OS",
+  StatusDeProducao: "Status de produção",
+};
+
+export function isAccessAuditOrigem(origem?: string | null): boolean {
+  return (origem ?? "").trim().toUpperCase() === "ACCESS";
+}
+
+export function formatAuditOrigem(origem?: string | null): string {
+  const value = (origem ?? "").trim().toUpperCase();
+  if (!value) {
+    return "Web";
+  }
+  return AUDIT_ORIGEM_LABELS[value] ?? "Web";
+}
+
+export function formatAuditRotina(rotina?: string | null): string {
+  const value = rotina?.trim() ?? "";
+  if (!value) {
+    return "";
+  }
+  return AUDIT_ROTINA_LABELS[value] ?? value;
+}
+
+type AuditOriginSource = Pick<
+  OsAuditLogRow,
+  "origem" | "client_ip" | "maquina" | "usuario_rede" | "rotina"
+>;
+
+/** Linha curta para a lista: "Access · DC-402437 · P_923935". */
+export function formatAuditOriginSummary(source: AuditOriginSource): string {
+  const partes = [formatAuditOrigem(source.origem)];
+  if (isAccessAuditOrigem(source.origem)) {
+    for (const parte of [source.maquina, source.usuario_rede]) {
+      const value = parte?.trim();
+      if (value) {
+        partes.push(value);
+      }
+    }
+  }
+  return partes.join(" · ");
+}
+
+export interface AuditOriginDetail {
+  label: string;
+  value: string;
+}
+
+/** Quem/onde fez a alteração (só os campos preenchidos). */
+export function auditOriginDetails(source: AuditOriginSource): AuditOriginDetail[] {
+  const details: AuditOriginDetail[] = [
+    { label: "Origem", value: formatAuditOrigem(source.origem) },
+  ];
+  const push = (label: string, value?: string | null) => {
+    const trimmed = value?.trim();
+    if (trimmed) {
+      details.push({ label, value: trimmed });
+    }
+  };
+  push("Usuário Windows", source.usuario_rede);
+  push("Máquina", source.maquina);
+  push("IP", source.client_ip);
+  push("Rotina do Access", formatAuditRotina(source.rotina));
+  return details;
+}
+
 export function formatAuditEventDateParts(value?: string | null): {
   date: string;
   time: string;
@@ -136,7 +222,22 @@ export interface AuditLogLaunch {
   acao: string;
   ponto: string | null;
   usuario_nome: string | null;
+  origem: string | null;
+  client_ip: string | null;
+  maquina: string | null;
+  usuario_rede: string | null;
+  rotina: string | null;
   rows: OsAuditLogRow[];
+}
+
+function auditLaunchKey(row: {
+  acao: string;
+  ponto?: string | null;
+  origem?: string | null;
+  evento_em?: string | null;
+}): string {
+  const origem = isAccessAuditOrigem(row.origem) ? "ACCESS" : "WEB";
+  return `${row.acao}|${row.ponto ?? ""}|${origem}|${auditEventSecondKey(row.evento_em)}`;
 }
 
 export function groupAuditLogLaunches(rows: OsAuditLogRow[]): AuditLogLaunch[] {
@@ -151,11 +252,7 @@ export function groupAuditLogLaunches(rows: OsAuditLogRow[]): AuditLogLaunch[] {
   const groups: AuditLogLaunch[] = [];
   for (const row of sorted) {
     const last = groups.at(-1);
-    const key = `${row.acao}|${row.ponto ?? ""}|${auditEventSecondKey(row.evento_em)}`;
-    const lastKey = last
-      ? `${last.acao}|${last.ponto ?? ""}|${auditEventSecondKey(last.evento_em)}`
-      : null;
-    if (last && lastKey === key) {
+    if (last && auditLaunchKey(last) === auditLaunchKey(row)) {
       last.rows.push(row);
       continue;
     }
@@ -165,6 +262,11 @@ export function groupAuditLogLaunches(rows: OsAuditLogRow[]): AuditLogLaunch[] {
       acao: row.acao,
       ponto: row.ponto ?? null,
       usuario_nome: row.usuario_nome ?? null,
+      origem: row.origem ?? null,
+      client_ip: row.client_ip ?? null,
+      maquina: row.maquina ?? null,
+      usuario_rede: row.usuario_rede ?? null,
+      rotina: row.rotina ?? null,
       rows: [row],
     });
   }

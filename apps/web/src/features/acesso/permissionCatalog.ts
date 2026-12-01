@@ -17,6 +17,7 @@ export type PermissionScope = "ip" | "user" | "both";
 export type PermissionCategory =
   | "menu"
   | "contexto"
+  | "impressos"
   | "paineis"
   | "gravacao"
   | "estoque"
@@ -45,6 +46,7 @@ export const PERMISSION_CATEGORIES: ReadonlyArray<{
 }> = [
   { id: "menu", label: "Menu lateral" },
   { id: "contexto", label: "Menu de contexto da OS" },
+  { id: "impressos", label: "Impressos" },
   { id: "paineis", label: "Painéis" },
   { id: "gravacao", label: "Gravação" },
   { id: "estoque", label: "Estoque" },
@@ -73,8 +75,12 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionCatalogEntry> = [
   entry("ctx_vincular_os", "Vinc", "Vincular OS", "contexto", "both", true),
   entry("ctx_abrir_pasta", "Pasta", "Abrir pasta", "contexto", "both", true),
   entry("ctx_mover_pastas", "Mov", "Mover pastas", "contexto", "both", true),
-  entry("ctx_imprimir_ficha", "Ficha", "Imprimir ficha", "contexto", "both", true),
+  entry("ctx_imprimir_ficha", "Ficha", "Imprimir Ficha da OS", "impressos", "both", true),
   entry("ctx_imprimir_separador", "Sep", "Imprimir separador", "contexto", "both", false),
+  entry("ctx_imprimir_guia", "Guia", "Imprimir Guia SECOG/SEDIR (transporte)", "impressos", "both", false),
+  entry("ctx_imprimir_checklist", "Chk", "Imprimir Checklist (A4)", "impressos", "both", false),
+  entry("ctx_imprimir_boneca_ficha", "BnF", "Imprimir Boneca - Ficha", "impressos", "both", false),
+  entry("ctx_imprimir_boneca_rs", "BnRS", "Imprimir Boneca - RS", "impressos", "both", false),
   entry("ctx_excluir_os", "Excl", "Excluir OS", "contexto", "both", false),
   entry("ctx_detalhes_os", "Det", "Detalhes da OS", "contexto", "both", true),
   entry("ctx_orcamento", "Orç", "Orçamento", "contexto", "both", false),

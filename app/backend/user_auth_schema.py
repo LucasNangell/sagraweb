@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS user_permissions (
     ctx_mover_pastas TINYINT(1) DEFAULT 0,
     ctx_imprimir_ficha TINYINT(1) DEFAULT 0,
     ctx_imprimir_separador TINYINT(1) DEFAULT 0,
+    ctx_imprimir_guia TINYINT(1) DEFAULT 0,
+    ctx_imprimir_checklist TINYINT(1) DEFAULT 0,
+    ctx_imprimir_boneca_ficha TINYINT(1) DEFAULT 0,
+    ctx_imprimir_boneca_rs TINYINT(1) DEFAULT 0,
     ctx_excluir_os TINYINT(1) DEFAULT 0,
     ctx_detalhes_os TINYINT(1) DEFAULT 0,
     sb_inicio TINYINT(1) DEFAULT 0,
@@ -91,6 +95,10 @@ _USER_PERMISSIONS_EXTRA_COLUMNS: tuple[tuple[str, str], ...] = (
     ("ctx_comparar_versoes", "TINYINT(1) DEFAULT 0"),
     ("ctx_orcamento", "TINYINT(1) DEFAULT 0"),
     ("ctx_imprimir_separador", "TINYINT(1) DEFAULT 0"),
+    ("ctx_imprimir_guia", "TINYINT(1) DEFAULT 0"),
+    ("ctx_imprimir_checklist", "TINYINT(1) DEFAULT 0"),
+    ("ctx_imprimir_boneca_ficha", "TINYINT(1) DEFAULT 0"),
+    ("ctx_imprimir_boneca_rs", "TINYINT(1) DEFAULT 0"),
     ("ctx_excluir_os", "TINYINT(1) DEFAULT 0"),
 )
 

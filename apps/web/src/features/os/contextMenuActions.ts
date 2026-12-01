@@ -120,6 +120,21 @@ export function getVisibleContextMenuItems(
   });
 }
 
+const GRUPO_IMPRESSAO = new Set(["provaWeb", "print", "separador"]);
+
+/**
+ * Posição do submenu "Impressos": logo após o grupo de impressão
+ * (Prova WEB / Imprimir Ficha / Separador). Retorna o índice do item depois do
+ * qual o submenu entra; -1 = no fim da lista.
+ */
+export function impressosSubmenuAfterIndex(items: OsContextMenuItem[]): number {
+  let idx = -1;
+  items.forEach((item, i) => {
+    if (GRUPO_IMPRESSAO.has(item.id)) idx = i;
+  });
+  return idx;
+}
+
 export function gerenciaSearchFromRow(
   row: OsSearchRow | null,
   extra?: Record<string, string>,

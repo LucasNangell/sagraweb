@@ -219,6 +219,11 @@ export const homeTestIds = {
   osPrintConfirm: "os-print-confirm",
   osPrintFichaRoot: "os-print-ficha-root",
   osPrintFichaClose: "os-print-ficha-close",
+  osImpressoGuiaForm: "os-impresso-guia-form",
+  osImpressoGuiaEncaminhado: "os-impresso-guia-encaminhado",
+  osImpressoGuiaPara: "os-impresso-guia-para",
+  osImpressoGuiaConfirmar: "os-impresso-guia-confirmar",
+  osGerenciaImpresso: (tipo: string) => testId("os-gerencia-impresso", tipo),
 
   osSeparadorRoot: "os-separador-root",
   osSeparadorClose: "os-separador-close",

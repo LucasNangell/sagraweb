@@ -1,10 +1,49 @@
 import * as ContextMenuPrimitive from "@radix-ui/react-context-menu";
 import { cn } from "@sagra/ui";
+import { ChevronRight } from "lucide-react";
 import type { ComponentPropsWithoutRef, HTMLAttributes } from "react";
 
 export const ContextMenu = ContextMenuPrimitive.Root;
 export const ContextMenuTrigger = ContextMenuPrimitive.Trigger;
 export const ContextMenuPortal = ContextMenuPrimitive.Portal;
+export const ContextMenuSub = ContextMenuPrimitive.Sub;
+
+export function ContextMenuSubTrigger({
+  className,
+  children,
+  ...props
+}: ComponentPropsWithoutRef<typeof ContextMenuPrimitive.SubTrigger>) {
+  return (
+    <ContextMenuPrimitive.SubTrigger
+      className={cn(
+        "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none",
+        "focus:bg-slate-100 data-[state=open]:bg-slate-100 data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        className,
+      )}
+      {...props}
+    >
+      {children}
+      <ChevronRight className="ml-auto size-4 text-neutral-500" aria-hidden />
+    </ContextMenuPrimitive.SubTrigger>
+  );
+}
+
+export function ContextMenuSubContent({
+  className,
+  ...props
+}: ComponentPropsWithoutRef<typeof ContextMenuPrimitive.SubContent>) {
+  return (
+    <ContextMenuPrimitive.Portal>
+      <ContextMenuPrimitive.SubContent
+        className={cn(
+          "z-50 min-w-[11rem] overflow-hidden rounded-md border border-sagra-border bg-white p-1 shadow-lg",
+          className,
+        )}
+        {...props}
+      />
+    </ContextMenuPrimitive.Portal>
+  );
+}
 
 export function ContextMenuContent({
   className,

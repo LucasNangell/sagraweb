@@ -10,6 +10,7 @@ import {
   isGerenciaModalExistingOnly,
   novaOsGerenciaSearch,
   type OsGerenciaModalMode,
+  impressosSubmenuAfterIndex,
 } from "./contextMenuActions";
 import type { OsSearchRow } from "./types";
 
@@ -119,5 +120,20 @@ describe("gerenciaModalTitle", () => {
     expect(gerenciaModalTitle(row, { kind: "duplicate" })).toBe(
       "Nova OS (Cópia de 2532/2026)",
     );
+  });
+});
+
+describe("impressosSubmenuAfterIndex", () => {
+  const item = (id: string) => ({ id, label: id, permission: "ctx_nova_os" as PermissionKey });
+
+  it("entra logo após o grupo de impressão", () => {
+    const items = ["edit", "provaWeb", "print", "separador", "orcamento"].map(item);
+    expect(impressosSubmenuAfterIndex(items)).toBe(3);
+    expect(impressosSubmenuAfterIndex(["edit", "provaWeb", "orcamento"].map(item))).toBe(1);
+  });
+
+  it("sem grupo de impressão vai para o fim", () => {
+    expect(impressosSubmenuAfterIndex(["edit", "orcamento"].map(item))).toBe(-1);
+    expect(impressosSubmenuAfterIndex([])).toBe(-1);
   });
 });

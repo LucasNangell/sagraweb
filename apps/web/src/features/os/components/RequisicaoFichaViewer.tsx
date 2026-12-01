@@ -11,6 +11,8 @@ interface RequisicaoFichaViewerProps {
   onClose?: () => void;
   /** Dispara impressão automaticamente após carregar (rota dedicada). */
   autoPrint?: boolean;
+  /** Texto exibido enquanto o relatório carrega. */
+  loadingLabel?: string;
 }
 
 const FICHA_MODAL_HEADER_HEIGHT_PX = 57;
@@ -24,6 +26,11 @@ interface FichaPreviewSizeMessage {
 function detectIframeError(doc: Document | null | undefined): string | null {
   if (!doc) {
     return null;
+  }
+  // Rotas de impressos marcam a página de erro explicitamente.
+  const marcado = doc.querySelector("h1[data-sagra-erro]");
+  if (marcado) {
+    return marcado.textContent?.trim() || "Falha ao gerar o impresso.";
   }
   const h1 = doc.querySelector("h1")?.textContent?.trim() ?? "";
   const lower = h1.toLowerCase();
@@ -45,6 +52,7 @@ export function RequisicaoFichaViewer({
   variant = "modal",
   onClose,
   autoPrint = false,
+  loadingLabel = "Gerando requisição…",
 }: RequisicaoFichaViewerProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [loading, setLoading] = useState(true);
@@ -240,7 +248,7 @@ export function RequisicaoFichaViewer({
       {loading ? (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 text-neutral-600">
           <Loader2 className="size-8 animate-spin text-secondary-blue" />
-          <span className="text-sm">Gerando requisição…</span>
+          <span className="text-sm">{loadingLabel}</span>
         </div>
       ) : null}
       {error ? (

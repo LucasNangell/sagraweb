@@ -7,6 +7,9 @@ import {
   ContextMenuItem,
   ContextMenuLabel,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { useOsPathMutation } from "@/api/hooks/useOsPath";
@@ -16,8 +19,10 @@ import {
   confirmNovaOsType,
   duplicateOsGerenciaSearch,
   gerenciaSearchFromRow,
+  impressosSubmenuAfterIndex,
   novaOsGerenciaSearch,
 } from "../contextMenuActions";
+import { IMPRESSOS, abrirImpresso } from "../utils/impressoReportUrl";
 import { openNetworkFolder } from "../osFolderActions";
 import { normalizeOsSelection } from "../osTableRows";
 import { useOsSelectionStore } from "../osSelectionStore";
@@ -41,6 +46,8 @@ export function OsRowContextMenu({
 
   const pathMutation = useOsPathMutation();
   const items = isReady ? contextMenuForRow(row) : [];
+  const impressos = isReady ? IMPRESSOS.filter((i) => can(i.permission)) : [];
+  const impressosAfter = impressosSubmenuAfterIndex(items);
 
   const goGerencia = useCallback(
     (extra?: Record<string, string>) => {
@@ -143,9 +150,42 @@ export function OsRowContextMenu({
     [can, goGerencia, navigate, onSelectRow, pathMutation, row, setSelected],
   );
 
-  if (items.length === 0) {
+  const handleImpresso = useCallback(
+    (info: (typeof IMPRESSOS)[number]) => {
+      if (!can(info.permission)) {
+        toast.warning("Você não tem permissão para esta ação.");
+        return;
+      }
+      setSelected(normalizeOsSelection(row));
+      onSelectRow(normalizeOsSelection(row));
+      abrirImpresso(info.tipo, [{ ano: row.ano, nro: row.nr_os }]);
+    },
+    [can, onSelectRow, row, setSelected],
+  );
+
+  if (items.length === 0 && impressos.length === 0) {
     return <>{children}</>;
   }
+
+  const impressosSubmenu =
+    impressos.length > 0 ? (
+      <ContextMenuSub>
+        <ContextMenuSubTrigger data-testid={homeTestIds.osContext("impressos")}>
+          Impressos
+        </ContextMenuSubTrigger>
+        <ContextMenuSubContent>
+          {impressos.map((info) => (
+            <ContextMenuItem
+              key={info.tipo}
+              data-testid={homeTestIds.osContext(`impresso-${info.tipo}`)}
+              onSelect={() => handleImpresso(info)}
+            >
+              {info.label}
+            </ContextMenuItem>
+          ))}
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+    ) : null;
 
   return (
     <ContextMenu>
@@ -153,7 +193,7 @@ export function OsRowContextMenu({
       <ContextMenuContent>
         <ContextMenuLabel>OS {row.nr_os}/{row.ano}</ContextMenuLabel>
         <ContextMenuSeparator />
-        {items.map((item) => (
+        {items.map((item, index) => (
           <span key={item.id}>
             {item.separatorBefore && <ContextMenuSeparator />}
             <ContextMenuItem
@@ -162,8 +202,15 @@ export function OsRowContextMenu({
             >
               {item.label}
             </ContextMenuItem>
+            {index === impressosAfter ? impressosSubmenu : null}
           </span>
         ))}
+        {impressosAfter === -1 && impressosSubmenu ? (
+          <>
+            {items.length > 0 ? <ContextMenuSeparator /> : null}
+            {impressosSubmenu}
+          </>
+        ) : null}
       </ContextMenuContent>
     </ContextMenu>
   );

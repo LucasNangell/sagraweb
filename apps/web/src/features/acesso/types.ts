@@ -16,6 +16,10 @@ export interface IpPermissionRecord {
   ctx_mover_pastas: boolean | number;
   ctx_imprimir_ficha: boolean | number;
   ctx_imprimir_separador: boolean | number;
+  ctx_imprimir_guia: boolean | number;
+  ctx_imprimir_checklist: boolean | number;
+  ctx_imprimir_boneca_ficha: boolean | number;
+  ctx_imprimir_boneca_rs: boolean | number;
   ctx_excluir_os: boolean | number;
   ctx_detalhes_os: boolean | number;
   ctx_orcamento: boolean | number;

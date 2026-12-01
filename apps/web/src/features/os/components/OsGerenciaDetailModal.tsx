@@ -38,6 +38,7 @@ import {
   type OsGerenciaModalMode,
 } from "../contextMenuActions";
 import { OsExcluirModal } from "./OsExcluirModal";
+import { OsImpressosMenuButton } from "./OsImpressosMenuButton";
 import { OsGerenciaAuditHistoryPanel } from "./OsGerenciaAuditHistoryPanel";
 import { OsSequenciaProducaoTab } from "./OsSequenciaProducaoTab";
 import { OsVinculosEditor } from "./OsVinculosEditor";
@@ -616,6 +617,10 @@ export function OsGerenciaDetailModal({
                     Imprimir Ficha
                   </button>
                 ) : null}
+                <OsImpressosMenuButton
+                  itens={[{ ano: row.ano, nro: row.nr_os }]}
+                  disabled={loading || !!loadError}
+                />
               </>
             ) : null}
           </div>

@@ -43,6 +43,7 @@ from routers import (
     cotas_graf_routes,
     estoque_routes,
     requisicao_routes,
+    impressos_routes,
     separador_routes,
     email_routes,
     report_custom_routes,
@@ -1442,6 +1443,7 @@ app.include_router(pdf_compare_routes.router, prefix="/api")
 app.include_router(analise_lab_routes.router, prefix="/api")
 app.include_router(realtime.router)
 app.include_router(requisicao_routes.router, prefix="/api")
+app.include_router(impressos_routes.router, prefix="/api")
 app.include_router(separador_routes.router, prefix="/api")
 app.include_router(orcamento_routes.router, prefix="/api")
 app.include_router(email_routes.router, prefix="/api")

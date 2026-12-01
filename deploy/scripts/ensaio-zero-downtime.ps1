@@ -2,7 +2,10 @@
 <#
 .SYNOPSIS
   Ensaio da publicacao sem queda NO SERVIDOR, sem afetar usuarios:
-  - NAO altera nginx.conf, NAO recarrega o Nginx, NAO para o SAGRA-Api, NAO muda current.
+  - NAO altera nginx.conf, NAO para o SAGRA-Api, NAO muda current.
+  - Faz UM reload gracioso do Nginx com a configuracao atual (sem mudanca) para provar
+    que a conta consegue recarregar o NginxService (direto ou como SYSTEM). Nenhuma
+    conexao cai num reload. -SemReloadNginx pula esse item.
   - Sobe a ponte da release em 127.0.0.1:<BridgePort> (sem agendadores), valida health
     (release, rotulo, MDB), rotas de dreno, assets antigos, e encerra a ponte.
   - Valida que o nginx.conf atual aceita o include (so leitura + nginx -t do arquivo real).
@@ -18,7 +21,8 @@ param(
     [switch]$ConfirmProductionSwitch,
     [string]$RestartServices = "",
     [int]$BridgePort = 8051,
-    [string]$PublicHost = "cgrafsysvm.redecamara.camara.gov.br"
+    [string]$PublicHost = "cgrafsysvm.redecamara.camara.gov.br",
+    [switch]$SemReloadNginx
 )
 
 $ErrorActionPreference = "Stop"
@@ -49,6 +53,11 @@ if ($nginx) {
     $hasInclude = $body -match 'include\s+sagra-upstream-active\.conf\s*;'
     $oneServer = ([regex]::Matches($body, '(?m)^\s*server\s')).Count -eq 1 -and ($body -match 'server\s+127\.0\.0\.1:\d+\s*;')
     Assert-Ensaio ($hasInclude -or $oneServer) "upstream sagra_backend convertivel para include (include ja ativo: $hasInclude)"
+    if ($t.Ok -and -not $SemReloadNginx) {
+        $rl = Invoke-SagraNginxReload -Nginx $nginx
+        Assert-Ensaio $rl.Ok "Reload do Nginx sem mudar configuracao (como SYSTEM: $($rl.AsSystem)) $($rl.Output)"
+        Start-Sleep -Seconds 2
+    }
 }
 $viaNginx = Get-SagraNginxHealth -PublicHost $PublicHost
 Assert-Ensaio ($viaNginx -and [string]$viaNginx.status -eq "ok") "Health pelo Nginx (https://$PublicHost/health): release=$($viaNginx.release)"

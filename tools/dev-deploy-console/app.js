@@ -49,7 +49,7 @@ deploy.addEventListener('click', () => start({kind:'deploy', worker:document.que
 publish.addEventListener('click', () => {
   const apiSelected = document.querySelector('.checks input[value="api"]').checked;
   document.querySelector('#confirm-message').textContent = apiSelected
-    ? 'A release mais recente será ativada e a API ficará temporariamente indisponível. Os serviços selecionados serão reiniciados.'
+    ? 'A release mais recente será ativada com troca sem queda (ponte + Nginx); se não for possível, a API fica indisponível por cerca de 30 s. Os serviços selecionados serão reiniciados.'
     : 'A release mais recente será ativada sem reiniciar a API. O processo atual continuará com o código anterior; o frontend e outros serviços poderão ficar incompatíveis. A saúde da nova API e o rollback automático não serão verificados.';
   dialog.showModal();
 });

@@ -3,8 +3,9 @@ chcp 65001 >nul
 setlocal EnableExtensions
 
 rem Prepara release versionada (testes + build + copia para releases\{nome}).
-rem NAO ativa producao. Depois, no servidor:
-rem   publicar-release.bat -ReleaseName NOME -ConfirmProductionSwitch
+rem NAO ativa producao. Depois publique SEM QUEDA (ponte + Nginx):
+rem   daqui (DEV):    publicar-ultimo-release-remoto.bat -ReleaseName NOME
+rem   no servidor:    publicar-release.bat -ReleaseName NOME -ConfirmProductionSwitch
 rem
 rem Uso:
 rem   deploy-producao.bat
@@ -53,7 +54,8 @@ if not "%RC%"=="0" (
 
 echo.
 echo Release preparada. Nao foi ativada.
-echo No servidor: publicar-release.bat -ReleaseName NOME -ConfirmProductionSwitch
+echo Publicar sem queda daqui: publicar-ultimo-release-remoto.bat -ReleaseName NOME
+echo Ou no servidor:           publicar-release.bat -ReleaseName NOME -ConfirmProductionSwitch
 echo.
 pause
 exit /b 0

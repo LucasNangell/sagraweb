@@ -4,6 +4,10 @@
   Script unico PROD: junctions, parar API (se necessario), ativar release, corrigir config, subir API, health check,
   reiniciar SystemWatchdog, Sync andamentos e Monitor (tudo com o lock de manutencao do watchdog ativo).
 
+  Troca da API SEM QUEDA por padrao (-ApiSwitchMode Auto, ver deploy-zero-downtime.ps1): ponte da
+  release nova em 127.0.0.1:8051, Nginx recarregado para ela (como SYSTEM se preciso), API antiga
+  drenada e reiniciada, Nginx de volta para 8050. Sem pre-requisitos: troca tradicional (~30 s fora).
+
   Executar NO SERVIDOR 10.1.1.73:
 
     cd "C:\Sistemas CGraf\Sagra Web"
@@ -200,7 +204,7 @@ if ($restartApi -and $ApiSwitchMode -ne "Legacy") {
         if ($ApiSwitchMode -eq "ZeroDowntime") {
             throw "Troca sem queda indisponivel: $zdReason. Nada foi alterado; API atual preservada."
         }
-        Write-DeployWarn "Troca sem queda indisponivel ($zdReason): usando a troca tradicional (API fica fora ~1 min)."
+        Write-DeployWarn "Troca sem queda indisponivel ($zdReason): usando a troca tradicional (API fica fora ~30 s)."
     } else {
         $useZeroDowntime = $true
         Write-DeployOk "Troca sem queda: ponte em 127.0.0.1:$BridgePort, Nginx via $($nginx.Include)"

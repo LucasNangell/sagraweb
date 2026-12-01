@@ -6,6 +6,7 @@ rem Deploy por release — etapa PROD (ativar + reiniciar API)
 rem Executar NO SERVIDOR: C:\Sistemas CGraf\Sagra Web\deploy\scripts\
 rem Uso:
 rem   deploy-release-prod.bat -ReleaseName 20260612_153000 -ConfirmProductionSwitch
+rem Encaminha para publicar-release-prod.ps1: troca SEM QUEDA por padrao (-ApiSwitchMode Auto).
 
 cd /d "%~dp0\..\.."
 

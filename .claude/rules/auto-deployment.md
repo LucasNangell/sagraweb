@@ -20,6 +20,7 @@ Deploy **Windows + PowerShell**; sem Docker ou GitHub Actions no repositório.
 1. Build SPA → `apps/web/dist/`; empacotamento copia para `deploy/release/app/frontend/` (`VITE_BASE_PATH=/sagra/`, `VITE_API_BASE_URL=/sagra/api`).
 2. Empacotar: `pnpm package:release` → `deploy/release/`.
 3. Deploy remoto: `deploy/scripts/deploy_release.ps1`, `deploy-producao.ps1`.
+3b. Publicar (ativar): `publicar-ultimo-release-remoto.bat -ReleaseName <rel>` (DEV) ou `publicar-release.bat` (servidor) — troca **sem queda** por padrão (`deploy/scripts/deploy-zero-downtime.ps1`: ponte 8051 + include no upstream do Nginx + dreno + rollback; reload do Nginx como SYSTEM). Ensaio: `-PublisherFileName ensaio-zero-downtime.ps1`. Nunca ativar só trocando `current`.
 4. Servidor: releases versionadas + `shared/` persistente (`config`, logs, `Modelos`).
 5. Watchdog: `SAGRA-SystemWatchdog` monitora API + `SAGRA-SyncAndamentos`; ver `deploy/templates/instalar-servico-watchdog-sistema.ps1` e `docs/RUNBOOK_WATCHDOG_SISTEMA.md`.
 

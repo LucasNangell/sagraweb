@@ -5,6 +5,8 @@
 
   Ideia: durante a troca, uma API "ponte" da release nova roda em 127.0.0.1:8051 e o
   Nginx manda o trafego para ela (reload gracioso: nenhuma conexao e derrubada).
+  O reload roda como SYSTEM (tarefa agendada temporaria) quando a conta nao pode
+  sinalizar o NginxService (LocalSystem).
   A API antiga (servico SAGRA-Api, 8050) e drenada (requisicoes em andamento + fila
   de gravacao no Access), parada, a release e ativada, o servico sobe de novo e o
   Nginx volta para 8050. Por fim a ponte e drenada e encerrada.
@@ -21,6 +23,7 @@
 $script:SagraUpstreamIncludeName = "sagra-upstream-active.conf"
 $script:SagraBridgePidFile = "api-bridge.pid"
 $script:SagraAssetsArchiveDirName = "frontend_assets_archive"
+$script:SagraNginxReloadNeedsSystem = $false
 
 function Write-ZdLog {
     param([string]$ProdPath, [string]$Message, [string]$Level = "INFO")
@@ -56,7 +59,7 @@ function Invoke-SagraNginx {
     try {
         $ErrorActionPreference = "Continue"
         try {
-            $out = (& $Nginx.Exe @allArgs 2>&1 | Out-String)
+            $out = (& $Nginx.Exe @allArgs 2>&1 | ForEach-Object { "$_" } | Out-String)
             $code = $LASTEXITCODE
         } catch {
             $out = "nginx.exe nao executou: $($_.Exception.Message)"
@@ -76,10 +79,66 @@ function Test-SagraNginxConfig {
     return @{ Ok = $ok; Output = $r.Output }
 }
 
+function Invoke-SagraNginxAsSystem {
+    <#
+      Executa nginx.exe como SYSTEM numa tarefa agendada temporaria (removida ao final).
+      O NginxService roda como LocalSystem: o "nginx -s reload" sinaliza o evento
+      Global\ngx_reload_<pid>, que so o SYSTEM pode abrir (outra conta, mesmo admin
+      elevada, recebe "OpenEvent ... (5: Access is denied)"). Exige admin para registrar.
+      Retorna @{ExitCode; Output}.
+    #>
+    param([Parameter(Mandatory)]$Nginx, [string[]]$Arguments, [int]$TimeoutSec = 60)
+    $taskName = "SAGRA-Nginx-" + [guid]::NewGuid().ToString("N").Substring(0, 12)
+    # Barra normal: "C:\nginx\" entre aspas viraria \" na linha de comando do nginx.exe.
+    $prefixArg = $Nginx.Prefix.TrimEnd('\').Replace('\', '/') + '/'
+    $argText = (@("-p", "`"$prefixArg`"") + $Arguments) -join ' '
+    $registered = $false
+    try {
+        $action = New-ScheduledTaskAction -Execute $Nginx.Exe -Argument $argText -WorkingDirectory $Nginx.Prefix
+        $principal = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+        $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 2) `
+            -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+        Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
+        $registered = $true
+        Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
+        $deadline = (Get-Date).AddSeconds($TimeoutSec)
+        do {
+            Start-Sleep -Milliseconds 400
+            $task = Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
+            $info = Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction Stop
+            # 267009 = em execucao; 267011 = ainda nao rodou
+            $done = ($task.State -ne "Running") -and ($info.LastTaskResult -ne 267009) -and ($info.LastTaskResult -ne 267011)
+        } while (-not $done -and (Get-Date) -lt $deadline)
+        if (-not $done) {
+            return @{ ExitCode = -2; Output = "nginx $($Arguments -join ' ') como SYSTEM nao terminou em ${TimeoutSec}s" }
+        }
+        $code = [int]$info.LastTaskResult
+        return @{ ExitCode = $code; Output = "nginx $($Arguments -join ' ') como SYSTEM (tarefa temporaria): codigo $code" }
+    } catch {
+        return @{ ExitCode = -1; Output = "tarefa SYSTEM para o nginx falhou: $($_.Exception.Message)" }
+    } finally {
+        if ($registered) {
+            try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction Stop } catch { }
+        }
+    }
+}
+
 function Invoke-SagraNginxReload {
+    <# Reload gracioso. Tenta direto; se o Windows negar o sinal, repete como SYSTEM. #>
     param([Parameter(Mandatory)]$Nginx)
-    $r = Invoke-SagraNginx -Nginx $Nginx -Arguments @("-s", "reload")
-    return @{ Ok = ($r.ExitCode -eq 0); Output = $r.Output }
+    $direct = ""
+    if (-not $script:SagraNginxReloadNeedsSystem) {
+        $r = Invoke-SagraNginx -Nginx $Nginx -Arguments @("-s", "reload")
+        if ($r.ExitCode -eq 0) { return @{ Ok = $true; Output = $r.Output; AsSystem = $false } }
+        $direct = $r.Output
+    }
+    $s = Invoke-SagraNginxAsSystem -Nginx $Nginx -Arguments @("-s", "reload")
+    if ($s.ExitCode -eq 0) {
+        $script:SagraNginxReloadNeedsSystem = $true
+        return @{ Ok = $true; Output = $s.Output; AsSystem = $true }
+    }
+    $lastLines = ($direct -split "`r?`n" | Where-Object { $_ -and $_ -notmatch 'duplicate MIME' } | Select-Object -Last 2) -join ' / '
+    return @{ Ok = $false; Output = "direto: $lastLines | $($s.Output)"; AsSystem = $false }
 }
 
 function Write-SagraTextNoBom {
@@ -148,6 +207,8 @@ function Initialize-SagraNginxUpstreamInclude {
     $reload = Invoke-SagraNginxReload -Nginx $Nginx
     if (-not $reload.Ok) {
         Copy-Item -LiteralPath $backup -Destination $Nginx.Conf -Force
+        if ($hadInclude) { Write-SagraTextNoBom -Path $Nginx.Include -Text $oldInclude }
+        else { Remove-Item -LiteralPath $Nginx.Include -Force -ErrorAction SilentlyContinue }
         Write-DeployWarn "nginx -s reload falhou; nginx.conf restaurado (sem efeito no trafego). $($reload.Output)"
         return $false
     }

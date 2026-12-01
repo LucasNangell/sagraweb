@@ -12,6 +12,10 @@
 
   # Ou via deploy_release (modo ativar):
   powershell -File deploy\scripts\deploy_release.ps1 -ReleaseName "staging_..." -ActivateOnly -ConfirmProductionSwitch
+
+  -Activate/-ActivateOnly publicam pelo fluxo completo SEM QUEDA (ponte 8051 + Nginx + dreno +
+  rollback; tradicional se nao der): no DEV via publicar-ultimo-release-remoto.ps1 (WinRM), no
+  servidor via publicar-release-prod.ps1. Nao apenas trocam o current.
 #>
 param(
     [string]$DevPath = "C:\dev\SagraWeb",
@@ -56,6 +60,19 @@ $targetRelease = Join-Path $layout.Releases $ReleaseName
 $releaseExists = Test-Path -LiteralPath $targetRelease
 $activateExisting = $Activate -and $releaseExists -and ($ActivateOnly -or $SkipBuild)
 
+function Invoke-ReleasePublishNoDowntime {
+    <# Publica pelo fluxo oficial (troca sem queda quando possivel). Lanca excecao se falhar. #>
+    param([string]$Name)
+    Write-DeployStep "Publicar release $Name (troca sem queda quando possivel)"
+    if ($ProdPath.StartsWith('\')) {   # UNC = rodando no DEV
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "publicar-ultimo-release-remoto.ps1") -ReleaseName $Name
+    } else {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "publicar-release-prod.ps1") -ReleaseName $Name -ProdPath $ProdPath -ConfirmProductionSwitch
+    }
+    if ($LASTEXITCODE -ne 0) { throw "Publicacao da release $Name falhou (codigo $LASTEXITCODE)" }
+    Write-DeployLog -ProdPath $ProdPath -Message "Release $Name publicada (fluxo sem queda)"
+}
+
 Write-DeployStep "Deploy release - SAGRA Web"
 Write-Host "Release:     $ReleaseName"
 Write-Host "Producao:    $ProdPath"
@@ -81,17 +98,7 @@ if ($activateExisting) {
             Write-DeployWarn "Junctions pendentes - execute finish-release-junctions.ps1"
         }
 
-        Write-DeployStep "Ativar release (current)"
-        Update-CurrentPointer -ProdPath $ProdPath -ReleaseName $ReleaseName -ConfirmProductionSwitch
-        Write-DeployLog -ProdPath $ProdPath -Message "Release $ReleaseName ativada (ActivateOnly)"
-
-        $health = Invoke-ReleaseHealthCheck
-        if ($health.Ok) {
-            Write-DeployLog -ProdPath $ProdPath -Message "Health OK: $($health.Body)"
-        } else {
-            Write-DeployWarn "Health indisponivel (inicie a API): $($health.Body)"
-            Write-Host "  cd current && iniciar-api.bat" -ForegroundColor Yellow
-        }
+        Invoke-ReleasePublishNoDowntime -Name $ReleaseName
     }
 
     Write-DeployStep "Concluido"
@@ -212,16 +219,8 @@ if (Test-Path -LiteralPath $prepLogs) {
 
 Write-DeployLog -ProdPath $ProdPath -Message "Release $ReleaseName criada em releases\$ReleaseName"
 
-if ($Activate) {
-    Write-DeployStep "Ativar release (current)"
-    Update-CurrentPointer -ProdPath $ProdPath -ReleaseName $ReleaseName -ConfirmProductionSwitch
-
-    $health = Invoke-ReleaseHealthCheck
-    if ($health.Ok) {
-        Write-DeployLog -ProdPath $ProdPath -Message "Health OK: $($health.Body)"
-    } else {
-        Write-DeployWarn "Health indisponivel - inicie: current\iniciar-api.bat"
-    }
+if ($Activate -and -not $WhatIf) {
+    Invoke-ReleasePublishNoDowntime -Name $ReleaseName
 } else {
     Write-DeployWarn "Release criada mas NAO ativada."
 }

@@ -17,6 +17,13 @@
   powershell -File deploy\scripts\publicar-ultimo-release-remoto.ps1 -ReleaseName "staging_20261127_152233"
   powershell -File deploy\scripts\publicar-ultimo-release-remoto.ps1 -Force
   powershell -File deploy\scripts\publicar-ultimo-release-remoto.ps1 -ResetCredential
+  powershell -File deploy\scripts\publicar-ultimo-release-remoto.ps1 -ApiSwitchMode Legacy
+  powershell -File deploy\scripts\publicar-ultimo-release-remoto.ps1 -ReleaseName <rel> -PublisherFileName ensaio-zero-downtime.ps1
+
+  Troca da API (-ApiSwitchMode): Auto (padrao) usa a publicacao sem queda -- ponte da release
+  nova em 127.0.0.1:8051, Nginx recarregado (como SYSTEM numa tarefa temporaria se preciso),
+  dreno e rollback automatico -- e cai na troca tradicional (~30 s fora) se algum
+  pre-requisito falhar. ZeroDowntime aborta em vez de cair; Legacy forca a tradicional.
 #>
 param(
     [string]$RemoteHost = "cgrafsysvm",
@@ -28,6 +35,9 @@ param(
     [switch]$CredentialFromStdin,
     [string]$RestartServices = "api,watchdog,sync,monitor,email",
     [string]$PublisherFileName = 'publicar-release-prod.ps1',
+    # Auto = sem queda (ponte + Nginx) quando possivel, senao troca tradicional.
+    [ValidateSet('Auto', 'ZeroDowntime', 'Legacy')]
+    [string]$ApiSwitchMode = 'Auto',
     [int]$TimeoutMin = 25,
     [int]$HeartbeatSec = 15
 )
@@ -39,7 +49,7 @@ $requestedServices = @($RestartServices -split ',' | Where-Object { $_ })
 if ($RestartServices -ne 'none' -and (@($requestedServices | Where-Object { $allowedServices -notcontains $_ }).Count -gt 0 -or $requestedServices.Count -eq 0)) {
     throw 'Selecao de servicos invalida.'
 }
-# ensaio-zero-downtime.ps1: sobe e derruba a ponte da release (sem tocar Nginx/API).
+# ensaio-zero-downtime.ps1: sobe e derruba a ponte da release e faz 1 reload do Nginx sem mudar a config (nao para a API).
 if ($PublisherFileName -notmatch '^(publicar-release-(prod|selective-[a-f0-9]{32})|ensaio-zero-downtime)\.ps1$') { throw 'Publicador invalido.' }
 
 $credDir = Join-Path $env:LOCALAPPDATA "SagraWeb"
@@ -111,7 +121,8 @@ $remoteScript = {
         [int]$TimeoutMin,
         [int]$HeartbeatSec,
         [string]$RestartServices,
-        [string]$PublisherFileName
+        [string]$PublisherFileName,
+        [string]$ApiSwitchMode = 'Auto'
     )
     $ErrorActionPreference = "Stop"
 
@@ -244,6 +255,9 @@ $remoteScript = {
 
     # cmd /c remove as aspas externas; as internas protegem caminhos com espaco.
     $serviceArgument = if ($PublisherFileName -eq 'publicar-release-prod.ps1' -and $RestartServices -eq 'api,watchdog,sync,monitor,email') { '' } else { " -RestartServices $RestartServices" }
+    if ($ApiSwitchMode -and $ApiSwitchMode -ne 'Auto' -and $PublisherFileName -like 'publicar-release-*') {
+        $serviceArgument += " -ApiSwitchMode $ApiSwitchMode"
+    }
     $cmdLine = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$publisher`" " +
         "-ReleaseName $ReleaseName -ConfirmProductionSwitch$serviceArgument > `"$log`" 2>&1"
     $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$cmdLine`"" -WorkingDirectory $ProdRoot
@@ -269,7 +283,7 @@ $remoteScript = {
 
     Write-Step "5/5 Publicando $ReleaseName"
     if (($RestartServices -split ',') -contains 'api') {
-        Write-Host "  Troca sem queda quando possivel (ponte + Nginx); senao a API fica fora ~1-3 min."
+        Write-Host "  Modo da troca da API: $ApiSwitchMode (Auto = sem queda via ponte + Nginx quando possivel; senao ~30 s fora)."
     } else {
         Write-Host "  API nao selecionada: codigo anterior permanece em execucao." -ForegroundColor Yellow
     }
@@ -334,7 +348,7 @@ Write-Host ""
 
 Write-Step "1/5 Credencial"
 $cred = Get-PublishCredential
-$remoteArgs = @($RemoteRoot, $ReleaseName, $Force.IsPresent, $RepublishActive.IsPresent, $cred, $TimeoutMin, $HeartbeatSec, $RestartServices, $PublisherFileName)
+$remoteArgs = @($RemoteRoot, $ReleaseName, $Force.IsPresent, $RepublishActive.IsPresent, $cred, $TimeoutMin, $HeartbeatSec, $RestartServices, $PublisherFileName, $ApiSwitchMode)
 
 Write-Step "2/5 Conectando em $RemoteHost via WinRM (timeout 30s)"
 $sessionOption = New-PSSessionOption -OpenTimeout 30000

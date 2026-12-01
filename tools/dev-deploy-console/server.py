@@ -54,6 +54,8 @@ def run_job(kind, data):
             publisher_name = "publicar-release-selective-" + secrets.token_hex(16) + ".ps1"
             publisher_copy = Path(r"\\cgrafsysvm\Sistemas CGraf\Sagra Web\deploy\scripts") / publisher_name
             shutil.copyfile(ROOT / "deploy/scripts/publicar-release-prod.ps1", publisher_copy)
+            # O publicador carrega deploy-zero-downtime.ps1 da mesma pasta (troca sem queda).
+            shutil.copyfile(ROOT / "deploy/scripts/deploy-zero-downtime.ps1", publisher_copy.with_name("deploy-zero-downtime.ps1"))
             args += [str(ROOT / "deploy/scripts/publicar-ultimo-release-remoto.ps1"),
                      "-RestartServices", ",".join(data["services"]) or "none", "-PublisherFileName", publisher_name]
             if credentials:

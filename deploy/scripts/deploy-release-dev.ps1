@@ -191,7 +191,11 @@ Write-Host @"
 
   (Script completo: deploy\scripts\publicar-release-prod.ps1)
 
-  Ou, daqui mesmo (DEV, via WinRM):
-  publicar-ultimo-release-remoto.bat
+  Ou, daqui mesmo (DEV, via WinRM) - recomendado:
+  publicar-ultimo-release-remoto.bat -ReleaseName "$ReleaseName"
+
+  Ambos fazem a troca SEM QUEDA (ponte 8051 + Nginx) quando possivel.
+  Ensaio antes (nao afeta usuarios):
+  publicar-ultimo-release-remoto.bat -ReleaseName "$ReleaseName" -PublisherFileName ensaio-zero-downtime.ps1
 
 "@ -ForegroundColor Yellow

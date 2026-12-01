@@ -2,16 +2,11 @@
 alwaysApply: true
 ---
 
-Sempre que você finalizar a execução de qualquer modificação, refatoração ou adição de código neste projeto, você tem a obrigação de fazer um novo commit e push para o github seguindo as seguintes regras:
+# Versionamento e commits
 
-1. **Definição da Versão (SemVer):**
-   - Analise as modificações recém-feitas e determine a nova versão do sistema seguindo estritamente o padrão **Semantic Versioning** (`MAJOR.MINOR.PATCH`).
-   - Se for correção de bug, incremente o **PATCH** (ex: `1.0.0` para `1.0.1`).
-   - Se for nova funcionalidade sem quebrar compatibilidade, incremente o **MINOR** (ex: `1.0.1` para `1.1.0`).
-   - Se houver quebra de compatibilidade, incremente o **MAJOR** (ex: `1.1.0` para `2.0.0`).
-   - Atualize a versão nos arquivos de configuração do projeto (ex: `package.json`, `.csproj`, `Cargo.toml`, `pom.xml`, etc.).
-
-2. **Criação do commit:**
-   - **Formato de nomenclatura de versão exigido:** `[nome_base_atual]-[MAJOR].[MINOR].[PATCH][extensao]` (Exemplos: `meusistema-1.2.3.exe`, `api_servidor-2.0.1`).
-   - Faça o commit com o número da versão e breve descrição da atualização seguindo o formato: "1.2.3 - Mudança tal"
-   -Faça o push para o github
+- O SAGRA Web é um sistema estável. A versão do sistema fica no `package.json` da raiz; `1.151.0` é o marco inicial desta política e preserva o histórico anterior.
+- Use Semantic Versioning (`MAJOR.MINOR.PATCH`) para cada release, considerando o conjunto de mudanças desde a última versão. Não incremente a versão a cada commit ou alteração isolada.
+- Incremente `PATCH` para correções compatíveis; `MINOR` para funcionalidades compatíveis, agrupadas na release; `MAJOR` para mudanças incompatíveis no contrato público. Ao incrementar `MINOR`, reinicie `PATCH` em zero; ao incrementar `MAJOR`, reinicie `MINOR` e `PATCH` em zero.
+- Os componentes de versão não têm limite máximo: não aumente `MAJOR` apenas porque `MINOR` ficou alto, nem renumere versões já publicadas.
+- Atualize o `package.json` da raiz e os metadados correspondentes quando preparar uma release. Componentes com versionamento independente mantêm suas próprias versões.
+- Faça commit das alterações concluídas com uma descrição breve. Em commits de release, use o formato `1.151.0 - Descrição`. Envie o commit ao GitHub conforme as permissões aplicáveis.

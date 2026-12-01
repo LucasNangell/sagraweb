@@ -34,6 +34,7 @@ export function createEmptyGerenciaForm(): GerenciaFormState {
     val_tiragem: "",
     val_pgs: "",
     chk_fv: false,
+    chk_mult4: false,
     val_modelos: "",
     val_formato: "",
 

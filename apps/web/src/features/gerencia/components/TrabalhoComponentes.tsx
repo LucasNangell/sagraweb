@@ -1,4 +1,4 @@
-import { Plus, Trash2 } from "lucide-react";
+import { CircleAlert, CircleCheck, Plus, Trash2 } from "lucide-react";
 
 import type { AcabamentoCatalogItem } from "@/api/auxLookups";
 import {
@@ -26,6 +26,8 @@ import {
   type TechSpecLote,
 } from "../techSpec";
 import type { FormatoLookupItem } from "../formatoDimensions";
+import { resolveMult4, type Mult4Info } from "../mult4";
+import { homeTestIds } from "@/lib/testId";
 import { AcabamentoField } from "./AcabamentoField";
 import { FormatoCombobox } from "./FormatoCombobox";
 import { Field, Row, gerenciaInputClass } from "./gerenciaFormUi";
@@ -83,6 +85,7 @@ export function TrabalhoComponentes({
   acabamentos,
   formatos = [],
 }: TrabalhoComponentesProps) {
+  const mult4 = resolveMult4(spec, totalPaginas);
   const usedTipos = new Set(
     spec.componentes.map((c) => c.tipo).filter(Boolean) as ComponenteTipo[],
   );
@@ -231,6 +234,7 @@ export function TrabalhoComponentes({
               key={key}
               spec={spec}
               comp={comp}
+              mult4={mult4?.alvoKey === key ? mult4 : null}
               readOnly={readOnly}
               maquinas={maquinas}
               papeis={papeis}
@@ -250,9 +254,33 @@ export function TrabalhoComponentes({
   );
 }
 
+/** Badge do aviso Mult4: nunca bloqueia o salvamento. */
+export function Mult4Badge({ info }: { info: Mult4Info }) {
+  const Icon = info.multiplo ? CircleCheck : CircleAlert;
+  return (
+    <span
+      className={
+        info.multiplo
+          ? "inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[0.7rem] font-semibold text-emerald-700"
+          : "inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[0.7rem] font-semibold text-amber-700"
+      }
+      title={`${info.paginas} página(s)`}
+      data-testid={homeTestIds.gerenciaField("mult4_badge")}
+      data-multiplo={info.multiplo ? "1" : "0"}
+    >
+      <Icon
+        className={info.multiplo ? "size-3.5 text-emerald-600" : "size-3.5 text-amber-500"}
+        aria-hidden
+      />
+      {info.multiplo ? "Múltiplo de 4" : "Não é múltiplo de 4"}
+    </span>
+  );
+}
+
 function ComponenteCard({
   spec,
   comp,
+  mult4,
   readOnly,
   maquinas,
   papeis,
@@ -267,6 +295,7 @@ function ComponenteCard({
 }: {
   spec: TechSpec;
   comp: TechSpecComponente;
+  mult4?: Mult4Info | null;
   readOnly: boolean;
   maquinas: string[];
   papeis: string[];
@@ -291,19 +320,22 @@ function ComponenteCard({
     <div className="rounded-md border border-slate-200 bg-slate-50/90 p-2.5">
       <div className="mb-2 flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          {readOnly ? (
-            <p className="text-xs font-extrabold uppercase text-secondary-blue">
-              {getComponenteLabel(comp)}
-            </p>
-          ) : (
-            <input
-              type="text"
-              value={comp.nome}
-              onChange={(e) => onRename(e.target.value)}
-              className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs font-extrabold uppercase text-secondary-blue"
-              aria-label="Nome do componente"
-            />
-          )}
+          <div className="flex min-w-0 items-center gap-2">
+            {readOnly ? (
+              <p className="text-xs font-extrabold uppercase text-secondary-blue">
+                {getComponenteLabel(comp)}
+              </p>
+            ) : (
+              <input
+                type="text"
+                value={comp.nome}
+                onChange={(e) => onRename(e.target.value)}
+                className="w-full min-w-0 flex-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-extrabold uppercase text-secondary-blue"
+                aria-label="Nome do componente"
+              />
+            )}
+            {mult4 ? <Mult4Badge info={mult4} /> : null}
+          </div>
           <p className="text-[0.65rem] text-slate-500">{subtitle}</p>
         </div>
         {!readOnly ? (

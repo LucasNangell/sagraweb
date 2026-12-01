@@ -820,6 +820,7 @@ export function detailsToForm(data: GerenciaOsDetails): Partial<GerenciaFormStat
     el_timbre: toCheck(data.ElemGrafTimbre),
     el_arte: toCheck(data.ElemGrafArteGab),
     el_assinatura: toCheck(data.ElemGrafAssinatura),
+    chk_mult4: toCheck(data.Mult4),
 
     calc_capa_color: calc ? strField(calc.capa_color) : "",
     calc_capa_pb: calc ? strField(calc.capa_pb) : "",

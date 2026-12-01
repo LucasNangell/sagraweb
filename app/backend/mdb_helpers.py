@@ -53,6 +53,7 @@ BOOL_FIELDS = frozenset({
     "ElemGrafTimbre",
     "ElemGrafArteGab",
     "ElemGrafAssinatura",
+    "Mult4",
     "UltimoStatus",
     "ReqEntregue",
     "ReqLançada",
@@ -297,6 +298,7 @@ def prepare_os_detalhes_params(row: dict) -> dict:
         "DescAcabamento", "Observ", "TiragemSolicitada", "CotaTotal",
         "MaterialFornecido", "Fotolito", "ModeloDobra", "ProvaImpressa", "InsumosFornecidos",
         "ElemGrafBrasao", "ElemGrafTimbre", "ElemGrafArteGab", "ElemGrafAssinatura",
+        "Mult4",
         *CALC_DETALHES_FIELDS,
     )
     return {f: to_mdb_field(f, row.get(f)) for f in fields}

@@ -348,6 +348,13 @@ def aplicar_padroes_access(data: "SaveOSRequest", nova_os: bool) -> None:
         data.ModelosArq = "1"
 
 
+def _mult4_sql(valor: Optional[bool]) -> Optional[str]:
+    """tabdetalhesservico.Mult4 é text '0'/'1' no MySQL (Sim/Não no Access)."""
+    if valor is None:
+        return None
+    return "1" if valor else "0"
+
+
 class MidiaDigitalPayload(BaseModel):
     """Mídias marcadas na tela (tabMidiaDigital). Ausente = não mexe nas mídias da OS."""
 
@@ -416,6 +423,8 @@ class SaveOSRequest(BaseModel):
     ElemGrafTimbre: Optional[bool] = False
     ElemGrafArteGab: Optional[bool] = False
     ElemGrafAssinatura: Optional[bool] = False
+    # Aviso "Múltiplo de 4" (Sim/Não no Access). None = não altera.
+    Mult4: Optional[bool] = None
     
     # Usuário que está salvando (pela sessão)
     PontoUsuario: Optional[str] = None
@@ -985,6 +994,7 @@ def save_os(data: SaveOSRequest, request: Request):
                     TiragemSolicitada=%s, CotaTotal=%s,
                     MaterialFornecido=%s, Fotolito=%s, ModeloDobra=%s, ProvaImpressa=%s, InsumosFornecidos=%s,
                     ElemGrafBrasao=%s, ElemGrafTimbre=%s, ElemGrafArteGab=%s, ElemGrafAssinatura=%s,
+                    Mult4=COALESCE(%s, Mult4),
                     {", ".join(f"{c}=COALESCE(%s, {c})" for c in _CALC_DETALHES_SQL_COLS)}
                 WHERE NroProtocoloLinkDet=%s AND AnoProtocoloLinkDet=%s
             """
@@ -996,6 +1006,7 @@ def save_os(data: SaveOSRequest, request: Request):
                 cota_total,
                 data.MaterialFornecido, data.Fotolito, data.ModeloDobra, data.ProvaImpressa, data.InsumosFornecidos,
                 data.ElemGrafBrasao, data.ElemGrafTimbre, data.ElemGrafArteGab, data.ElemGrafAssinatura,
+                _mult4_sql(data.Mult4),
                 *[calc_fields.get(c) for c in _CALC_DETALHES_SQL_COLS],
                 final_id, current_year
             ))
@@ -1011,8 +1022,9 @@ def save_os(data: SaveOSRequest, request: Request):
                     TiragemSolicitada, CotaTotal,
                     MaterialFornecido, Fotolito, ModeloDobra, ProvaImpressa, InsumosFornecidos,
                     ElemGrafBrasao, ElemGrafTimbre, ElemGrafArteGab, ElemGrafAssinatura,
+                    Mult4,
                     {calc_cols_sql}
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, {calc_placeholders})
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, {calc_placeholders})
             """
             cursor.execute(query_det, (
                 final_id, current_year,
@@ -1023,6 +1035,7 @@ def save_os(data: SaveOSRequest, request: Request):
                 cota_total,
                 data.MaterialFornecido, data.Fotolito, data.ModeloDobra, data.ProvaImpressa, data.InsumosFornecidos,
                 data.ElemGrafBrasao, data.ElemGrafTimbre, data.ElemGrafArteGab, data.ElemGrafAssinatura,
+                _mult4_sql(data.Mult4) or "0",
                 *[calc_fields.get(c) for c in _CALC_DETALHES_SQL_COLS],
             ))
             
@@ -1174,6 +1187,8 @@ def save_os(data: SaveOSRequest, request: Request):
                 "ElemGrafArteGab": data.ElemGrafArteGab,
                 "ElemGrafAssinatura": data.ElemGrafAssinatura,
             }
+            if data.Mult4 is not None:
+                det_written["Mult4"] = _mult4_sql(data.Mult4)  # mesmo formato do MySQL (diff)
             for calc_col in _CALC_DETALHES_SQL_COLS:
                 calc_val = calc_fields.get(calc_col)
                 if calc_val is None:
@@ -1668,7 +1683,7 @@ def get_os_details(ano: int, id: int):
         d.PapelLink, d.PapelDescricao, d.Cores, d.CoresDescricao, d.FormatoLink,
         d.DescAcabamento, d.Observ, p.ContatoTrab, d.MaterialFornecido, d.Fotolito, d.ModeloDobra,
         d.ProvaImpressa, d.InsumosFornecidos,
-        d.ElemGrafBrasao, d.ElemGrafTimbre, d.ElemGrafArteGab, d.ElemGrafAssinatura
+        d.ElemGrafBrasao, d.ElemGrafTimbre, d.ElemGrafArteGab, d.ElemGrafAssinatura, d.Mult4
     FROM tabProtocolos AS p
     LEFT JOIN tabDetalhesServico AS d ON (p.NroProtocolo = d.NroProtocoloLinkDet) AND (p.AnoProtocolo = d.AnoProtocoloLinkDet)
     WHERE p.NroProtocolo = %(id)s AND p.AnoProtocolo = %(ano)s

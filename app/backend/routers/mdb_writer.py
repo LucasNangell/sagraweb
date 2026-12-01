@@ -1400,6 +1400,7 @@ _DETALHES_WRITE_FIELDS = (
     "ElemGrafTimbre",
     "ElemGrafArteGab",
     "ElemGrafAssinatura",
+    "Mult4",
     *CALC_DETALHES_FIELDS,
 )
 DETALHES_MDB_SYNC_FIELDS = frozenset(_DETALHES_WRITE_FIELDS)

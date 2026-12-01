@@ -833,6 +833,8 @@ export interface SaveOsPayload {
   ElemGrafAssinatura?: boolean;
   Calculos?: Record<string, string | number>;
   SetorAndamento?: string | null;
+  /** Aviso "Múltiplo de 4" (tabDetalhesServico.Mult4). */
+  Mult4?: boolean;
   /** Ausente = não altera as mídias da OS (tabMidiaDigital). */
   MidiaDigital?: { tipos: string[]; descricao: string | null } | null;
   TechSpec?: {

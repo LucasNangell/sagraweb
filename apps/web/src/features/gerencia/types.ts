@@ -33,6 +33,8 @@ export interface GerenciaFormState {
   val_tiragem: string;
   val_pgs: string;
   chk_fv: boolean;
+  /** tabDetalhesServico.Mult4 como veio do banco (aviso "Múltiplo de 4"). */
+  chk_mult4: boolean;
   val_modelos: string;
   val_formato: string;
 

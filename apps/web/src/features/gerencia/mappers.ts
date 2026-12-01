@@ -3,6 +3,7 @@ import type { SaveOsPayload } from "@/api/os";
 import { applyTechSpecToForm, ensureGenericoComponentes, type TechSpec } from "./techSpec";
 import type { GerenciaFormState, GerenciaSearchParams } from "./types";
 import { parseCoefA4Value, parseCotaEstimadaValue } from "./utils";
+import { mult4ParaSalvar } from "./mult4";
 
 function val(id: keyof GerenciaFormState, form: GerenciaFormState): string {
   return form[id] as string;
@@ -114,6 +115,8 @@ export function formToSavePayload(
     ElemGrafTimbre: chk("el_timbre", derived),
     ElemGrafArteGab: chk("el_arte", derived),
     ElemGrafAssinatura: chk("el_assinatura", derived),
+    // Aviso visual apenas (nunca bloqueia o save): grava o resultado calculado.
+    Mult4: mult4ParaSalvar(spec, val("val_pgs", derived), form.chk_mult4),
 
     DebitarCGRAF: chk("chk_debitar_cgraf", derived),
 

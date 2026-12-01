@@ -32,6 +32,11 @@ avisada **com as regras do sync atual**, sem reescrevê-las:
   de andamentos (exclusões verificadas, tombstones, trava de exclusões, catch-up,
   UltimoStatus, formatação, notificação da web).
 
+E5.1 (sombra **e** ativo): quando a decisão de andamentos não é "nada", o consumidor pede
+ao ciclo principal (``pedir_os_alvo``) que sincronize a OS inteira, sem a janela de dias,
+só MDB → MySQL, com as exclusões recentes do cliente Access (``exclusoes_do_cliente``).
+Quem grava é o ciclo, com as mesmas proteções; o consumidor só aponta a OS.
+
 O ciclo antigo e a reconciliação de 5 s seguem rodando como rede de segurança: depois da
 gravação do consumidor eles encontram os dois lados iguais e não fazem nada.
 Qualquer erro fica no log e na própria fila (retentativa com espera crescente): nada sobe
@@ -54,7 +59,7 @@ import traceback
 from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-VERSAO = "0.145.0"
+VERSAO = "1.152.0"
 MODOS = ("desligado", "sombra", "ativo")
 LOCK_NOME = "sagra_sync_consumidor"
 AUSENTE = "-"  # valor esperado para "linha não deve existir"
@@ -176,6 +181,38 @@ def decidir_andamento(
     if h_base:
         return "excluir_mysql", "excluido_no_mdb", AUSENTE
     return "inserir_mdb", "novo_no_mysql", h_mysql
+
+
+def exclusoes_do_cliente(eventos: Iterable[Dict[str, Any]]) -> Tuple[Set[str], Set[str]]:
+    """Por CodStatus, em ordem de id: (excluidos, apagaveis) — ver ``_pedir_os_alvo``.
+
+    Uma exclusão do cliente Access só conta se nenhum evento de outra origem (web, trigger
+    do MySQL, varredura) vier depois dela. ``apagaveis`` exige também que a exclusão seja o
+    último evento da chave (o Access não recriou o andamento depois).
+    """
+    vistos: Dict[int, Dict[str, Any]] = {}
+    sem_id: List[Dict[str, Any]] = []
+    for ev in eventos:
+        try:
+            vistos[int(ev["id"])] = ev
+        except (KeyError, TypeError, ValueError):
+            sem_id.append(ev)
+    estado: Dict[str, Tuple[bool, str]] = {}
+    for ev in [vistos[i] for i in sorted(vistos)] + sem_id:
+        chave = str(ev.get("chave") or "").strip()
+        if not chave:
+            continue
+        operacao = str(ev.get("operacao") or "").upper()
+        if str(ev.get("origem") or "cliente_mdb") != "cliente_mdb":
+            estado[chave] = (False, operacao)
+        elif operacao == "D":
+            estado[chave] = (True, "D")
+        else:
+            excluido, _ = estado.get(chave, (False, ""))
+            estado[chave] = (excluido, operacao)
+    excluidos = {c for c, (exc, _) in estado.items() if exc}
+    apagaveis = {c for c, (exc, op) in estado.items() if exc and op == "D"}
+    return excluidos, apagaveis
 
 
 def decidir_campo(
@@ -742,6 +779,8 @@ class ConsumidorEventos:
         try:
             estado = self.ler_os(nro, ano, banco)
             decisoes, conflitos = self.decidir_estado(estado, nro, ano, eventos)
+            if self.gravar:
+                self._pedir_os_alvo(estado, nro, ano, eventos, decisoes)
             if self.ativo and self.gravar:
                 aplicacao = self.aplicar(estado, nro, ano, banco, decisoes)
         except Exception as exc:
@@ -879,6 +918,61 @@ class ConsumidorEventos:
             self._acordar_ciclo()
         self._aplicar_relacionadas(estado, nro, ano, banco, resultado)
         return resultado
+
+    def _pedir_os_alvo(
+        self, estado: Dict[str, Any], nro: int, ano: int, eventos: Sequence[Dict[str, Any]],
+        decisoes: Sequence[Dict[str, Any]],
+    ) -> None:
+        """E5.1 (sombra e ativo): o ciclo principal sincroniza a OS inteira, sem a janela.
+
+        O ciclo continua o único escritor de tabAndamento; aqui só se avisa qual OS olhar e,
+        por CodStatus, o que a fila de eventos das últimas 72 h diz (a exclusão pode ter vindo
+        num lote anterior ao do reaproveitamento da chave):
+
+        * ``excluidos``: houve exclusão por um cliente Access e nenhum evento da web/MySQL
+          depois dela — se a chave voltou no MDB, a linha do MySQL é a antiga (MDB vence);
+        * ``apagaveis``: além disso, o último evento da chave é essa exclusão — só esses
+          podem ser apagados do MySQL (e o ciclo ainda confere no MDB antes).
+
+        Nunca propaga erro.
+        """
+        pedir = getattr(self.regras, "pedir_os_alvo", None)
+        if not callable(pedir):
+            return
+        if not any(d.get("t") == "A" and d.get("a") != "nada" for d in decisoes):
+            return
+        try:
+            codigos = sorted(
+                set((estado.get("mdb") or {}).get("A") or {})
+                | set((estado.get("mysql") or {}).get("A") or {})
+            )
+            linhas: List[Dict[str, Any]] = [
+                e for e in eventos if str(e.get("tabela") or "").lower() == "tabandamento"
+            ]
+            if codigos:
+                cur = self._cursor(dicionario=True)
+                try:
+                    marcadores = ", ".join(["%s"] * len(codigos))
+                    cur.execute(
+                        "SELECT id, chave, operacao, origem FROM sync_eventos "
+                        f"WHERE tabela = 'tabAndamento' AND chave IN ({marcadores}) "
+                        "AND recebido_em >= NOW() - INTERVAL 72 HOUR",
+                        codigos,
+                    )
+                    linhas.extend(cur.fetchall() or [])
+                except Exception as exc:  # segue só com o lote
+                    self.log.warning(
+                        "[EVENTOS] OS %s/%s: leitura das exclusões recentes falhou: %s",
+                        nro, ano, exc,
+                    )
+                finally:
+                    cur.close()
+            excluidos, apagaveis = exclusoes_do_cliente(linhas)
+            if pedir(nro, ano, sorted(excluidos), apagaveis=sorted(apagaveis)):
+                self._stats["os_alvo_pedidas"] += 1
+        except Exception as exc:
+            self._stats["os_alvo_falhas"] += 1
+            self.log.warning("[EVENTOS] OS %s/%s: pedido ao ciclo falhou: %s", nro, ano, exc)
 
     def _acordar_ciclo(self) -> None:
         """Andamentos: o ciclo principal (único escritor de tabAndamento) roda agora."""

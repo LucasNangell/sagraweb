@@ -158,6 +158,13 @@ _raw_conflict = (os.getenv("SYNC_CONFLICT_WINNER") or "mdb").strip().lower()
 SYNC_CONFLICT_WINNER = _raw_conflict if _raw_conflict in ("mdb", "mysql") else "mdb"
 # E5: intervalo mínimo entre ciclos de tabAndamento quando um evento antecipa o ciclo.
 SYNC_EVENTOS_CICLO_MIN_S = max(0.5, _env_float("SYNC_EVENTOS_CICLO_MIN_S", 1.0))
+# E5.1: OS avisada pelo consumidor de eventos é sincronizada inteira (todos os andamentos,
+# sem a janela de dias), só MDB -> MySQL. Kill-switch: SYNC_OS_ALVO=0.
+SYNC_OS_ALVO = _env_bool("SYNC_OS_ALVO", True)
+# Ciclos em que um pedido pendente (ex.: exclusão ainda visível pelo cache do Jet) é refeito.
+SYNC_OS_ALVO_TENTATIVAS = max(1, _env_int("SYNC_OS_ALVO_TENTATIVAS", 10))
+# Teto de OS avisadas tratadas por ciclo (o resto fica para o ciclo seguinte).
+SYNC_OS_ALVO_MAX_POR_CICLO = max(1, _env_int("SYNC_OS_ALVO_MAX_POR_CICLO", 30))
 SYNC_MUTEX_NAME = os.getenv("SYNC_MUTEX_NAME", r"Global\SagraSyncAndamentos")
 SYNC_LOG_DIR = os.getenv("SYNC_LOG_DIR", "").strip()
 SYNC_LOG_MAX_BYTES = _env_int("SYNC_LOG_MAX_BYTES", 10 * 1024 * 1024)
@@ -396,6 +403,12 @@ def _empty_cycle_stats() -> Dict[str, int]:
         "os_del_aborted": 0,
         "ultimo_mdb_skip": 0,
         "ultimo_mdb_push": 0,
+        "m2y_chave_fora_janela": 0,
+        "alvo_os": 0,
+        "alvo_ins": 0,
+        "alvo_upd": 0,
+        "alvo_del": 0,
+        "alvo_pendentes": 0,
     }
 
 
@@ -750,6 +763,9 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
         )
         # E5: o consumidor de eventos acorda o ciclo de tabAndamento quando chega evento.
         self._acordar_ciclo = threading.Event()
+        # E5.1: OS avisadas pelo consumidor, tratadas inteiras no próximo ciclo.
+        self._os_alvo_lock = threading.Lock()
+        self._os_alvo: Dict[tuple, Dict[str, Any]] = {}
 
         # Sempre patch: Old usa get_api_base() relativo (/sagra/api) que quebra requests.
         self._install_reliable_notify()
@@ -2033,6 +2049,324 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
         except Exception:
             pass
 
+    # ------------------------------------------------------------------
+    # E5.1: chave fora da janela e OS avisadas pelo consumidor de eventos
+    # ------------------------------------------------------------------
+    _COLS_ANDAMENTO_SQL = (
+        "CodStatus, NroProtocoloLink, AnoProtocoloLink, SituacaoLink, SetorLink, Data, "
+        "UltimoStatus, Observaçao, Ponto"
+    )
+
+    def pedir_os_alvo(
+        self, nro: Any, ano: Any, excluidos_cliente: Any = (), apagaveis: Any = ()
+    ) -> bool:
+        """Chamado pela thread do consumidor de eventos (thread-safe; não toca em conexões).
+
+        A OS é sincronizada inteira no próximo ciclo (todos os andamentos, sem a janela de
+        dias). ``excluidos_cliente``: CodStatus que um cliente Access excluiu sem evento da
+        web depois (se a chave voltou no MDB, o MDB vence). ``apagaveis``: desses, os que
+        continuam excluídos — só eles autorizam apagar do MySQL um andamento fora da janela.
+        """
+        try:
+            chave = (int(nro), int(ano))
+        except (TypeError, ValueError):
+            return False
+        lock = getattr(self, "_os_alvo_lock", None)
+        if lock is None:
+            return False
+        with lock:
+            fila = self._os_alvo
+            pedido = fila.get(chave)
+            if pedido is None:
+                if len(fila) >= 5000:
+                    return False
+                pedido = fila[chave] = {"excluidos": set(), "apagaveis": set(), "tentativas": 0}
+            # O pedido mais novo manda: a fila de eventos já foi relida inteira (72 h).
+            pedido["excluidos"] = {str(c) for c in (excluidos_cliente or ()) if c}
+            pedido["apagaveis"] = {str(c) for c in (apagaveis or ()) if c} & pedido["excluidos"]
+            pedido["tentativas"] = 0
+        evento = getattr(self, "_acordar_ciclo", None)
+        if evento is not None:
+            evento.set()
+        return True
+
+    def _tomar_os_alvo(self, limite: int) -> Dict[tuple, Dict[str, Any]]:
+        lock = getattr(self, "_os_alvo_lock", None)
+        if lock is None:
+            return {}
+        with lock:
+            chaves = list(self._os_alvo)[: max(1, int(limite))]
+            return {k: self._os_alvo.pop(k) for k in chaves}
+
+    def _devolver_os_alvo(self, chave: tuple, pedido: Dict[str, Any]) -> None:
+        with self._os_alvo_lock:
+            if chave not in self._os_alvo:  # pedido novo durante o ciclo vale mais
+                self._os_alvo[chave] = pedido
+
+    def _mysql_andamentos_por_codigo(self, codigos: Any) -> Optional[Dict[str, Dict]]:
+        """Andamentos do MySQL pela chave, sem janela. None se a leitura falhou."""
+        lista = sorted({str(c) for c in (codigos or ()) if c})
+        if not lista:
+            return {}
+        try:
+            conn = self.conn_mgr.get_mysql()
+            cursor = conn.cursor(dictionary=True)
+            achados: Dict[str, Dict] = {}
+            for i in range(0, len(lista), 500):
+                parte = lista[i : i + 500]
+                cursor.execute(
+                    f"SELECT {self._COLS_ANDAMENTO_SQL} FROM tabandamento "
+                    f"WHERE CodStatus IN ({','.join(['%s'] * len(parte))})",
+                    parte,
+                )
+                for row in cursor.fetchall() or []:
+                    if row.get("CodStatus"):
+                        achados[str(row["CodStatus"])] = row
+            cursor.close()
+            conn.commit()
+            return achados
+        except Exception as e:
+            self._svc_log.warning("[ALVO] leitura de andamentos no MySQL falhou: %s", e)
+            if self._is_mysql_conn_error(e):
+                self.conn_mgr.invalidate_mysql()
+            return None
+
+    def _ler_mysql_os_completa(self, nro: int, ano: int) -> Optional[List[Dict]]:
+        try:
+            conn = self.conn_mgr.get_mysql()
+            cursor = conn.cursor(dictionary=True)
+            cursor.execute(
+                f"SELECT {self._COLS_ANDAMENTO_SQL} FROM tabandamento "
+                "WHERE NroProtocoloLink = %s AND AnoProtocoloLink = %s",
+                (nro, ano),
+            )
+            rows = [r for r in cursor.fetchall() or [] if r.get("CodStatus")]
+            cursor.close()
+            conn.commit()
+            return rows
+        except Exception as e:
+            self._svc_log.warning("[ALVO] leitura da OS %s/%s no MySQL falhou: %s", nro, ano, e)
+            if self._is_mysql_conn_error(e):
+                self.conn_mgr.invalidate_mysql()
+            return None
+
+    def _ler_mdb_os_completa(self, nro: int, ano: int) -> Optional[List[Dict]]:
+        """Mesmo formato do read_mdb (strings sem espaços nas pontas), só da OS."""
+        conn = None
+        try:
+            conn = self.conn_mgr.get_mdb_by_nro(nro)
+            cursor = conn.cursor()
+            cursor.execute(
+                f"SELECT {self._COLS_ANDAMENTO_SQL} FROM tabandamento "
+                "WHERE NroProtocoloLink = ? AND AnoProtocoloLink = ?",
+                (nro, ano),
+            )
+            columns = [col[0] for col in cursor.description]
+            result = []
+            for row in cursor.fetchall() or []:
+                rec = {}
+                for i, col in enumerate(columns):
+                    val = row[i]
+                    rec[col] = val.strip() if isinstance(val, str) else val
+                if rec.get("CodStatus"):
+                    result.append(rec)
+            cursor.close()
+            return result
+        except Exception as e:
+            self._last_mdb_read_error = str(e)
+            self._svc_log.warning("[ALVO] leitura da OS %s/%s no MDB falhou: %s", nro, ano, e)
+            if conn is not None:
+                self._invalidate_for_conn(conn)
+            return None
+
+    def _atualizar_mysql_do_mdb(
+        self, code: str, mdb_rec: Dict, mysql_rec: Dict, origem: str, touched_os: set,
+        rotulo: str, contador: str,
+    ) -> bool:
+        """UPDATE MDB -> MySQL com conferência: a baseline só muda se o MySQL ficou igual."""
+        nro, ano = mdb_rec["NroProtocoloLink"], mdb_rec["AnoProtocoloLink"]
+        self.sync_os_data_from_mdb(nro, ano, origem)
+        self.update_mysql(mdb_rec, origem)  # o core engole o erro: conferir relendo
+        atual = (self._mysql_andamentos_por_codigo([code]) or {}).get(code)
+        if atual is None or self._andamentos_differ(mdb_rec, atual):
+            raise RuntimeError("UPDATE no MySQL não convergiu")
+        self._mark_baseline(code, self._payload_hash(mdb_rec))
+        self._cycle_stats["upd_m2y"] += 1
+        self._cycle_stats[contador] = self._cycle_stats.get(contador, 0) + 1
+        self._registrar_escrita("tabAndamento", "upd_m2y", code, nro, ano, origem)
+        oss = {(int(nro), int(ano))}
+        try:
+            oss.add((int(mysql_rec.get("NroProtocoloLink")), int(mysql_rec.get("AnoProtocoloLink"))))
+        except (TypeError, ValueError):
+            pass
+        for os_key in oss:
+            touched_os.add(os_key)
+            self.ensure_mysql_ultimo_status_from_mdb(*os_key)
+        self._svc_log.info(
+            "%s UPDATE MDB->MySQL CodStatus=%s OS=%s/%s (MySQL tinha outro conteudo, Data=%s; "
+            "MDB Data=%s)",
+            rotulo, code, nro, ano, mysql_rec.get("Data"), mdb_rec.get("Data"),
+        )
+        return True
+
+    def _m2y_chave_existente(
+        self, code: str, mdb_rec: Dict, mysql_rec: Dict, origem: str, touched_os: set
+    ) -> bool:
+        """O MDB tem a chave na janela e o MySQL já tem a mesma chave fora dela: MDB vence.
+
+        Acontece quando o Access reaproveita o CodStatus depois de excluir um andamento cuja
+        linha no MySQL era antiga (a exclusão não era vista pelo ciclo, que só lê a janela),
+        ou quando a data foi alterada no Access. A baseline não decide aqui: o core gravava
+        a baseline do MDB sem atualizar o MySQL. Devolve True quando os lados ficaram iguais.
+        """
+        if not self._andamentos_differ(mdb_rec, mysql_rec):
+            self._mark_baseline(code, self._payload_hash(mdb_rec))
+            return True
+        return self._atualizar_mysql_do_mdb(
+            code, mdb_rec, mysql_rec, origem, touched_os, "[M2Y]", "m2y_chave_fora_janela"
+        )
+
+    def _sincronizar_os_alvo(
+        self, ja_tratados: Set[str], touched_os: set, exclusoes_no_ciclo: int = 0
+    ) -> None:
+        """OS avisadas pelo consumidor: compara todos os andamentos, só MDB -> MySQL."""
+        alvos = self._tomar_os_alvo(SYNC_OS_ALVO_MAX_POR_CICLO)
+        if not alvos:
+            return
+        # Mesmo teto do ciclo (5 exclusões); o que passar fica para o ciclo seguinte.
+        orcamento = {"exclusoes": max(0, 5 - int(exclusoes_no_ciclo or 0))}
+        for chave, pedido in alvos.items():
+            nro, ano = chave
+            try:
+                pendente = self._sincronizar_uma_os_alvo(
+                    nro, ano, pedido, ja_tratados, touched_os, orcamento
+                )
+            except Exception as e:
+                pendente = True
+                self._cycle_stats["row_errors"] += 1
+                self._ultimo_ok_cycle.clear()
+                self._svc_log.warning(
+                    "[ALVO] OS %s/%s falhou: %s — tenta de novo no proximo ciclo", nro, ano, e
+                )
+                if self._is_mysql_conn_error(e):
+                    self.conn_mgr.invalidate_mysql()
+            self._cycle_stats["alvo_os"] += 1
+            if not pendente:
+                continue
+            pedido["tentativas"] = int(pedido.get("tentativas") or 0) + 1
+            if pedido["tentativas"] < SYNC_OS_ALVO_TENTATIVAS:
+                self._cycle_stats["alvo_pendentes"] += 1
+                self._devolver_os_alvo(chave, pedido)
+            else:
+                self._svc_log.warning(
+                    "[ALVO] OS %s/%s ainda pendente apos %s tentativas; fica para o ciclo normal",
+                    nro, ano, pedido["tentativas"],
+                )
+
+    def _sincronizar_uma_os_alvo(
+        self, nro: int, ano: int, pedido: Dict[str, Any], ja_tratados: Set[str],
+        touched_os: set, orcamento: Dict[str, int],
+    ) -> bool:
+        """Devolve True quando algo ficou pendente (refeito no próximo ciclo).
+
+        Regras (as mesmas do ciclo, sem a janela de dias):
+        * nos dois lados e diferente: MDB vence. O MySQL só vence (e então nada é gravado
+          aqui) se a baseline disser que só ele mudou, e nunca para chave que o cliente
+          excluiu (CodStatus reaproveitado: a linha do MySQL é a antiga).
+        * só no MDB: insert_mysql do core (bloqueia ressurreição de andamento excluído).
+        * só no MySQL: apaga só com evento de exclusão do cliente, conferindo de novo no MDB.
+          Sem esse evento nada é feito (MySQL -> MDB é do ciclo normal e do dual-write).
+        """
+        if int(ano) < 2024:
+            return False
+        if self.is_os_deleted(nro, ano):
+            self._cycle_stats["skipped_deleted_os"] += 1
+            return False
+        origem = self.conn_mgr.get_mdb_name_by_nro(nro)
+        mdb_rows = self._ler_mdb_os_completa(nro, ano)
+        if mdb_rows is None:
+            return True
+        mysql_rows = self._ler_mysql_os_completa(nro, ano)
+        if mysql_rows is None:
+            return True
+        mdb = {str(r["CodStatus"]): r for r in mdb_rows}
+        mysql = {str(r["CodStatus"]): r for r in mysql_rows}
+        excluidos_cliente = {str(c) for c in (pedido.get("excluidos") or ())}
+        apagaveis = {str(c) for c in (pedido.get("apagaveis") or ())} & excluidos_cliente
+        so_no_mdb = [c for c in mdb if c not in mysql and c not in ja_tratados]
+        outras_os = self._mysql_andamentos_por_codigo(so_no_mdb) if so_no_mdb else {}
+        if outras_os is None:
+            return True
+
+        pendente = False
+        escreveu = False
+        for code in sorted(set(mdb) | set(mysql)):
+            if code in ja_tratados:
+                continue
+            r_mdb, r_mysql = mdb.get(code), mysql.get(code)
+            if r_mdb is not None and r_mysql is None:
+                r_mysql = outras_os.get(code)  # a chave existe no MySQL ligada a outra OS
+            if r_mdb is not None and r_mysql is not None:
+                if not self._andamentos_differ(r_mdb, r_mysql):
+                    continue
+                if code in excluidos_cliente:
+                    direcao = "mdb"
+                else:
+                    direcao = self._resolve_update_direction(code, r_mdb, r_mysql)
+                if direcao == "equal":
+                    continue
+                if direcao == "mysql":
+                    self._svc_log.info(
+                        "[ALVO] CodStatus=%s OS=%s/%s: so o MySQL mudou (baseline); "
+                        "MySQL->MDB fica com o ciclo normal", code, nro, ano,
+                    )
+                    continue
+                self._atualizar_mysql_do_mdb(
+                    code, r_mdb, r_mysql, origem, touched_os, "[ALVO]", "alvo_upd"
+                )
+                escreveu = True
+            elif r_mdb is not None:
+                self.sync_os_data_from_mdb(nro, ano, origem)
+                if not self.insert_mysql(r_mdb, origem):
+                    continue  # ressurreição bloqueada ou erro já registrado pelo core
+                atual = (self._mysql_andamentos_por_codigo([code]) or {}).get(code)
+                if atual is None or self._andamentos_differ(r_mdb, atual):
+                    raise RuntimeError(f"INSERT de {code} no MySQL não convergiu")
+                self._mark_baseline(code, self._payload_hash(r_mdb))
+                self._cycle_stats["ins_m2y"] += 1
+                self._cycle_stats["alvo_ins"] += 1
+                self._registrar_escrita("tabAndamento", "ins_m2y", code, nro, ano, origem)
+                self._svc_log.info("[ALVO] INSERT MDB->MySQL CodStatus=%s OS=%s/%s", code, nro, ano)
+                escreveu = True
+            else:
+                if code not in apagaveis:
+                    continue
+                if orcamento["exclusoes"] <= 0:
+                    pendente = True
+                    continue
+                if self.verify_mdb_existence(code, origem):
+                    # o Jet ainda mostra a linha (cache de ~5 s) ou a exclusão foi desfeita
+                    pendente = True
+                    continue
+                self.delete_mysql(code, r_mysql)  # backup + tombstone + DELETE (core)
+                restante = self._mysql_andamentos_por_codigo([code])
+                if restante is None or code in restante:
+                    raise RuntimeError(f"DELETE de {code} no MySQL não confirmou")
+                orcamento["exclusoes"] -= 1
+                self._forget_baseline(code)
+                self._cycle_stats["del_y"] += 1
+                self._cycle_stats["alvo_del"] += 1
+                self._registrar_escrita("tabAndamento", "del_y", code, nro, ano, None)
+                self._svc_log.info(
+                    "[ALVO] DELETE MySQL CodStatus=%s OS=%s/%s (excluido no MDB; Data=%s)",
+                    code, nro, ano, r_mysql.get("Data"),
+                )
+                escreveu = True
+        if escreveu:
+            touched_os.add((int(nro), int(ano)))
+            self.ensure_mysql_ultimo_status_from_mdb(int(nro), int(ano))
+        return pendente
+
     def _heal_os_batch(self, os_keys):
         # OS já alinhadas neste ciclo, depois da última alteração, não são refeitas
         # (antes cada OS tocada era recalculada e gravada 2x no MDB por ciclo).
@@ -2745,12 +3079,28 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
             self._hb.mark_progress("inserts_m2y")
             novos_no_mdb = mdb_all_codes - mysql_codes
             self._cycle_stats["mdb_only_remaining"] = len(novos_no_mdb)
+            # A leitura do MySQL tem a janela de dias: a chave pode já existir lá com data
+            # antiga (CodStatus reaproveitado no Access depois de excluir o andamento).
+            # O insert_mysql do core devolve True nesse caso sem gravar nada, e a baseline
+            # passava a dizer "sincronizado" com o MySQL diferente. Por isso a existência
+            # é conferida aqui antes, pela chave, sem janela.
+            existentes = (
+                self._mysql_andamentos_por_codigo(novos_no_mdb - set(excluidos_mysql))
+                if novos_no_mdb
+                else {}
+            )
+            if existentes is None:
+                self._svc_log.warning(
+                    "[M2Y] conferência de chaves no MySQL falhou; inserts adiados para o próximo ciclo"
+                )
             for code in novos_no_mdb:
                 if code in excluidos_mysql:
                     self._cycle_stats["skipped_excluido"] += 1
                     self._svc_log.info(
                         "[M2Y] skip CodStatus=%s motivo=excluido_mysql", code
                     )
+                    continue
+                if existentes is None:
                     continue
                 and_ = None
                 origem = None
@@ -2766,6 +3116,20 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                             origem = "Papelaria"
                             break
                 if not and_:
+                    continue
+                existente = existentes.get(code)
+                if existente is not None:
+                    try:
+                        if self._m2y_chave_existente(code, and_, existente, origem, touched_os):
+                            self._cycle_stats["mdb_only_remaining"] = max(
+                                0, self._cycle_stats["mdb_only_remaining"] - 1
+                            )
+                    except Exception as e:
+                        self._cycle_stats["row_errors"] += 1
+                        self._ultimo_ok_cycle.clear()
+                        self._svc_log.warning(
+                            "[M2Y] falha CodStatus=%s (chave existente): %s — ciclo segue", code, e
+                        )
                     continue
                 try:
                     self.sync_os_data_from_mdb(
@@ -2997,6 +3361,20 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                             code,
                             e,
                         )
+
+            # E5.1: OS avisadas pelo consumidor de eventos, inteiras (fora da janela também).
+            if SYNC_OS_ALVO and and_enabled:
+                self._hb.mark_progress("os_alvo")
+                try:
+                    ja_tratados = (
+                        set(mysql_codes) | set(mdb_all_codes)
+                        | set(excluidos or ()) | set(excluidos_mysql or ())
+                    )
+                    self._sincronizar_os_alvo(
+                        ja_tratados, touched_os, exclusoes_no_ciclo=len(excluidos or ())
+                    )
+                except Exception as e:
+                    self._svc_log.warning("[ALVO] fase falhou: %s — ciclo segue", e)
 
             # Exclusão segura de OS (Protocolos/Detalhes + andamentos)
             self._hb.mark_progress("os_deletes")

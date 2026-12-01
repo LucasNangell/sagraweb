@@ -480,8 +480,37 @@ Cada etapa só começa quando a anterior cumpriu o critério de saída. A variá
   antigo e a reconciliação de 5 s continuam rodando como rede de segurança.
 - Teste no DEV (30/11/2026, MySQL local + cópia do MDB da Papelaria): INSERT de OS ausente,
   UPDATE de `Cores` com baseline e adiamento por edição recente da web, os 3 ok.
-- Pendente: andamentos fora da janela de 15 dias continuam sem gravação pelo ciclo; o monitor
-  ainda não lê `sync_consumidor_estado`; web → MDB depende dos triggers (E4) e do dual-write.
+- Pendente: o monitor ainda não lê `sync_consumidor_estado`; web → MDB depende dos triggers (E4)
+  e do dual-write.
+
+**E5.1 (1.152.0): andamentos fora da janela de dias.** Incidente de 01/12/2026 (OS 1015/2026):
+o Access excluiu o andamento `-03` (linha de junho, fora da janela de 15 dias, então o ciclo não
+via a exclusão) e reaproveitou o CodStatus num andamento novo. O `insert_mysql` do core devolve
+`True` quando a chave já existe ("já existente no MySQL (ignorado insert)") sem gravar, e o ciclo
+gravava a baseline com o hash do MDB: o MySQL ficou com a linha antiga, o monitor em
+`DATA_STUCK` (cabeçalho vermelho) e a decisão em 3 vias passou a apontar "MySQL mudou".
+Correção, sem tocar no core:
+
+- **Ciclo (M2Y):** antes de inserir, confere as chaves novas no MySQL **sem janela**
+  (`_mysql_andamentos_por_codigo`). Se a chave existe: igual → só baseline; diferente → o MDB
+  vence (`update_mysql`), relê e só marca a baseline se o MySQL ficou igual
+  (`m2y_chave_fora_janela`, `upd_m2y`); `UltimoStatus` das duas OS se o andamento mudou de OS.
+  Falha na conferência adia os inserts do ciclo (nada é gravado às cegas).
+- **OS alvo:** o consumidor (sombra **e** ativo), quando a decisão de andamentos não é "nada",
+  chama `pedir_os_alvo(nro, ano, excluidos, apagaveis)` (thread-safe, acorda o ciclo). O ciclo
+  lê a OS inteira nos dois lados (fase `os_alvo`, até `SYNC_OS_ALVO_MAX_POR_CICLO` = 30 OS) e,
+  para os códigos fora da janela, só MDB → MySQL:
+  - diferentes: MDB vence; o MySQL só "vence" (e nada é gravado aqui) se a baseline disser que só
+    ele mudou — exceto chave excluída pelo cliente e reaproveitada, em que o MDB vence sempre;
+  - só no MDB: `insert_mysql` do core (bloqueio de ressurreição mantido) + conferência;
+  - só no MySQL: apaga só se o último evento da chave nas últimas 72 h é a exclusão por um
+    cliente Access, sem evento da web/trigger depois (`exclusoes_do_cliente`), e o MDB confirma
+    a ausência (`verify_mdb_existence`); backup + tombstone pelo `delete_mysql` do core; teto de 5
+    exclusões por ciclo somando as do ciclo.
+  - Pendências (Jet ainda mostrando a linha, leitura falhou) voltam por até
+    `SYNC_OS_ALVO_TENTATIVAS` (10) ciclos. Erros ficam no log. Kill-switch: `SYNC_OS_ALVO=0`.
+- Testes: `app/backend/tests/test_sync_os_alvo.py` (inclui o caso da OS 1015/2026 com a baseline
+  envenenada).
 
 **Janela de manutenção dos MDBs** (independente, feita manualmente pelo administrador quando for
 oportuno): Compactar e Reparar o OS Atual (103 MB para dados de 70 MB) e criar os índices em

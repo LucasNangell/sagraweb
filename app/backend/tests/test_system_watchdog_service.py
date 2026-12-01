@@ -586,9 +586,11 @@ def test_publication_uses_maintenance_and_automatic_rollback():
         encoding="utf-8-sig"
     )
 
-    assert script.index("Enter-SystemWatchdogMaintenance") < script.index(
-        "Stop-SagraApiForDeploy"
-    )
+    # Desde a 0.149 o rollback é a função Invoke-PublishRollback, definida acima do fluxo
+    # principal: a ordem vale a partir da entrada em manutenção.
+    enter = script.index("$null = Enter-SystemWatchdogMaintenance")
+    assert enter < script.index("Stop-SagraApiForDeploy", enter)
+    assert script.index("function Invoke-PublishRollback") < enter
     assert "Rollback automatico" in script
     assert "Update-CurrentPointer -ProdPath $ProdPath -ReleaseName $activeNow" in script
     assert "finally" in script and "Exit-SystemWatchdogMaintenance" in script
@@ -598,7 +600,10 @@ def test_publication_restarts_sync_and_monitor_inside_maintenance_lock():
     script = (ROOT / "deploy" / "scripts" / "publicar-release-prod.ps1").read_text(
         encoding="utf-8-sig"
     )
-    health = script.index("Wait-SagraHealthCheck -ProdPath $ProdPath -TimeoutSec $HealthWaitSec")
+    enter = script.index("$null = Enter-SystemWatchdogMaintenance")  # fluxo principal
+    health = script.index(
+        "Wait-SagraHealthCheck -ProdPath $ProdPath -TimeoutSec $HealthWaitSec", enter
+    )
     sync_restart = script.index('Restart-SagraBackgroundServiceForDeploy -Name "SAGRA-SyncAndamentos"')
     monitor_restart = script.index(
         'Restart-SagraBackgroundServiceForDeploy -Name "SAGRA-MonitorSyncAndamentos"'
@@ -607,7 +612,7 @@ def test_publication_restarts_sync_and_monitor_inside_maintenance_lock():
     lock_exit = script.rindex("Exit-SystemWatchdogMaintenance")
     finally_block = script.rindex("} finally {")
 
-    assert script.index("Enter-SystemWatchdogMaintenance") < health
+    assert enter < health
     assert health < sync_restart < monitor_restart < heartbeat < finally_block < lock_exit
 
     common = (ROOT / "deploy" / "scripts" / "deploy-common.ps1").read_text(encoding="utf-8-sig")

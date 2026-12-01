@@ -1006,6 +1006,8 @@ def _wire_perform_sync(sync, mysql_rows, mdb_os_rows, mdb_pap_rows=None):
     sync.mark_as_deleted = MagicMock()
     sync.sync_os_data_from_mdb = MagicMock()
     sync.ensure_mysql_ultimo_status_from_mdb = MagicMock()
+    # E5.1: conferência das chaves novas no MySQL sem janela (nenhuma existe fora dela)
+    sync._mysql_andamentos_por_codigo = MagicMock(return_value={})
     sync._heal_os_batch = MagicMock()
     sync._heal_broken_ultimo_flags = MagicMock(return_value=0)
     sync._load_effective_policies = MagicMock(

@@ -40,7 +40,9 @@ import {
 } from "../osHistoryUtils";
 import type { OsHistoryRow, OsSearchRow, SubOsHistoryRow } from "../types";
 import { OsGravacaoAlterarArquivosButton } from "./OsGravacaoAlterarArquivosButton";
+import { useOsSelectionStore } from "../osSelectionStore";
 import { OsAndamentoEditor, isOsFrozen } from "./OsAndamentoEditor";
+import { OsAndamentoLotePanel } from "./OsAndamentoLotePanel";
 import { OsSortableHistoryRow } from "./OsSortableHistoryRow";
 
 interface OsHistoryPanelProps {
@@ -55,7 +57,59 @@ interface OsHistoryPanelProps {
   onEditingChange?: (editing: boolean) => void;
 }
 
-export function OsHistoryPanel({
+export function OsHistoryPanel(props: OsHistoryPanelProps) {
+  const multi = useOsSelectionStore((s) => s.multi);
+  if (multi.length > 1) {
+    return (
+      <OsHistoryPanelLote
+        rows={multi}
+        flash={props.flash}
+        embedded={props.embedded}
+        compact={props.listLayout === "compact"}
+        onEditingChange={props.onEditingChange}
+      />
+    );
+  }
+  return <OsHistoryPanelSingle {...props} />;
+}
+
+function OsHistoryPanelLote({
+  rows,
+  flash,
+  embedded,
+  compact,
+  onEditingChange,
+}: {
+  rows: OsSearchRow[];
+  flash?: boolean;
+  embedded?: boolean;
+  compact: boolean;
+  onEditingChange?: (editing: boolean) => void;
+}) {
+  return (
+    <section
+      data-testid={homeTestIds.osHistoryPanel}
+      className={cn(
+        "flex min-h-0 flex-1 flex-col transition-shadow",
+        !embedded && "rounded-lg border border-sagra-border bg-white shadow-sm",
+        flash && "ring-2 ring-inset ring-primary-green/40",
+      )}
+    >
+      <div className="shrink-0 border-b border-sagra-border bg-slate-50/80 px-3 py-1.5">
+        <h3 className="text-xs font-bold tracking-wide text-secondary-blue">
+          HISTÓRICO DE TRAMITAÇÃO — {rows.length} OS
+        </h3>
+      </div>
+      <OsAndamentoLotePanel
+        rows={rows}
+        compact={compact}
+        onEditingChange={onEditingChange}
+      />
+    </section>
+  );
+}
+
+function OsHistoryPanelSingle({
   selected,
   flash,
   embedded = false,

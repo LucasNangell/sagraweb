@@ -2,6 +2,7 @@ import { Outlet, createFileRoute } from "@tanstack/react-router";
 
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { AppShell } from "@/components/layout/AppShell";
+import { OsFichasLoteHost } from "@/features/os/components/OsFichasLoteHost";
 import { OsImpressosHost } from "@/features/os/components/OsImpressosHost";
 import { AdminForceRefreshListener } from "@/hooks/useAdminForceRefreshReload";
 
@@ -15,6 +16,7 @@ function AuthenticatedLayout() {
       <AdminForceRefreshListener />
       <AppShell />
       <OsImpressosHost />
+      <OsFichasLoteHost />
     </AuthGuard>
   );
 }

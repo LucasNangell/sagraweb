@@ -23,6 +23,8 @@ import {
   novaOsGerenciaSearch,
 } from "../contextMenuActions";
 import { IMPRESSOS, abrirImpresso } from "../utils/impressoReportUrl";
+import { abrirFichasLote } from "../utils/fichasLote";
+import { describeOsList } from "../osListMultiselect";
 import { openNetworkFolder } from "../osFolderActions";
 import { normalizeOsSelection } from "../osTableRows";
 import { useOsSelectionStore } from "../osSelectionStore";
@@ -43,6 +45,13 @@ export function OsRowContextMenu({
   const navigate = useNavigate();
   const { can, contextMenuForRow, isReady } = useAccessControl();
   const setSelected = useOsSelectionStore((s) => s.setSelected);
+  const multi = useOsSelectionStore((s) => s.multi);
+  const clearMulti = useOsSelectionStore((s) => s.clearMulti);
+  const inMulti =
+    multi.length > 1 &&
+    !row.is_sub_os &&
+    row.kind !== "sub_os" &&
+    multi.some((m) => m.ano === row.ano && m.nr_os === row.nr_os);
 
   const pathMutation = useOsPathMutation();
   const items = isReady ? contextMenuForRow(row) : [];
@@ -162,6 +171,63 @@ export function OsRowContextMenu({
     },
     [can, onSelectRow, row, setSelected],
   );
+
+  if (inMulti) {
+    const itens = multi.map((m) => ({ ano: m.ano, nro: m.nr_os }));
+    const canFicha = can("ctx_imprimir_ficha");
+    return (
+      <ContextMenu>
+        <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuLabel title={describeOsList(multi, multi.length)}>
+            {multi.length} OS selecionadas
+          </ContextMenuLabel>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            data-testid={homeTestIds.osMultiContext("andamento")}
+            onSelect={() =>
+              window.dispatchEvent(new CustomEvent("sagra:os-andamento-lote"))
+            }
+          >
+            Lançar andamento
+          </ContextMenuItem>
+          {canFicha ? (
+            <ContextMenuItem
+              data-testid={homeTestIds.osMultiContext("fichas")}
+              onSelect={() => abrirFichasLote(itens)}
+            >
+              Imprimir Fichas
+            </ContextMenuItem>
+          ) : null}
+          {impressos.length > 0 ? (
+            <ContextMenuSub>
+              <ContextMenuSubTrigger data-testid={homeTestIds.osMultiContext("impressos")}>
+                Impressos
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent>
+                {impressos.map((info) => (
+                  <ContextMenuItem
+                    key={info.tipo}
+                    data-testid={homeTestIds.osMultiContext(`impresso-${info.tipo}`)}
+                    onSelect={() => abrirImpresso(info.tipo, itens)}
+                  >
+                    {info.label}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+          ) : null}
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            data-testid={homeTestIds.osMultiContext("limpar")}
+            onSelect={clearMulti}
+          >
+            Limpar seleção
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+    );
+  }
 
   if (items.length === 0 && impressos.length === 0) {
     return <>{children}</>;

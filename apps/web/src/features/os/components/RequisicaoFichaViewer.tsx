@@ -1,5 +1,5 @@
 import { Loader2, Printer, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { homeTestIds } from "@/lib/testId";
 import { toast } from "@/components/ui/toastStore";
 
@@ -13,6 +13,10 @@ interface RequisicaoFichaViewerProps {
   autoPrint?: boolean;
   /** Texto exibido enquanto o relatório carrega. */
   loadingLabel?: string;
+  /** Conteúdo extra no cabeçalho (ex.: navegação de fila). */
+  headerExtra?: ReactNode;
+  /** Chamado após enviar para impressão, no lugar de fechar o modal. */
+  onAfterPrint?: () => void;
 }
 
 const FICHA_MODAL_HEADER_HEIGHT_PX = 57;
@@ -53,6 +57,8 @@ export function RequisicaoFichaViewer({
   onClose,
   autoPrint = false,
   loadingLabel = "Gerando requisição…",
+  headerExtra,
+  onAfterPrint,
 }: RequisicaoFichaViewerProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [loading, setLoading] = useState(true);
@@ -197,15 +203,20 @@ export function RequisicaoFichaViewer({
       return;
     }
     triggerPrint(iframe);
+    if (onAfterPrint) {
+      window.setTimeout(onAfterPrint, 400);
+      return;
+    }
     if (variant === "modal" && onClose) {
       window.setTimeout(onClose, 400);
     }
-  }, [onClose, variant]);
+  }, [onAfterPrint, onClose, variant]);
 
   const header = (
     <div className="flex shrink-0 items-center justify-between border-b border-neutral-200 px-4 py-3">
       <h3 className="text-base font-semibold text-secondary-blue">{title}</h3>
       <div className="flex items-center gap-2">
+        {headerExtra}
         <button
           type="button"
           onClick={handlePrint}

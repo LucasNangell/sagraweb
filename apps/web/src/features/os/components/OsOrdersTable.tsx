@@ -82,6 +82,11 @@ import {
   type OsHomeTableColumnId,
   type OsHomeTableLayout,
 } from "../osHomeTableLayout";
+import {
+  multiSelectionKeys,
+  resolveOsListSelectionMode,
+} from "../osListMultiselect";
+import { useOsSelectionStore } from "../osSelectionStore";
 import { OsRowContextMenu } from "./OsContextMenu";
 import { OsListConfigModal } from "./OsListConfigModal";
 
@@ -635,6 +640,61 @@ export function OsOrdersTable({
     [collapseListIfExpanded, onSelectRow, selectionLocked],
   );
 
+  const multi = useOsSelectionStore((s) => s.multi);
+  const clickListRow = useOsSelectionStore((s) => s.clickListRow);
+  const pruneMulti = useOsSelectionStore((s) => s.pruneMulti);
+  const clearMulti = useOsSelectionStore((s) => s.clearMulti);
+  const multiKeys = useMemo(() => multiSelectionKeys(multi), [multi]);
+  const multiActive = multi.length > 1;
+
+  useEffect(() => {
+    pruneMulti(rows);
+  }, [pruneMulti, rows]);
+
+  const isRowSelected = useCallback(
+    (row: OsSearchRow) =>
+      multiActive
+        ? !row.is_sub_os && row.kind !== "sub_os" && multiKeys.has(`${row.ano}-${row.nr_os}`)
+        : isSameOsSelection(selectedRow, row),
+    [multiActive, multiKeys, selectedRow],
+  );
+
+  const handleRowClick = useCallback(
+    (
+      row: OsSearchRow,
+      event: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean },
+      orderedRows: readonly OsSearchRow[],
+    ) => {
+      const mode = resolveOsListSelectionMode(event);
+      if (mode == null) {
+        handleSelectRow(row);
+        return;
+      }
+      if (selectionLocked) {
+        return;
+      }
+      collapseListIfExpanded();
+      clickListRow(row, mode, orderedRows);
+    },
+    [clickListRow, collapseListIfExpanded, handleSelectRow, selectionLocked],
+  );
+
+  /** Botão direito numa OS da seleção múltipla mantém o grupo (menu de lote). */
+  const handleRowContextMenu = useCallback(
+    (row: OsSearchRow) => {
+      if (
+        multiActive &&
+        !row.is_sub_os &&
+        row.kind !== "sub_os" &&
+        multiKeys.has(`${row.ano}-${row.nr_os}`)
+      ) {
+        return;
+      }
+      handleSelectRow(row);
+    },
+    [handleSelectRow, multiActive, multiKeys],
+  );
+
   const handleContextSelectRow = useCallback(
     (row: OsSearchRow | null) => {
       collapseListIfExpanded();
@@ -1087,7 +1147,7 @@ export function OsOrdersTable({
                     return null;
                   }
                   const data = tableRow.original;
-                  const isSelected = isSameOsSelection(selectedRow, data);
+                  const isSelected = isRowSelected(data);
 
                   return (
                     <OsRowContextMenu
@@ -1107,9 +1167,20 @@ export function OsOrdersTable({
                           (data.is_sub_os || data.kind === "sub_os") && "bg-slate-50/70",
                           isSelected && "bg-[var(--highlight-yellow)]",
                         )}
-                        onClick={() => handleSelectRow(data)}
+                        onMouseDown={(e) => {
+                          // Evita seleção de texto no Shift/Ctrl + clique.
+                          if (e.shiftKey || e.ctrlKey || e.metaKey) e.preventDefault();
+                        }}
+                        onClick={(e) =>
+                          handleRowClick(
+                            data,
+                            e,
+                            tableRows.map((r) => r.original),
+                          )
+                        }
                         onDoubleClick={() => handleOpenGerenciaDetail(data)}
-                        onContextMenu={() => handleSelectRow(data)}
+                        onContextMenu={() => handleRowContextMenu(data)}
+                        aria-selected={isSelected}
                       >
                         {tableRow.getVisibleCells().map((cell) => (
                           <td
@@ -1171,7 +1242,7 @@ export function OsOrdersTable({
                 const tableRow = tableRows[virtualRow.index];
                 if (!tableRow) return null;
                 const data = tableRow.original;
-                const isSelected = isSameOsSelection(selectedRow, data);
+                const isSelected = isRowSelected(data);
 
                 return (
                   <OsRowContextMenu
@@ -1193,7 +1264,7 @@ export function OsOrdersTable({
                       )}
                       onClick={() => handleSelectRow(data)}
                       onDoubleClick={() => handleOpenGerenciaDetail(data)}
-                      onContextMenu={() => handleSelectRow(data)}
+                      onContextMenu={() => handleRowContextMenu(data)}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <span className="text-sm font-bold tabular-nums text-secondary-blue">
@@ -1264,6 +1335,23 @@ export function OsOrdersTable({
           ) : (
             countLabel
           )}
+          {multiActive ? (
+            <span
+              className="ml-2 inline-flex items-center gap-1.5 font-semibold text-secondary-blue"
+              data-testid={homeTestIds.osMultiSelectionInfo}
+            >
+              · {multi.length} OS selecionadas
+              <button
+                type="button"
+                onClick={clearMulti}
+                disabled={selectionLocked}
+                className="rounded px-1 text-xs font-normal text-neutral-500 underline hover:text-neutral-800 disabled:opacity-50"
+                data-testid={homeTestIds.osMultiSelectionClear}
+              >
+                limpar
+              </button>
+            </span>
+          ) : null}
         </span>
         {onExportReport ? (
           <button

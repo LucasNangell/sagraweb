@@ -21,7 +21,8 @@ describe("buildTabletProtocoloEntrega", () => {
     expect(payload.nr_ponto).toBe("123456");
     expect(payload.entregue_para).toBe("Maria Silva");
     expect(payload.setor).toBe("Expedição");
-    expect(payload.data).toBe(todayIsoDate(fixed));
+    // DataConclusao não vai na entrega (Access só grava no botão Conclusão)
+    expect(payload.data).toBeUndefined();
     expect(payload.data_entrega).toBe(todayIsoDate(fixed));
     expect(payload.armazenado_em).toBe("");
     expect(payload.recado_com).toBe("");

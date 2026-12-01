@@ -300,6 +300,18 @@ def _apply_protocolo_tab_on_andamento(cursor, nro: int, ano: int, item: HistoryI
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _obs_andamento_item(item: HistoryItem) -> str:
+    """Obs do andamento: Entregue no formato do Access ("Entregue para: ..."), demais com a hora."""
+    from services.os_protocolo_andamento_service import obs_andamento
+
+    return obs_andamento(
+        item.situacao,
+        item.obs or "",
+        setor=item.setor or "",
+        entrega=item.protocolo_entrega,
+    )
+
+
 def _sync_protocolo_andamento_fields_mdb(nro: int, ano: int, situacao: str) -> None:
     from services.os_protocolo_andamento_service import is_protocolo_andamento_situacao
 
@@ -1888,7 +1900,7 @@ def add_os_history(ano: int, id: int, item: HistoryItem, request: Request):
     gp_juntadas: list[tuple[int, int]] = []
     gp_juntada_grupo_id: str | None = None
     gp_lancador_nome: str | None = None
-    obs_formatada = format_andamento_obs(item.obs)
+    obs_formatada = _obs_andamento_item(item)
     gp_observacao_biro = None
     gp_componente = normalize_gravacao_componente(item.gravacao_pendente_componente)
 
@@ -2460,7 +2472,7 @@ def replicate_history(ano: int, id: int, item: HistoryItem, request: Request):
             targets = {(id, ano)}
 
         clean_user = "".join(filter(str.isdigit, item.usuario)) if item.usuario else ""
-        obs_formatada = format_andamento_obs(item.obs)
+        obs_formatada = _obs_andamento_item(item)
         ponto_formatado = format_ponto(clean_user)
 
         inserted = []

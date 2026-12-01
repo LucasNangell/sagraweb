@@ -22,7 +22,6 @@ export function buildTabletProtocoloEntrega(
   const today = todayIsoDate(params.now);
   const receptorDigits = params.receptorPontoDigits.replace(/\D/g, "");
   return {
-    data: today,
     data_entrega: today,
     entregue_por: String(params.entregadorPonto),
     nr_ponto: receptorDigits,

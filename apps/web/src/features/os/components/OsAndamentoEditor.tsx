@@ -77,8 +77,6 @@ const emptyForm = (): HistoryFormState => ({
   usuario: "",
 });
 
-const FROZEN_SITUACOES = new Set(["Entregue", "Cancelada", "Cancelado"]);
-
 const SHOW_COMPONENTE_ESPECIFICO = false;
 
 function isEntregueSituacao(situacao: string): boolean {
@@ -109,10 +107,13 @@ interface DestinationOption {
   label: string;
 }
 
+/**
+ * Só Sub OS congelada bloqueia novo andamento. OS Entregue/Cancelada continua aceitando
+ * andamentos, como no Access.
+ */
 export function isOsFrozen(row: OsSearchRow | null): boolean {
   if (!row) return false;
-  if (row.is_sub_os) return Boolean(row.congelada);
-  return FROZEN_SITUACOES.has((row.situacao ?? "").trim());
+  return row.is_sub_os ? Boolean(row.congelada) : false;
 }
 
 function formFromHistory(row: OsHistoryRow): HistoryFormState {
@@ -380,7 +381,7 @@ export function OsAndamentoEditor({
 
   const startNew = async () => {
     if (frozen) {
-      toast.warning("OS congelada (Entregue/Cancelada) — andamento bloqueado.");
+      toast.warning("Sub OS congelada — andamento bloqueado.");
       return;
     }
     const ok = await lock.acquire();
@@ -511,7 +512,7 @@ export function OsAndamentoEditor({
       return;
     }
     if (frozen) {
-      toast.warning("OS congelada (Entregue/Cancelada) — andamento bloqueado.");
+      toast.warning("Sub OS congelada — andamento bloqueado.");
       return;
     }
     if (!form.situacao || !form.setor) {

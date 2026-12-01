@@ -1,20 +1,44 @@
-"""Atualiza tabProtocolos quando andamento é Entregue ou Cancelado/Cancelada."""
+"""Atualiza tabProtocolos quando andamento é Entregue ou Cancelado/Cancelada.
+
+Segue o Access (formEntregaDeTrab / formCancelamento + CriarTramitaçao):
+
+- Entregue: grava RetiradaNome, RetiradaPonto, RecebimData, PontoEntrega e SetorEntrega
+  (DataConclusao é do botão "Conclusão" e não é tocada); o andamento leva o texto
+  "Entregue para: ... / Ponto: ... / Em: ... / Entregue por: ... / Setor: ..." + Obs.
+- Cancelado: grava CancelamentoMotivo, CancelamentoPonto, CancelamentoSetor e
+  CancelamentoData (data do cancelamento).
+"""
 
 from __future__ import annotations
 
-from typing import Optional
+from datetime import date, datetime
+from typing import Any, Dict, Optional
 
 from pydantic import BaseModel
 
 from mdb_helpers import to_mdb_date
-from routers.andamento_helpers import format_ponto
+from routers.andamento_helpers import format_andamento_obs, format_ponto
 
 _CANCELED = frozenset({"Cancelado", "Cancelada"})
 _DELIVERED = frozenset({"Entregue"})
 
+CRLF = chr(13) + chr(10)  # vbCrLf
+
+# Tamanhos dos campos Texto no MDB (tabProtocolos) — o driver do Access corta calado.
+_LIMITES = {
+    "RetiradaNome": 50,
+    "RetiradaPonto": 9,
+    "PontoEntrega": 9,
+    "SetorEntrega": 20,
+    "ArmazenadoEm": 10,
+    "ContatoRecebim": 50,
+    "CancelamentoPonto": 9,
+    "CancelamentoSetor": 20,
+}
+
 
 class ProtocoloEntregaInput(BaseModel):
-    data: Optional[str] = None
+    data: Optional[str] = None  # DataConclusao: ignorado (Access só grava no botão Conclusão)
     armazenado_em: Optional[str] = None
     recado_com: Optional[str] = None
     entregue_para: Optional[str] = None
@@ -51,6 +75,68 @@ def _format_ponto_field(raw: Optional[str]) -> str:
     return str(raw).strip()
 
 
+def _texto(campo: str, valor: Any) -> Optional[str]:
+    """Texto limpo, cortado no tamanho do MDB; vazio vira NULL (como o Access)."""
+    texto = str(valor or "").strip()
+    limite = _LIMITES.get(campo)
+    if limite:
+        texto = texto[:limite].strip()
+    return texto or None
+
+
+def campos_entrega(entrega: "ProtocoloEntregaInput", setor: str = "") -> Dict[str, Any]:
+    """Valores de tabProtocolos gravados na entrega (mesmos usados no texto do andamento)."""
+    recebim = _parse_date_for_mysql(entrega.data_entrega) or date.today()
+    return {
+        "RetiradaNome": _texto("RetiradaNome", entrega.entregue_para),
+        "RetiradaPonto": _texto("RetiradaPonto", _format_ponto_field(entrega.nr_ponto)),
+        "RecebimData": recebim,
+        "PontoEntrega": _texto("PontoEntrega", _format_ponto_field(entrega.entregue_por)),
+        "SetorEntrega": _texto("SetorEntrega", entrega.setor or setor),
+        "ArmazenadoEm": _texto("ArmazenadoEm", entrega.armazenado_em),
+        "ContatoRecebim": _texto("ContatoRecebim", entrega.recado_com),
+    }
+
+
+def texto_andamento_entregue(
+    entrega: "ProtocoloEntregaInput",
+    obs: str = "",
+    setor: str = "",
+    agora: Optional[datetime] = None,
+) -> str:
+    """Observação do andamento Entregue no formato do Access (CriarTramitaçao)."""
+    agora = agora or datetime.now()
+    c = campos_entrega(entrega, setor)
+    recebim = c["RecebimData"]
+    em = recebim.strftime("%d/%m/%Y") if hasattr(recebim, "strftime") else str(recebim or "")
+    hora = f"{agora.hour:02d}h{agora.minute:02d}"
+    linhas = [
+        f"Entregue para: {c['RetiradaNome'] or ''}",
+        f"Ponto: {c['RetiradaPonto'] or ''}",
+        f"Em: {em}    {hora}",
+        f"Entregue por: {c['PontoEntrega'] or ''}",
+        f"Setor: {c['SetorEntrega'] or ''}",
+        (obs or "").replace(CRLF, "\n").replace("\r", "\n").replace("\n", CRLF),
+    ]
+    return CRLF.join(linhas)
+
+
+def obs_andamento(
+    situacao: str,
+    obs: str,
+    *,
+    setor: str = "",
+    entrega: Optional[Any] = None,
+) -> str:
+    """Observação gravada no andamento: Entregue no formato do Access; demais com a hora."""
+    if (situacao or "").strip() in _DELIVERED and entrega is not None:
+        if not isinstance(entrega, ProtocoloEntregaInput):
+            dados = entrega.model_dump() if hasattr(entrega, "model_dump") else dict(entrega)
+            entrega = ProtocoloEntregaInput.model_validate(dados)
+        return texto_andamento_entregue(entrega, obs, setor)
+    return format_andamento_obs(obs)
+
+
 def apply_protocolo_on_andamento(
     cursor,
     nro: int,
@@ -74,13 +160,15 @@ def apply_protocolo_on_andamento(
             UPDATE tabProtocolos SET
                 CancelamentoMotivo = %s,
                 CancelamentoPonto = %s,
-                CancelamentoSetor = %s
+                CancelamentoSetor = %s,
+                CancelamentoData = %s
             WHERE NroProtocolo = %s AND AnoProtocolo = %s
             """,
             (
                 (obs or "").strip(),
-                (ponto or "").strip(),
-                (setor or "").strip(),
+                _texto("CancelamentoPonto", ponto),
+                _texto("CancelamentoSetor", setor),
+                date.today(),
                 nro,
                 ano,
             ),
@@ -92,28 +180,28 @@ def apply_protocolo_on_andamento(
             raise ValueError(
                 "Dados de entrega (protocolo_entrega) são obrigatórios para andamento Entregue."
             )
+        c = campos_entrega(entrega, setor)
+        # ArmazenadoEm / ContatoRecebim: só quando informados (no Access são da Conclusão).
         cursor.execute(
             """
             UPDATE tabProtocolos SET
-                DataConclusao = %s,
-                ArmazenadoEm = %s,
-                ContatoRecebim = %s,
                 RetiradaNome = %s,
                 RetiradaPonto = %s,
                 RecebimData = %s,
                 PontoEntrega = %s,
-                SetorEntrega = %s
+                SetorEntrega = %s,
+                ArmazenadoEm = COALESCE(%s, ArmazenadoEm),
+                ContatoRecebim = COALESCE(%s, ContatoRecebim)
             WHERE NroProtocolo = %s AND AnoProtocolo = %s
             """,
             (
-                _parse_date_for_mysql(entrega.data),
-                (entrega.armazenado_em or "").strip(),
-                (entrega.recado_com or "").strip(),
-                (entrega.entregue_para or "").strip(),
-                _format_ponto_field(entrega.nr_ponto),
-                _parse_date_for_mysql(entrega.data_entrega),
-                _format_ponto_field(entrega.entregue_por),
-                (entrega.setor or setor or "").strip(),
+                c["RetiradaNome"],
+                c["RetiradaPonto"],
+                c["RecebimData"],
+                c["PontoEntrega"],
+                c["SetorEntrega"],
+                c["ArmazenadoEm"],
+                c["ContatoRecebim"],
                 nro,
                 ano,
             ),

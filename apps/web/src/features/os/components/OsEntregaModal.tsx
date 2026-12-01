@@ -11,8 +11,8 @@ function todayIsoDate(): string {
   return `${y}-${m}-${d}`;
 }
 
+// Sem "Data" (DataConclusao): a entrega do Access não grava a conclusão.
 const emptyForm = (): ProtocoloEntregaPayload => ({
-  data: todayIsoDate(),
   armazenado_em: "",
   recado_com: "",
   entregue_para: "",
@@ -79,17 +79,6 @@ export function OsEntregaModal({
             onConfirm(form);
           }}
         >
-          <label className="text-xs">
-            <span className="font-semibold text-neutral-700">Data</span>
-            <input
-              type="date"
-              value={form.data ?? ""}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, data: e.target.value }))
-              }
-              className="mt-0.5 h-8 w-full rounded border border-sagra-border px-2 text-xs"
-            />
-          </label>
           <label className="text-xs">
             <span className="font-semibold text-neutral-700">Data de Entrega</span>
             <input

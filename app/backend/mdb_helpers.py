@@ -30,6 +30,7 @@ MEMO_FIELDS = frozenset({
     "Observ",
     "InsumosFornecidos",
     "Observaçao",
+    "CancelamentoMotivo",
 })
 
 DATE_FIELDS = frozenset({

@@ -10,16 +10,12 @@ import type { GuidedTour, TourStepContext } from "../types";
 export const ANDAMENTOS_TOUR_ID = "andamentos";
 export const ANDAMENTOS_TOUR_TITLE = "Como lançar andamentos?";
 
-const FROZEN_SITUACOES = new Set(["Entregue", "Cancelada", "Cancelado"]);
-
+/** Igual ao editor: só Sub OS congelada bloqueia (OS Entregue/Cancelada aceita andamento). */
 export function isOsFrozenForTour(row: OsSearchRow | null): boolean {
   if (!row) {
     return false;
   }
-  if (row.is_sub_os) {
-    return Boolean(row.congelada);
-  }
-  return FROZEN_SITUACOES.has((row.situacao ?? "").trim());
+  return row.is_sub_os ? Boolean(row.congelada) : false;
 }
 
 export function isOsSelectableForTour(row: OsSearchRow | null): boolean {
@@ -32,7 +28,7 @@ export function waitUntilOsSelected(ctx: TourStepContext): boolean {
 
 export function frozenOsWaitingBody(ctx: TourStepContext): string | null {
   if (ctx.selectedOs && isOsFrozenForTour(ctx.selectedOs)) {
-    return "Esta OS está congelada (Entregue/Cancelada). Escolha outra OS da lista para continuar.";
+    return "Esta Sub OS está congelada. Escolha outra OS da lista para continuar.";
   }
   return null;
 }

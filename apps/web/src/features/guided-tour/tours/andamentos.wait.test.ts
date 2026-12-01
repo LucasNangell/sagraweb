@@ -23,16 +23,22 @@ describe("andamentos tour waitUntil", () => {
     expect(waitUntilOsSelected({ selectedOs: null })).toBe(false);
   });
 
-  it("não avança quando a OS está congelada", () => {
+  it("não avança quando a Sub OS está congelada", () => {
+    const sub = os({ is_sub_os: true, congelada: true });
+    expect(waitUntilOsSelected({ selectedOs: sub })).toBe(false);
+    expect(frozenOsWaitingBody({ selectedOs: sub })).toMatch(/congelada/i);
+  });
+
+  it("OS Entregue/Cancelada aceita andamento, como no Access", () => {
     expect(
       waitUntilOsSelected({ selectedOs: os({ situacao: "Entregue" }) }),
-    ).toBe(false);
+    ).toBe(true);
     expect(
-      waitUntilOsSelected({ selectedOs: os({ situacao: "Cancelada" }) }),
-    ).toBe(false);
+      waitUntilOsSelected({ selectedOs: os({ situacao: "Cancelado" }) }),
+    ).toBe(true);
     expect(
       frozenOsWaitingBody({ selectedOs: os({ situacao: "Entregue" }) }),
-    ).toMatch(/congelada/i);
+    ).toBeNull();
   });
 
   it("avança quando a OS não está congelada", () => {

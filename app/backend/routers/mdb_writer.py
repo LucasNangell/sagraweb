@@ -263,6 +263,7 @@ _PROTO_ANDAMENTO_EXTRA_COLS = (
     "CancelamentoMotivo",
     "CancelamentoPonto",
     "CancelamentoSetor",
+    "CancelamentoData",
 )
 
 _PROTO_REQUISICAO_EXTRA_COLS = (

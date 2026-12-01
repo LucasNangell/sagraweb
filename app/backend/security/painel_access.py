@@ -126,6 +126,7 @@ def build_painel_only_permissions(client_ip: str) -> dict:
         "ctx_mover_pastas": False,
         "ctx_imprimir_ficha": False,
         "ctx_imprimir_separador": False,
+        "ctx_excluir_os": False,
         "ctx_detalhes_os": False,
         "ctx_prova_web": False,
         "ctx_comparar_versoes": False,

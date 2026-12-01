@@ -78,6 +78,7 @@ class UserPermissionsUpdate(BaseModel):
     ctx_mover_pastas: Optional[bool] = None
     ctx_imprimir_ficha: Optional[bool] = None
     ctx_imprimir_separador: Optional[bool] = None
+    ctx_excluir_os: Optional[bool] = None
     ctx_detalhes_os: Optional[bool] = None
     ctx_prova_web: Optional[bool] = None
     ctx_comparar_versoes: Optional[bool] = None
@@ -436,7 +437,7 @@ async def get_user_permissions_admin(ponto: int):
     if perms is None:
         perms = {k: False for k in (
             "ctx_nova_os", "ctx_duplicar_os", "ctx_editar_os", "ctx_vincular_os",
-            "ctx_abrir_pasta", "ctx_mover_pastas", "ctx_imprimir_ficha", "ctx_imprimir_separador",
+            "ctx_abrir_pasta", "ctx_mover_pastas", "ctx_imprimir_ficha", "ctx_imprimir_separador", "ctx_excluir_os",
             "ctx_detalhes_os",
             "ctx_prova_web", "ctx_comparar_versoes", "ctx_orcamento",
             "sb_inicio", "sb_gerencia", "sb_email", "sb_analise", "sb_papelaria",

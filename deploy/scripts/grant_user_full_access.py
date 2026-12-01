@@ -32,6 +32,7 @@ FULL_ACCESS = {
     "ctx_mover_pastas": True,
     "ctx_imprimir_ficha": True,
     "ctx_imprimir_separador": True,
+    "ctx_excluir_os": True,
     "ctx_detalhes_os": True,
     "ctx_prova_web": True,
     "ctx_comparar_versoes": True,

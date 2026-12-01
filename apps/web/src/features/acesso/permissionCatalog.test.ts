@@ -24,6 +24,7 @@ const IP_TABLE_COLUMNS = [
   "ctx_mover_pastas",
   "ctx_imprimir_ficha",
   "ctx_imprimir_separador",
+  "ctx_excluir_os",
   "ctx_detalhes_os",
   "ctx_orcamento",
   "sb_inicio",

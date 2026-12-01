@@ -1,5 +1,6 @@
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
+from security.session_auth import SessionData, require_session
 from typing import Callable, Dict, List, Literal, Optional, Tuple
 import logging
 import os
@@ -3023,6 +3024,78 @@ def update_os_history(ano: int, id: int, item: HistoryUpdateItem, request: Reque
     except Exception as e:
         logger.error(f"Update history error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+class ExcluirOsRequest(BaseModel):
+    confirmacao: str
+
+
+def _exigir_permissao_excluir_os(request: Request) -> None:
+    perms = getattr(request.state, "sagra_permissions", None) or {}
+    if not perms.get("ctx_excluir_os"):
+        raise HTTPException(status_code=403, detail="Permissão para excluir OS necessária.")
+
+
+def _ano_exclusao(ano: int) -> int:
+    from services.os_protocolo_guard import OsProtocoloGuardError, normalize_ano
+
+    try:
+        return normalize_ano(ano)
+    except OsProtocoloGuardError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/os/{ano}/{id}/exclusao/preview")
+def preview_excluir_os(
+    ano: int,
+    id: int,
+    request: Request,
+    _session: SessionData = Depends(require_session),
+):
+    """O que a exclusão vai apagar e se é permitida (só a última OS da faixa)."""
+    _exigir_permissao_excluir_os(request)
+    from services.os_exclusao_service import preview_exclusao
+
+    preview = preview_exclusao(id, _ano_exclusao(ano))
+    if not preview.existe:
+        raise HTTPException(status_code=404, detail="OS não encontrada.")
+    return preview.as_dict()
+
+
+@router.post("/os/{ano}/{id}/excluir")
+def excluir_os_endpoint(
+    ano: int,
+    id: int,
+    req: ExcluirOsRequest,
+    request: Request,
+    session: SessionData = Depends(require_session),
+):
+    """Exclui a OS no MySQL e no MDB (botão Excluir do Access): exige "EXCLUIR <nro>"."""
+    _exigir_permissao_excluir_os(request)
+    from security.api_auth import resolve_client_ip
+    from services.os_exclusao_service import OsExclusaoError, excluir_os
+
+    ano = _ano_exclusao(ano)
+    ponto = format_ponto(str(getattr(session, "ponto", "") or "")) or None
+    try:
+        resultado = excluir_os(
+            id,
+            ano,
+            confirmacao=req.confirmacao,
+            ponto=ponto,
+            usuario=getattr(session, "nome", None),
+            client_ip=resolve_client_ip(request),
+        )
+    except OsExclusaoError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except Exception as exc:
+        logger.error("Erro ao excluir OS %s/%s: %s", id, ano, exc)
+        raise HTTPException(status_code=500, detail="Não foi possível excluir a OS.") from exc
+    try:
+        _broadcast_os_system_update(id, ano, "os_deleted")
+    except Exception as exc:  # exclusão já gravada; só a notificação falhou
+        logger.warning("Broadcast os_deleted %s/%s falhou: %s", id, ano, exc)
+    return resultado
+
 
 @router.delete("/os/{ano}/{id}/history/{cod_status}", response_model=StatusResponse)
 @router.post("/os/{ano}/{id}/history/{cod_status}/delete", response_model=StatusResponse)

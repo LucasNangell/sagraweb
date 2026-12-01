@@ -238,3 +238,31 @@ describe("OsGerenciaDetailModal fluxo de produção", () => {
     );
   });
 });
+
+describe("OsGerenciaDetailModal Excluir OP", () => {
+  beforeEach(() => {
+    fetchOsVinculos.mockReset();
+    fetchOsVinculos.mockResolvedValue([]);
+    useDevFeature.mockReset();
+    useDevFeature.mockReturnValue(false);
+  });
+
+  it("oculta o botão sem a permissão ctx_excluir_os", () => {
+    allowed.delete("ctx_excluir_os");
+    renderModal();
+    expect(screen.queryByTestId("os-excluir-open")).not.toBeInTheDocument();
+  });
+
+  it("mostra Excluir OP no fim da barra lateral com a permissão", () => {
+    allowed.add("ctx_excluir_os");
+    try {
+      renderModal();
+      const botao = screen.getByTestId("os-excluir-open");
+      expect(botao).toHaveTextContent("Excluir OP");
+      const nav = screen.getByRole("navigation", { name: "Seções da OS" });
+      expect(nav.lastElementChild).toBe(botao);
+    } finally {
+      allowed.delete("ctx_excluir_os");
+    }
+  });
+});

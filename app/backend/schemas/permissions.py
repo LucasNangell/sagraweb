@@ -25,6 +25,7 @@ class ClientPermissionsResponse(BaseModel):
     ctx_mover_pastas: bool = True
     ctx_imprimir_ficha: bool = True
     ctx_imprimir_separador: bool = False
+    ctx_excluir_os: bool = False
     ctx_detalhes_os: bool = True
     ctx_prova_web: bool = False
     ctx_comparar_versoes: bool = False

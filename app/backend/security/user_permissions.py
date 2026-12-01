@@ -32,6 +32,7 @@ _PERMISSION_BOOL_KEYS = (
     "ctx_mover_pastas",
     "ctx_imprimir_ficha",
     "ctx_imprimir_separador",
+    "ctx_excluir_os",
     "ctx_detalhes_os",
     "ctx_prova_web",
     "ctx_comparar_versoes",

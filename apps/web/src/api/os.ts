@@ -757,6 +757,61 @@ export async function createOsVinculo(
   });
 }
 
+export interface OsExclusaoAndamento {
+  cod_status: string | null;
+  situacao: string | null;
+  setor: string | null;
+  data: string | null;
+  ponto: string | null;
+  observacao: string | null;
+}
+
+export interface OsExclusaoPreview {
+  nro: number;
+  ano: number;
+  faixa: string;
+  existe: boolean;
+  titulo: string | null;
+  solicitante: string | null;
+  andamentos: OsExclusaoAndamento[];
+  ultima_mysql: { nro: number; ano: number } | null;
+  ultima_mdb: { nro: number; ano: number } | null;
+  mdb_status: "desligado" | "ok" | "erro";
+  mdb_erro: string | null;
+  bloqueios: string[];
+  motivos: string[];
+  pode_excluir: boolean;
+  confirmacao_esperada: string;
+}
+
+export interface OsExclusaoResultado {
+  nro: number;
+  ano: number;
+  andamentos: number;
+  mdb: "excluido" | "desligado";
+}
+
+/** O que a exclusão apagaria e se é permitida (só a última OS da faixa, como o Access). */
+export async function fetchOsExclusaoPreview(
+  ano: number,
+  id: number,
+): Promise<OsExclusaoPreview> {
+  return apiFetch(`/os/${ano}/${id}/exclusao/preview`);
+}
+
+/** Exclui a OS no MySQL e no MDB; `confirmacao` deve ser "EXCLUIR <nro>". */
+export async function excluirOs(
+  ano: number,
+  id: number,
+  confirmacao: string,
+): Promise<OsExclusaoResultado> {
+  return apiFetch(`/os/${ano}/${id}/excluir`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ confirmacao }),
+  });
+}
+
 /** Cria OS a partir da (id, ano) já vinculada a ela, com a nota "Grupo de OS's" no Observ. */
 export async function createOsVinculoNovaOs(
   ano: number,

@@ -75,6 +75,7 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionCatalogEntry> = [
   entry("ctx_mover_pastas", "Mov", "Mover pastas", "contexto", "both", true),
   entry("ctx_imprimir_ficha", "Ficha", "Imprimir ficha", "contexto", "both", true),
   entry("ctx_imprimir_separador", "Sep", "Imprimir separador", "contexto", "both", false),
+  entry("ctx_excluir_os", "Excl", "Excluir OS", "contexto", "both", false),
   entry("ctx_detalhes_os", "Det", "Detalhes da OS", "contexto", "both", true),
   entry("ctx_orcamento", "Orç", "Orçamento", "contexto", "both", false),
   entry("ctx_prova_web", "PWeb", "Prova WEB", "contexto", "both", false),

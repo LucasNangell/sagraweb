@@ -8,6 +8,7 @@ import {
   Pencil,
   Printer,
   Save,
+  Trash2,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -36,6 +37,7 @@ import {
   isGerenciaModalExistingOnly,
   type OsGerenciaModalMode,
 } from "../contextMenuActions";
+import { OsExcluirModal } from "./OsExcluirModal";
 import { OsGerenciaAuditHistoryPanel } from "./OsGerenciaAuditHistoryPanel";
 import { OsSequenciaProducaoTab } from "./OsSequenciaProducaoTab";
 import { OsVinculosEditor } from "./OsVinculosEditor";
@@ -108,6 +110,7 @@ export function OsGerenciaDetailModal({
     origemAno?: number;
   } | null>(null);
   const [setorModalOpen, setSetorModalOpen] = useState(false);
+  const [excluirOpen, setExcluirOpen] = useState(false);
 
   const composing = mode.kind !== "existing";
   const formEditable = composing || editing;
@@ -384,6 +387,8 @@ export function OsGerenciaDetailModal({
     navSections.find((s) => s.id === section)?.label ?? "";
   const title = gerenciaModalTitle(row, mode);
   const showComposeActions = !composing && !editing;
+  const showExcluir =
+    showComposeActions && mode.kind === "existing" && can("ctx_excluir_os");
   const badgeLabel = composing
     ? mode.kind === "duplicate"
       ? "Cópia"
@@ -467,6 +472,17 @@ export function OsGerenciaDetailModal({
                 </button>
               );
             })}
+            {showExcluir ? (
+              <button
+                type="button"
+                onClick={() => setExcluirOpen(true)}
+                data-testid={homeTestIds.osExcluirOpen}
+                className="mt-auto inline-flex items-center gap-1.5 rounded-md border border-red-200 px-2.5 py-2 text-left text-xs font-semibold text-red-700 transition hover:bg-red-50 sm:text-sm"
+              >
+                <Trash2 className="size-4 shrink-0" aria-hidden />
+                Excluir OP
+              </button>
+            ) : null}
           </nav>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -649,6 +665,19 @@ export function OsGerenciaDetailModal({
           </div>
         </footer>
       </div>
+
+      {excluirOpen ? (
+        <OsExcluirModal
+          ano={row.ano}
+          id={row.nr_os}
+          onClose={() => setExcluirOpen(false)}
+          onDeleted={() => {
+            setExcluirOpen(false);
+            void lock.release();
+            onClose();
+          }}
+        />
+      ) : null}
 
       <NovaOsSetorModal
         open={setorModalOpen}

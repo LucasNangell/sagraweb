@@ -2421,3 +2421,107 @@ def sync_protocolo_req_entregue_to_mdb(nro: int, ano: int) -> bool:
     logger.info("ReqEntregue replicado no MDB para OS %s/%s", nro, ano)
     return True
 
+
+
+# ---------------------------------------------------------------------------
+# Excluir OS (botão Excluir do Access: só a última OS do MDB da faixa)
+# ---------------------------------------------------------------------------
+
+def _mdb_faixa_sql(papelaria: bool) -> str:
+    return "NroProtocolo >= 5000" if papelaria else "NroProtocolo < 5000"
+
+
+def _mdb_ultima_os_cursor(cursor, papelaria: bool) -> Optional[Tuple[int, int]]:
+    """Última OS como o Access a vê (consProtocolosComDetalhes: ORDER BY Ano, Nro)."""
+    cursor.execute(
+        "SELECT TOP 1 NroProtocolo, AnoProtocolo FROM tabProtocolos "
+        f"WHERE {_mdb_faixa_sql(papelaria)} "
+        "ORDER BY AnoProtocolo DESC, NroProtocolo DESC"
+    )
+    row = cursor.fetchone()
+    if not row or row[0] is None:
+        return None
+    return int(row[0]), int(row[1])
+
+
+def mdb_ultima_os(papelaria: bool) -> Optional[Tuple[int, int]]:
+    """(nro, ano) da última OS no MDB da faixa. Propaga erro de acesso (quem chama decide)."""
+    conn = get_connection(5001 if papelaria else 1)
+    try:
+        return _mdb_ultima_os_cursor(conn.cursor(), papelaria)
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+class MdbOsNaoEUltimaError(RuntimeError):
+    """No MDB existe OS mais recente na faixa: exclusão recusada (regra do Access)."""
+
+    def __init__(self, nro: int, ano: int, ultima: Optional[Tuple[int, int]]):
+        self.ultima = ultima
+        alvo = f"{ultima[0]}/{ultima[1]}" if ultima else "nenhuma"
+        super().__init__(
+            f"OS {nro}/{ano} não é a última do MDB (última: {alvo})."
+        )
+
+
+def delete_os_from_mdb(nro: int, ano: int) -> Dict[str, int]:
+    """Apaga a OS do MDB da faixa numa transação, revalidando que é a última.
+
+    Andamentos (pendências/contatos saem em cascata), mídia, material entregue,
+    detalhes, selecionados e protocolo — tabDetalhesServico/tabMidiaDigital também têm cascata no Access.
+    Retorna a contagem de linhas removidas por tabela.
+    """
+    nro = int(nro)
+    ano = int(ano)
+    papelaria = nro >= 5000
+    stage = f"delete_os_{nro}_{ano}"
+    _configured, path = _mdb_path_for_connection(nro)
+    removidos: Dict[str, int] = {}
+    _OPCIONAIS = ("tabMaterialEntregue", "tabSelecionados")
+
+    def _work(_conn, cursor):
+        removidos.clear()
+        ultima = _mdb_ultima_os_cursor(cursor, papelaria)
+        if ultima is not None and ultima != (nro, ano):
+            cursor.execute(
+                "SELECT COUNT(*) FROM tabProtocolos WHERE NroProtocolo = ? AND AnoProtocolo = ?",
+                (nro, ano),
+            )
+            if cursor.fetchone()[0]:
+                raise MdbOsNaoEUltimaError(nro, ano, ultima)
+        alvos = [
+            ("tabAndamento", "NroProtocoloLink", "AnoProtocoloLink"),
+            ("tabMidiaDigital", "NroProtocoloLinkMidia", "AnoProtocoloLinkMidia"),
+            ("tabMaterialEntregue", "NroProtocoloLinkMat", "AnoProtocoloLinkMat"),
+            ("tabDetalhesServico", "NroProtocoloLinkDet", "AnoProtocoloLinkDet"),
+            ("tabSelecionados", "NroProtocoloLinkSel", "AnoProtocoloLinkSel"),
+            ("tabProtocolos", "NroProtocolo", "AnoProtocolo"),
+        ]
+        for tabela, col_nro, col_ano in alvos:
+            if tabela in _OPCIONAIS and not _mdb_has_table(cursor, tabela, path):
+                continue
+            cursor.execute(
+                f"DELETE FROM [{tabela}] WHERE [{col_nro}] = ? AND [{col_ano}] = ?",
+                (nro, ano),
+            )
+            removidos[tabela] = max(int(cursor.rowcount or 0), 0)
+
+    def _recover(cursor) -> bool:
+        cursor.execute(
+            "SELECT COUNT(*) FROM tabProtocolos WHERE NroProtocolo = ? AND AnoProtocolo = ?",
+            (nro, ano),
+        )
+        return cursor.fetchone()[0] == 0
+
+    logger.info("[MDB WRITE] START delete_os os=%s/%s destino=%s", nro, ano, mdb_dest_label(nro))
+    try:
+        _execute_mdb_transaction(nro, stage, _work, recover_if=_recover)
+    except MdbSyncError as exc:
+        if isinstance(exc.__cause__, MdbOsNaoEUltimaError):
+            raise exc.__cause__ from None
+        raise
+    logger.info("[MDB WRITE] OK delete_os os=%s/%s removidos=%s", nro, ano, removidos)
+    return dict(removidos)

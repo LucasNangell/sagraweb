@@ -8,6 +8,7 @@ export type PermissionKey =
   | "ctx_mover_pastas"
   | "ctx_imprimir_ficha"
   | "ctx_imprimir_separador"
+  | "ctx_excluir_os"
   | "ctx_detalhes_os"
   | "ctx_prova_web"
   | "ctx_comparar_versoes"
@@ -59,6 +60,7 @@ export const PERMISSION_KEYS: PermissionKey[] = [
   "ctx_mover_pastas",
   "ctx_imprimir_ficha",
   "ctx_imprimir_separador",
+  "ctx_excluir_os",
   "ctx_detalhes_os",
   "ctx_prova_web",
   "ctx_comparar_versoes",
@@ -118,6 +120,7 @@ export interface PermissionsResponse {
   ctx_mover_pastas?: boolean;
   ctx_imprimir_ficha?: boolean;
   ctx_imprimir_separador?: boolean;
+  ctx_excluir_os?: boolean;
   ctx_detalhes_os?: boolean;
   ctx_prova_web?: boolean;
   ctx_comparar_versoes?: boolean;

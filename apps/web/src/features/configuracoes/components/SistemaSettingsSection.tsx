@@ -56,6 +56,7 @@ import {
 } from "./ConfigSectionLayout";
 import { MachineGroupsPanel } from "./MachineGroupsPanel";
 import { ProdutoEtapasPanel } from "./ProdutoEtapasPanel";
+import { SolicitantesCadastroPanel } from "./SolicitantesCadastroPanel";
 import { toast } from "@/components/ui/toastStore";
 
 const CATEGORY_ICONS: Record<SystemCatalogCategoryKey, ReactNode> = {
@@ -247,6 +248,7 @@ export function SistemaSettingsSection() {
             }
           >
             <div className="space-y-4">
+              {activeCategory === "cliente" ? <SolicitantesCadastroPanel /> : null}
               <ConfigSubsection tone="highlight">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>

@@ -68,6 +68,11 @@ export interface GerenciaFormState {
   el_arte: boolean;
   el_assinatura: boolean;
 
+  /** Tipos marcados em tabMidiaDigital (texto exato do Access). */
+  midia_tipos: string[];
+  /** Observação única da mídia (MidiaDigitDescricao). */
+  midia_obs: string;
+
   calc_capa_color: string;
   calc_capa_pb: string;
   calc_miolo_color: string;

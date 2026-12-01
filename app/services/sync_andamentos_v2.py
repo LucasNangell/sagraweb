@@ -942,6 +942,33 @@ class AndamentosSynchronizer:
             else:
                 self.logger.logger.warning(f"[SYNC_OS] Detalhes da OS {nro}/{ano} não encontrados no {origem}")
 
+            # 3. tabMidiaDigital (várias linhas por OS): espelha o MDB no MySQL
+            try:
+                mdb_cursor.execute(
+                    "SELECT MidiaDigitalLink, Qtde, MidiaDigitDescricao FROM tabMidiaDigital "
+                    "WHERE NroProtocoloLinkMidia = ? AND AnoProtocoloLinkMidia = ?",
+                    (nro, ano),
+                )
+                midias = [tuple(r) for r in mdb_cursor.fetchall()]
+                mysql_conn = self.conn_mgr.get_mysql()
+                mysql_cursor = mysql_conn.cursor()
+                mysql_cursor.execute(
+                    "DELETE FROM tabMidiaDigital WHERE NroProtocoloLinkMidia = %s AND AnoProtocoloLinkMidia = %s",
+                    (nro, ano),
+                )
+                for tipo, qtde, descricao in midias:
+                    if not str(tipo or "").strip():
+                        continue
+                    mysql_cursor.execute(
+                        "INSERT INTO tabMidiaDigital (NroProtocoloLinkMidia, AnoProtocoloLinkMidia, "
+                        "MidiaDigitalLink, Qtde, MidiaDigitDescricao) VALUES (%s, %s, %s, %s, %s)",
+                        (nro, ano, tipo, qtde, descricao),
+                    )
+                mysql_conn.commit()
+                mysql_cursor.close()
+            except Exception as e:
+                self.logger.logger.warning(f"[SYNC_OS] Mídia digital da OS {nro}/{ano} não sincronizada: {e}")
+
             mdb_cursor.close()
         except Exception as e:
             self.logger.logger.error(f"[ERRO] Erro ao sincronizar dados da OS {nro}/{ano}: {e}")

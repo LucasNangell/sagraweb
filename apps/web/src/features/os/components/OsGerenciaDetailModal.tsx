@@ -155,6 +155,8 @@ export function OsGerenciaDetailModal({
     loadError,
     ponto,
     aux,
+    midiaTiposDisponiveis,
+    midiaCarregada,
   } = useGerenciaOsEditor({
     search,
     enabled: open && row != null,
@@ -368,6 +370,8 @@ export function OsGerenciaDetailModal({
     onSolicitanteBlur: () => void fetchDeputadoIfNeeded(),
     onChangePhoto: (file: File) => void uploadSolicitantePhoto(file),
     photoUploading,
+    midiaTiposDisponiveis,
+    midiaCarregada,
   };
 
   const navSections = buildGerenciaModalNavSections({

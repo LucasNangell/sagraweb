@@ -13,14 +13,17 @@ import {
   fetchNextOsId,
   fetchOsComponentes,
   fetchOsDetails,
+  fetchOsMidia,
   saveOs,
   type SaveOsResponse,
 } from "@/api/os";
 import { useAuthStore } from "@/features/auth/authStore";
 
+import { MIDIA_TIPOS_PADRAO } from "../constants";
 import { createEmptyGerenciaForm, todayIsoDate } from "../defaults";
 import { resolveFormatoDimensions } from "../formatoDimensions";
 import { formToSavePayload, withRepeticaoNote } from "../mappers";
+import { normalizarQuebrasMidia, ordenarMidiaTipos } from "../midiaDigital";
 import {
   applyTechSpecToForm,
   createEmptyTechSpec,
@@ -105,6 +108,15 @@ export function useGerenciaOsEditor({
   const [photoUploading, setPhotoUploading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const lastDepSearch = useRef("");
+  /** Tipos de mídia exibidos (padrão + legados já gravados na OS). */
+  const [midiaTiposDisponiveis, setMidiaTiposDisponiveis] = useState<string[]>([
+    ...MIDIA_TIPOS_PADRAO,
+  ]);
+  /**
+   * false quando as mídias de uma OS existente não puderam ser lidas: o save então
+   * não envia MidiaDigital, para não apagar o que está gravado no banco.
+   */
+  const [midiaCarregada, setMidiaCarregada] = useState(true);
 
   const update = useCallback(
     (
@@ -202,6 +214,16 @@ export function useGerenciaOsEditor({
 
         const anoNum = search.ano ? parseInt(search.ano, 10) : NaN;
         const idNum = search.id ? parseInt(search.id, 10) : NaN;
+        const isExistingEdit =
+          search.action !== "duplicate" &&
+          !Number.isNaN(anoNum) &&
+          !Number.isNaN(idNum);
+        const midiaPromise = isExistingEdit
+          ? fetchOsMidia(anoNum, idNum).catch((err) => {
+              console.warn("Falha ao carregar mídias digitais:", err);
+              return null;
+            })
+          : Promise.resolve(null);
 
         if (
           !existingOnly &&
@@ -244,7 +266,22 @@ export function useGerenciaOsEditor({
           throw new Error("OS inválida para carregamento.");
         }
 
+        const midia = await midiaPromise;
         if (cancelled) return;
+
+        if (midia) {
+          const disponiveis = midia.tipos_disponiveis?.length
+            ? [...midia.tipos_disponiveis]
+            : [...MIDIA_TIPOS_PADRAO];
+          next.midia_tipos = ordenarMidiaTipos(midia.tipos, disponiveis);
+          next.midia_obs = normalizarQuebrasMidia(midia.descricao);
+          setMidiaTiposDisponiveis(disponiveis);
+        } else {
+          setMidiaTiposDisponiveis([...MIDIA_TIPOS_PADRAO]);
+        }
+        setMidiaCarregada(
+          !isExistingEdit || (midia !== null && midia.editavel !== false),
+        );
 
         const coefData = await coefPromise;
         setGerenciaCoefA4PorProduto(
@@ -506,6 +543,7 @@ export function useGerenciaOsEditor({
         ponto,
         safeSpec,
         setorAndamento,
+        { includeMidia: midiaCarregada },
       );
       const result = await saveOs(payload);
       if (result.status === "ok") {
@@ -525,7 +563,7 @@ export function useGerenciaOsEditor({
     } finally {
       setSaving(false);
     }
-  }, [applyLoadedState, aux.formatos, form, ponto, search, techSpec, validateForSave]);
+  }, [applyLoadedState, aux.formatos, form, midiaCarregada, ponto, search, techSpec, validateForSave]);
 
   return {
     form,
@@ -550,5 +588,7 @@ export function useGerenciaOsEditor({
     loadError,
     ponto,
     aux,
+    midiaTiposDisponiveis,
+    midiaCarregada,
   };
 }

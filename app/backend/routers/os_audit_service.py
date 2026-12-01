@@ -920,3 +920,55 @@ def fetch_audit_log(cursor, nro: int, ano: int) -> list[dict[str, Any]]:
         (nro, ano),
     )
     return _attach_usuario_nomes(cursor, cursor.fetchall() or [])
+
+
+def log_midia_changed(
+    cursor,
+    *,
+    nro: int,
+    ano: int,
+    antes: Iterable[str],
+    depois: Iterable[str],
+    descricao_antes: Optional[str] = None,
+    descricao_depois: Optional[str] = None,
+    ponto: Optional[str] = None,
+    origem: str = "API",
+) -> None:
+    """Registra no histórico a alteração das mídias digitais (tabMidiaDigital)."""
+    antes_txt = ", ".join(antes) or "—"
+    depois_txt = ", ".join(depois) or "—"
+    entries = []
+    if antes_txt != depois_txt:
+        entries.append(
+            _entry(
+                nro=nro,
+                ano=ano,
+                acao="UPDATE",
+                entidade="midia_digital",
+                campo="MidiaDigitalLink",
+                ponto=ponto,
+                origem=origem,
+                descricao="Mídia digital alterada",
+                valor_anterior=antes_txt,
+                valor_novo=depois_txt,
+            )
+        )
+    if (descricao_antes or "") != (descricao_depois or ""):
+        entries.append(
+            _entry(
+                nro=nro,
+                ano=ano,
+                acao="UPDATE",
+                entidade="midia_digital",
+                campo="MidiaDigitDescricao",
+                ponto=ponto,
+                origem=origem,
+                descricao="Observação da mídia digital alterada",
+                valor_anterior=descricao_antes or "",
+                valor_novo=descricao_depois or "",
+            )
+        )
+    if not entries:
+        return
+    ensure_audit_table(cursor)
+    insert_entries(cursor, entries)

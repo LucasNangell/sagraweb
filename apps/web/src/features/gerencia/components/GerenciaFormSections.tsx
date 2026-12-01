@@ -8,7 +8,16 @@ import {
 } from "react";
 
 import { textareaRows } from "../fieldSizing";
-import { PRIORIDADE_GERENCIA, TURNO_GERENCIA } from "../constants";
+import {
+  MIDIA_TIPOS_PADRAO,
+  PRIORIDADE_GERENCIA,
+  TURNO_GERENCIA,
+} from "../constants";
+import {
+  midiaCheckboxId,
+  ordenarMidiaTipos,
+  toggleMidiaTipo,
+} from "../midiaDigital";
 import type { GerenciaFormState, GerenciaFormUpdater } from "../types";
 import type { FormatoLookupItem } from "../formatoDimensions";
 import {
@@ -88,6 +97,10 @@ export interface GerenciaSectionProps {
   onSolicitanteBlur?: () => void;
   onChangePhoto?: (file: File) => void;
   photoUploading?: boolean;
+  /** Tipos de mídia exibidos (padrão + legados gravados na OS). */
+  midiaTiposDisponiveis?: readonly string[];
+  /** false quando a leitura das mídias falhou (campos bloqueados). */
+  midiaCarregada?: boolean;
 }
 
 function set<K extends keyof GerenciaFormState>(
@@ -1119,12 +1132,142 @@ export function GerenciaTecnicosSection({
   );
 }
 
+type MaterialCheckKey =
+  | "el_brasao"
+  | "el_timbre"
+  | "el_arte"
+  | "el_assinatura"
+  | "mat_amostra"
+  | "mat_fotolito"
+  | "mat_dobra"
+  | "mat_original";
+
+const ELEMENTOS_ITEMS: { id: MaterialCheckKey; label: string }[] = [
+  { id: "el_brasao", label: "Brasão" },
+  { id: "el_timbre", label: "Timbre" },
+  { id: "el_arte", label: "Arte Gab." },
+  { id: "el_assinatura", label: "Assinatura" },
+];
+
+const MATERIAL_ITEMS: { id: MaterialCheckKey; label: string }[] = [
+  { id: "mat_amostra", label: "Amostra" },
+  { id: "mat_fotolito", label: "Fotolito" },
+  { id: "mat_dobra", label: "Mod. Dobra" },
+  { id: "mat_original", label: "Prova Imp." },
+];
+
+type MidiaSectionProps = Pick<
+  GerenciaSectionProps,
+  | "form"
+  | "update"
+  | "readOnly"
+  | "layout"
+  | "midiaTiposDisponiveis"
+  | "midiaCarregada"
+>;
+
+/** Checkboxes de tabMidiaDigital (um por tipo) + observação única abaixo. */
+function GerenciaMidiaFields({
+  form,
+  update,
+  readOnly,
+  tiposDisponiveis = MIDIA_TIPOS_PADRAO,
+  carregada = true,
+  boxed = false,
+}: {
+  form: GerenciaFormState;
+  update: GerenciaFormUpdater;
+  readOnly: boolean;
+  tiposDisponiveis?: readonly string[];
+  carregada?: boolean;
+  boxed?: boolean;
+}) {
+  const ro = readOnly || !carregada;
+  const tipos = ordenarMidiaTipos(
+    [...tiposDisponiveis, ...form.midia_tipos],
+    tiposDisponiveis,
+  );
+  return (
+    <div className="flex flex-col gap-1.5">
+      {!carregada ? (
+        <p
+          role="status"
+          className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-800"
+        >
+          Mídias indisponíveis no momento (MDB inacessível); elas não serão alteradas ao salvar.
+        </p>
+      ) : null}
+      <div className="grid grid-cols-2 gap-1">
+        {tipos.map((tipo) => {
+          const id = midiaCheckboxId(tipo);
+          const legado = !(MIDIA_TIPOS_PADRAO as readonly string[]).includes(tipo);
+          return (
+            <CheckRow
+              key={tipo}
+              id={id}
+              label={legado ? `${tipo} (antigo)` : tipo}
+              checked={form.midia_tipos.includes(tipo)}
+              readOnly={ro}
+              onChange={(v) =>
+                update((prev) => ({
+                  midia_tipos: toggleMidiaTipo(
+                    prev.midia_tipos,
+                    tipo,
+                    v,
+                    tiposDisponiveis,
+                  ),
+                }))
+              }
+              boxed={boxed}
+              compact
+            />
+          );
+        })}
+      </div>
+      <Field label="Obs. da mídia">
+        <textarea
+          id="midia_obs"
+          readOnly={ro}
+          rows={2}
+          placeholder="Ex.: arquivos em PDF, pasta X..."
+          value={form.midia_obs}
+          onChange={(e) => set(update, "midia_obs", e.target.value)}
+          className={cn(gerenciaInputClass, "min-h-[2.75rem] resize-y")}
+          data-testid={homeTestIds.gerenciaField("midia_obs")}
+        />
+      </Field>
+    </div>
+  );
+}
+
+export function GerenciaMidiaSection({
+  form,
+  update,
+  readOnly,
+  midiaTiposDisponiveis,
+  midiaCarregada,
+}: MidiaSectionProps) {
+  return (
+    <GerenciaPanel title="Mídia Digital" bodyClassName="p-2.5">
+      <GerenciaMidiaFields
+        form={form}
+        update={update}
+        readOnly={readOnly}
+        tiposDisponiveis={midiaTiposDisponiveis}
+        carregada={midiaCarregada}
+      />
+    </GerenciaPanel>
+  );
+}
+
 export function GerenciaMaterialSection({
   form,
   update,
   readOnly,
   layout = "page",
-}: Pick<GerenciaSectionProps, "form" | "update" | "readOnly" | "layout">) {
+  midiaTiposDisponiveis,
+  midiaCarregada,
+}: MidiaSectionProps) {
   const ro = readOnly;
 
   if (layout === "modal") {
@@ -1132,86 +1275,59 @@ export function GerenciaMaterialSection({
     const osId = Number.parseInt(form.op_os, 10);
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        <div className="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-3">
-          <div>
-            <p className="mb-1.5 text-xs font-semibold text-slate-600">
+        <div className="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-[8.5rem_8.5rem_minmax(0,1.35fr)_minmax(0,1fr)]">
+          <div data-testid={homeTestIds.gerenciaField("bloco_elementos")}>
+            <p className="mb-1 text-xs font-semibold text-slate-600">
               Elementos gráficos
             </p>
-            <div className="grid grid-cols-2 gap-1.5">
-              <CheckRow
-                id="el_brasao"
-                label="Brasão"
-                checked={form.el_brasao}
-                readOnly={ro}
-                onChange={(v) => set(update, "el_brasao", v)}
-                boxed
-              />
-              <CheckRow
-                id="el_timbre"
-                label="Timbre"
-                checked={form.el_timbre}
-                readOnly={ro}
-                onChange={(v) => set(update, "el_timbre", v)}
-                boxed
-              />
-              <CheckRow
-                id="el_arte"
-                label="Arte Gab."
-                checked={form.el_arte}
-                readOnly={ro}
-                onChange={(v) => set(update, "el_arte", v)}
-                boxed
-              />
-              <CheckRow
-                id="el_assinatura"
-                label="Assinatura"
-                checked={form.el_assinatura}
-                readOnly={ro}
-                onChange={(v) => set(update, "el_assinatura", v)}
-                boxed
-              />
+            <div className="flex flex-col gap-1">
+              {ELEMENTOS_ITEMS.map((item) => (
+                <CheckRow
+                  key={item.id}
+                  id={item.id}
+                  label={item.label}
+                  checked={form[item.id]}
+                  readOnly={ro}
+                  onChange={(v) => set(update, item.id, v)}
+                  boxed
+                  compact
+                />
+              ))}
             </div>
           </div>
-          <div>
-            <p className="mb-1.5 text-xs font-semibold text-slate-600">
+          <div data-testid={homeTestIds.gerenciaField("bloco_material")}>
+            <p className="mb-1 text-xs font-semibold text-slate-600">
               Material entregue
             </p>
-            <div className="grid grid-cols-2 gap-1.5">
-              <CheckRow
-                id="mat_amostra"
-                label="Amostra"
-                checked={form.mat_amostra}
-                readOnly={ro}
-                onChange={(v) => set(update, "mat_amostra", v)}
-                boxed
-              />
-              <CheckRow
-                id="mat_fotolito"
-                label="Fotolito"
-                checked={form.mat_fotolito}
-                readOnly={ro}
-                onChange={(v) => set(update, "mat_fotolito", v)}
-                boxed
-              />
-              <CheckRow
-                id="mat_dobra"
-                label="Mod. Dobra"
-                checked={form.mat_dobra}
-                readOnly={ro}
-                onChange={(v) => set(update, "mat_dobra", v)}
-                boxed
-              />
-              <CheckRow
-                id="mat_original"
-                label="Prova Imp."
-                checked={form.mat_original}
-                readOnly={ro}
-                onChange={(v) => set(update, "mat_original", v)}
-                boxed
-              />
+            <div className="flex flex-col gap-1">
+              {MATERIAL_ITEMS.map((item) => (
+                <CheckRow
+                  key={item.id}
+                  id={item.id}
+                  label={item.label}
+                  checked={form[item.id]}
+                  readOnly={ro}
+                  onChange={(v) => set(update, item.id, v)}
+                  boxed
+                  compact
+                />
+              ))}
             </div>
           </div>
-          <Field label="Insumos Fornecidos">
+          <div data-testid={homeTestIds.gerenciaField("bloco_midia")}>
+            <p className="mb-1 text-xs font-semibold text-slate-600">
+              Mídia digital
+            </p>
+            <GerenciaMidiaFields
+              form={form}
+              update={update}
+              readOnly={ro}
+              tiposDisponiveis={midiaTiposDisponiveis}
+              carregada={midiaCarregada}
+              boxed
+            />
+          </div>
+          <Field label="Insumos Fornecidos" className="col-span-2 lg:col-span-1">
             <textarea
               readOnly={ro}
               rows={textareaRows("mat_insumos", 4)}
@@ -1450,6 +1566,7 @@ function CheckRow({
   readOnly,
   onChange,
   boxed = false,
+  compact = false,
 }: {
   id: string;
   label: string;
@@ -1457,14 +1574,19 @@ function CheckRow({
   readOnly: boolean;
   onChange: (v: boolean) => void;
   boxed?: boolean;
+  /** Linha baixa e estreita (aba Material do modal / mídia). */
+  compact?: boolean;
 }) {
   return (
     <label
       htmlFor={id}
       className={cn(
-        "flex items-center gap-2 text-sm text-slate-700",
+        "flex min-w-0 items-center text-slate-700",
+        compact ? "gap-1.5 text-xs leading-tight" : "gap-2 text-sm",
         boxed &&
-          "rounded-md border border-slate-200 bg-slate-50/80 px-3 py-2.5",
+          (compact
+            ? "rounded border border-slate-200 bg-slate-50/80 px-2 py-1"
+            : "rounded-md border border-slate-200 bg-slate-50/80 px-3 py-2.5"),
         boxed && checked && "border-primary-green/40 bg-primary-green/5",
         readOnly && "opacity-70",
       )}
@@ -1475,10 +1597,15 @@ function CheckRow({
         disabled={readOnly}
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="size-4 shrink-0 rounded border-slate-300"
+        className={cn(
+          "shrink-0 rounded border-slate-300",
+          compact ? "size-3.5" : "size-4",
+        )}
         data-testid={homeTestIds.gerenciaField(id)}
       />
-      {label}
+      <span className="min-w-0 truncate" title={label}>
+        {label}
+      </span>
     </label>
   );
 }

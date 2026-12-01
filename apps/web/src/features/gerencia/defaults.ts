@@ -69,6 +69,9 @@ export function createEmptyGerenciaForm(): GerenciaFormState {
     el_arte: false,
     el_assinatura: false,
 
+    midia_tipos: [],
+    midia_obs: "",
+
     calc_capa_color: "",
     calc_capa_pb: "",
     calc_miolo_color: "",

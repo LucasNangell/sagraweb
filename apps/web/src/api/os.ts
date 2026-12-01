@@ -404,6 +404,24 @@ export async function fetchOsDetails(
   return apiFetch<OsDetails>(`/os/${ano}/${id}/details`);
 }
 
+/** GET /os/{ano}/{id}/midia — mídias digitais (tabMidiaDigital) da OS. */
+export interface OsMidiaDigital {
+  tipos: string[];
+  descricao: string;
+  itens: { tipo: string; qtde: number; descricao: string }[];
+  tipos_disponiveis: string[];
+  fonte: "mdb" | "mysql";
+  /** false quando o MDB está inacessível com dual-write ligado (só leitura). */
+  editavel?: boolean;
+}
+
+export async function fetchOsMidia(
+  ano: number,
+  id: number,
+): Promise<OsMidiaDigital> {
+  return apiFetch<OsMidiaDigital>(`/os/${ano}/${id}/midia`);
+}
+
 export async function fetchGerenciaCotaAtual(params: {
   categoria?: string;
   nome_usuario: string;
@@ -815,6 +833,8 @@ export interface SaveOsPayload {
   ElemGrafAssinatura?: boolean;
   Calculos?: Record<string, string | number>;
   SetorAndamento?: string | null;
+  /** Ausente = não altera as mídias da OS (tabMidiaDigital). */
+  MidiaDigital?: { tipos: string[]; descricao: string | null } | null;
   TechSpec?: {
     version?: number;
     acabamentosGerais?: Array<{

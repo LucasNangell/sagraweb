@@ -348,6 +348,13 @@ def aplicar_padroes_access(data: "SaveOSRequest", nova_os: bool) -> None:
         data.ModelosArq = "1"
 
 
+class MidiaDigitalPayload(BaseModel):
+    """Mídias marcadas na tela (tabMidiaDigital). Ausente = não mexe nas mídias da OS."""
+
+    tipos: List[str] = Field(default_factory=list, max_length=20)
+    descricao: Optional[str] = Field(default=None, max_length=20000)
+
+
 class SaveOSRequest(BaseModel):
     # Identificação para Update (opcionais para Insert)
     NroProtocolo: Optional[int] = None
@@ -418,6 +425,7 @@ class SaveOSRequest(BaseModel):
 
     Calculos: Optional[CalculosPayload] = None
     TechSpec: Optional[TechSpecPayload] = None
+    MidiaDigital: Optional[MidiaDigitalPayload] = None
 
 
 def resolve_entrada_inicial_setor(
@@ -818,6 +826,14 @@ def save_os(data: SaveOSRequest, request: Request):
 
     require_entreg_data_for_priority(data.EntregPrazoLink, data.EntregData)
 
+    if data.MidiaDigital is not None:
+        from services.os_midia_digital_service import normalizar_tipos
+
+        try:
+            data.MidiaDigital.tipos = normalizar_tipos(data.MidiaDigital.tipos)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     aplicar_padroes_access(data, nova_os=not updating_existing)
 
     # OS nova: consulta o MDB da faixa fora da transação MySQL (só leitura; None = indisponível).
@@ -831,7 +847,7 @@ def save_os(data: SaveOSRequest, request: Request):
             data.NroProtocolo,
         )
 
-    save_meta = {"was_insert": False}
+    save_meta = {"was_insert": False, "midia_changed": False}
     mdb_sync_plan = {
         "proto_fields": None,
         "det_fields": None,
@@ -1067,6 +1083,34 @@ def save_os(data: SaveOSRequest, request: Request):
                 old_det=old_det,
             )
 
+        if data.MidiaDigital is not None:
+            from services.os_midia_digital_service import (
+                aplicar_plano_mysql,
+                descricao_combinada,
+                ler_midia_mysql_cursor,
+                planejar_midia,
+                tipos_marcados,
+            )
+            from .os_audit_service import log_midia_changed
+
+            midia_antes = ler_midia_mysql_cursor(cursor, final_id, current_year)
+            plano_midia = planejar_midia(
+                midia_antes, data.MidiaDigital.tipos, data.MidiaDigital.descricao
+            )
+            aplicar_plano_mysql(cursor, final_id, current_year, plano_midia)
+            save_meta["midia_changed"] = not plano_midia.vazio
+            if not plano_midia.vazio:
+                log_midia_changed(
+                    cursor,
+                    nro=final_id,
+                    ano=current_year,
+                    antes=tipos_marcados(midia_antes),
+                    depois=data.MidiaDigital.tipos,
+                    descricao_antes=descricao_combinada(midia_antes),
+                    descricao_depois=plano_midia.descricao,
+                    ponto=data.PontoUsuario,
+                )
+
         if data.TechSpec is not None:
             from services.os_componentes_service import sync_componentes_from_techspec
 
@@ -1185,6 +1229,7 @@ def save_os(data: SaveOSRequest, request: Request):
                     det_fields=mdb_sync_plan["det_fields"],
                     explicit_clears=mdb_sync_plan["explicit_clears"],
                     nova_os=save_meta["was_insert"],
+                    sync_midia=bool(save_meta["midia_changed"]),
                 )
 
             _dispatch_mdb_sync("os_save", _sync_os_to_mdb, nro=res_id, ano=res_ano)
@@ -1622,11 +1667,10 @@ def get_os_details(ano: int, id: int):
         p.EntregPrazoLink, p.EntregData, p.EntregPeriodo, p.EntregaFormaLink, p.ResponsavelGrafLink,
         d.PapelLink, d.PapelDescricao, d.Cores, d.CoresDescricao, d.FormatoLink,
         d.DescAcabamento, d.Observ, p.ContatoTrab, d.MaterialFornecido, d.Fotolito, d.ModeloDobra,
-        d.ProvaImpressa, d.InsumosFornecidos, md.MidiaDigitalLink, md.MidiaDigitDescricao,
+        d.ProvaImpressa, d.InsumosFornecidos,
         d.ElemGrafBrasao, d.ElemGrafTimbre, d.ElemGrafArteGab, d.ElemGrafAssinatura
     FROM tabProtocolos AS p
     LEFT JOIN tabDetalhesServico AS d ON (p.NroProtocolo = d.NroProtocoloLinkDet) AND (p.AnoProtocolo = d.AnoProtocoloLinkDet)
-    LEFT JOIN tabMidiaDigital AS md ON (p.NroProtocolo = md.NroProtocoloLinkMidia) AND (p.AnoProtocolo = md.AnoProtocoloLinkMidia)
     WHERE p.NroProtocolo = %(id)s AND p.AnoProtocolo = %(ano)s
     """
     try:
@@ -1653,6 +1697,19 @@ def get_os_details(ano: int, id: int):
     except Exception as e:
         logger.error(f"Error fetching details: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/os/{ano}/{id}/midia")
+def get_os_midia(ano: int, id: int):
+    """Mídias digitais da OS (tabMidiaDigital) e tipos oferecidos na tela."""
+    from services.os_midia_digital_service import obter_midia_os
+
+    try:
+        return obter_midia_os(id, ano)
+    except Exception as e:
+        from resilience.http_errors import internal_server_error
+
+        internal_server_error("get_os_midia", e)
 
 
 @router.get("/gerencia/cota-atual")

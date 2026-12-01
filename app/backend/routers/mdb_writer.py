@@ -550,6 +550,12 @@ def _wait_if_mdb_circuit_open() -> None:
     time.sleep(remaining)
 
 
+def mdb_circuit_open() -> bool:
+    """True enquanto o circuit breaker do MDB está aberto (leituras opcionais devem pular)."""
+    with _MDB_CIRCUIT_LOCK:
+        return _MDB_CIRCUIT_OPEN_UNTIL > time.monotonic()
+
+
 def reset_mdb_circuit_for_tests() -> None:
     """Libera o circuit breaker (somente testes)."""
     global _MDB_CIRCUIT_OPEN_UNTIL
@@ -1709,6 +1715,7 @@ def _write_os_to_mdb_cursor(
     det_fields: Optional[Collection[str]] = None,
     explicit_clears: Optional[Collection[str]] = None,
     nova_os: bool = False,
+    midia_rows: Optional[list] = None,
 ) -> None:
     mdb_path = get_mdb_path(nro)
     if nova_os:
@@ -1745,6 +1752,10 @@ def _write_os_to_mdb_cursor(
         explicit_clears=explicit_clears,
         update_fields_required=True,
     )
+    if midia_rows is not None:
+        from services.os_midia_digital_service import reconciliar_midia_mdb_cursor
+
+        reconciliar_midia_mdb_cursor(cursor, nro, ano, midia_rows)
     if not sync_andamentos:
         return
     codes = cod_statuses
@@ -1781,11 +1792,13 @@ def sync_os_from_mysql_to_mdb(
     det_fields: Optional[Collection[str]] = None,
     explicit_clears: Optional[Collection[str]] = None,
     nova_os: bool = False,
+    sync_midia: bool = False,
 ) -> bool:
     """Replica OS do MySQL para o MDB (após commit no MySQL), com retry em lock.
 
     Em UPDATE, `proto_fields`/`det_fields` None = não gravar colunas (fail-safe).
     INSERT (linha ausente no MDB) grava o conjunto completo.
+    `sync_midia`: deixa tabMidiaDigital do MDB igual à do MySQL (só o que difere).
     """
     if not config_manager.is_mdb_write_enabled():
         return False
@@ -1800,6 +1813,11 @@ def sync_os_from_mysql_to_mdb(
         (nro, ano),
     )
     det_raw = det_rows[0] if det_rows else {}
+    midia_rows = None
+    if sync_midia:
+        from services.os_midia_digital_service import ler_midia_mysql
+
+        midia_rows = ler_midia_mysql(nro, ano)
     stage = f"os_{nro}_{ano}"
     def _work(_conn, cursor):
         _write_os_to_mdb_cursor(
@@ -1810,6 +1828,7 @@ def sync_os_from_mysql_to_mdb(
             det_fields=det_fields,
             explicit_clears=explicit_clears,
             nova_os=nova_os,
+            midia_rows=midia_rows,
         )
     _execute_mdb_transaction(nro, stage, _work)
     logger.info("Replicação MySQL→MDB concluída para OS %s/%s", nro, ano)

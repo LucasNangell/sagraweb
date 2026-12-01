@@ -61,7 +61,7 @@ describe("GerenciaFormGrid", () => {
     expect(GERENCIA_MODAL_SECTIONS.map((s) => s.id)).not.toContain("historico");
   });
 
-  it("coloca Material e Elementos entre Ordem e Entrega", () => {
+  it("põe Elementos abaixo da Ordem e Mídia abaixo do Material", () => {
     renderGrid();
 
     const headings = screen
@@ -71,8 +71,9 @@ describe("GerenciaFormGrid", () => {
     expect(headings).toEqual([
       "Informações do Solicitante",
       "Ordem de Produção",
-      "Material Entregue",
       "Elementos Gráficos",
+      "Material Entregue",
+      "Mídia Digital",
       "Entrega",
       "Detalhes Técnicos",
       "Cota e Orçamento",

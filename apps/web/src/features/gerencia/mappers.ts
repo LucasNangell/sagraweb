@@ -45,6 +45,7 @@ export function formToSavePayload(
   ponto: string,
   techSpec?: TechSpec,
   setorAndamento?: string | null,
+  options: { includeMidia?: boolean } = {},
 ): SaveOsPayload {
   const isEdit = isGerenciaEditMode(params);
   const spec = ensureGenericoComponentes(
@@ -115,6 +116,15 @@ export function formToSavePayload(
     ElemGrafAssinatura: chk("el_assinatura", derived),
 
     DebitarCGRAF: chk("chk_debitar_cgraf", derived),
+
+    ...(options.includeMidia
+      ? {
+          MidiaDigital: {
+            tipos: [...form.midia_tipos],
+            descricao: form.midia_obs.trim() ? form.midia_obs : null,
+          },
+        }
+      : {}),
 
     Calculos: {
       capa_color: num("calc_capa_color", derived),

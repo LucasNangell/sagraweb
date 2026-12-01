@@ -48,6 +48,8 @@ export function GerenciaPage({ search }: GerenciaPageProps) {
     loadError,
     ponto,
     aux,
+    midiaTiposDisponiveis,
+    midiaCarregada,
   } = useGerenciaOsEditor({ search, readOnly: viewOnly });
 
   const [arquivosModal, setArquivosModal] = useState<{
@@ -178,6 +180,8 @@ export function GerenciaPage({ search }: GerenciaPageProps) {
         onTechSpecChange={handleTechSpecChange}
         deputyPhoto={deputyPhoto}
         onSolicitanteBlur={() => void fetchDeputadoIfNeeded()}
+        midiaTiposDisponiveis={midiaTiposDisponiveis}
+        midiaCarregada={midiaCarregada}
       />
 
       <div className="pointer-events-none fixed bottom-6 right-6 z-50 flex gap-2">

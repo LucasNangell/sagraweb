@@ -228,7 +228,7 @@ $remoteScript = {
             "Regenere com o gate de testes ou publique com -Force se tiver certeza.")
     }
 
-    if ($active -eq $ReleaseName -and -not ($Force -or $RepublishActive)) {
+    if ($active -eq $ReleaseName -and -not ($Force -or $RepublishActive) -and $PublisherFileName -ne 'ensaio-zero-downtime.ps1') {
         Write-Host "  A release $ReleaseName ja esta ativa - nada a fazer (use -Force para republicar)." -ForegroundColor Yellow
         return "ja-ativa"
     }

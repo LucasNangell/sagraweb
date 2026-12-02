@@ -275,16 +275,56 @@ class EWSService:
     # FindItem (somente NÃO LIDOS)
     # -------------------------
 
+    # Página e teto da busca de não lidos. Sem SortOrder o Exchange não garante
+    # ordem; por isso varremos todas as não lidas (até o teto) e ordenamos aqui.
+    UNREAD_PAGE_SIZE = 100
+    UNREAD_SCAN_CAP = 500
+
     def find_unread_messages(
         self,
         target: MailboxFolderTarget,
         max_items: int = 20,
     ) -> List[Dict[str, Any]]:
         """
-        Retorna lista básica de mensagens não lidas (item_id + change_key + metadados).
+        Retorna lista básica de mensagens não lidas (item_id + change_key + metadados),
+        da mais recente para a mais antiga, limitada a ``max_items``.
+
+        A restrição IsRead=false vai sem SortOrder de propósito: o Exchange mantém,
+        por conta que consulta, um cache da visão "restrição + ordenação". Esse cache
+        ficou desatualizado para a conta de produção e passou a devolver 0 itens sem
+        erro (a mesma consulta sem ordenação devolvia os não lidos corretamente).
+        A ordenação por DateTimeReceived é feita aqui, no Python.
+
         Observação: para anexos e corpo completo, use get_message_details(item_id).
         """
-        body = f"""
+        max_items = max(1, int(max_items or 1))
+        ns = self._ns()
+        items: List[Dict[str, Any]] = []
+        seen: set = set()
+        offset = 0
+
+        while offset < self.UNREAD_SCAN_CAP:
+            page_size = min(self.UNREAD_PAGE_SIZE, self.UNREAD_SCAN_CAP - offset)
+            root = self._post(self._soap_envelope(self._find_unread_body(target, page_size, offset)))
+            page = [it for it in self._parse_find_item_messages(root, ns) if it["item_id"] not in seen]
+            for it in page:
+                seen.add(it["item_id"])
+            items.extend(page)
+
+            root_folder = root.find(".//m:RootFolder", namespaces=ns)
+            includes_last = (
+                root_folder is None
+                or (root_folder.get("IncludesLastItemInRange") or "true").lower() == "true"
+            )
+            if includes_last or not page:
+                break
+            offset += page_size
+
+        items.sort(key=lambda it: it.get("date") or "", reverse=True)
+        return items[:max_items]
+
+    def _find_unread_body(self, target: MailboxFolderTarget, page_size: int, offset: int) -> str:
+        return f"""
 <m:FindItem Traversal="Shallow">
   <m:ItemShape>
     <t:BaseShape>IdOnly</t:BaseShape>
@@ -298,7 +338,7 @@ class EWSService:
     </t:AdditionalProperties>
   </m:ItemShape>
 
-  <m:IndexedPageItemView MaxEntriesReturned="{max_items}" Offset="0" BasePoint="Beginning"/>
+  <m:IndexedPageItemView MaxEntriesReturned="{page_size}" Offset="{offset}" BasePoint="Beginning"/>
   <m:Restriction>
     <t:IsEqualTo>
       <t:FieldURI FieldURI="message:IsRead"/>
@@ -308,33 +348,21 @@ class EWSService:
     </t:IsEqualTo>
   </m:Restriction>
 
-  <m:SortOrder>
-    <t:FieldOrder Order="Descending">
-      <t:FieldURI FieldURI="item:DateTimeReceived"/>
-    </t:FieldOrder>
-  </m:SortOrder>
-
   {self._parent_folder_ids_xml(target)}
 </m:FindItem>
 """
-        envelope = self._soap_envelope(body)
-        root = self._post(envelope)
-        ns = self._ns()
 
-        items = []
-        # Message nodes
+    @staticmethod
+    def _parse_find_item_messages(root: etree._Element, ns: Dict[str, str]) -> List[Dict[str, Any]]:
+        items: List[Dict[str, Any]] = []
         for msg in root.findall(".//t:Message", namespaces=ns):
             item_id_el = msg.find("./t:ItemId", namespaces=ns)
             if item_id_el is None:
                 continue
+            # Defesa extra: ignora o que vier marcado como lido.
+            if (msg.findtext("./t:IsRead", namespaces=ns) or "false").lower() == "true":
+                continue
 
-            item_id = item_id_el.get("Id")
-            change_key = item_id_el.get("ChangeKey")
-
-            subject = (msg.findtext("./t:Subject", namespaces=ns) or "").strip()
-            dt_received = (msg.findtext("./t:DateTimeReceived", namespaces=ns) or "").strip()
-
-            # From
             from_name = ""
             from_email = ""
             from_el = msg.find("./t:From/t:Mailbox", namespaces=ns)
@@ -342,26 +370,21 @@ class EWSService:
                 from_name = (from_el.findtext("./t:Name", namespaces=ns) or "").strip()
                 from_email = (from_el.findtext("./t:EmailAddress", namespaces=ns) or "").strip()
 
-            has_att = (msg.findtext("./t:HasAttachments", namespaces=ns) or "false").lower() == "true"
-
             # Body pode vir aqui (dependendo de permissão/versão/política)
             body_text = (msg.findtext("./t:Body", namespaces=ns) or "").strip()
-            preview = (body_text[:100] + "...") if body_text else ""
-
             items.append(
                 {
-                    "item_id": item_id,
-                    "change_key": change_key,
-                    "subject": subject,
-                    "date": dt_received,
+                    "item_id": item_id_el.get("Id"),
+                    "change_key": item_id_el.get("ChangeKey"),
+                    "subject": (msg.findtext("./t:Subject", namespaces=ns) or "").strip(),
+                    "date": (msg.findtext("./t:DateTimeReceived", namespaces=ns) or "").strip(),
                     "sender_name": from_name,
                     "sender_email": from_email,
-                    "has_attachments": has_att,
+                    "has_attachments": (msg.findtext("./t:HasAttachments", namespaces=ns) or "false").lower() == "true",
                     "body": body_text,   # pode estar vazio em alguns cenários
-                    "preview": preview,
+                    "preview": (body_text[:100] + "...") if body_text else "",
                 }
             )
-
         return items
 
     # -------------------------

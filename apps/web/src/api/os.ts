@@ -660,6 +660,65 @@ export async function fetchOsComponentes(
   return apiFetch<OsComponenteRow[]>(`/os/${ano}/${id}/componentes${qs}`);
 }
 
+/** Origem da especificação técnica devolvida pelo backend. */
+export type OsEspecificacaoOrigem = "web" | "access" | "vazio";
+
+/** TechSpec cru do backend (componentes trazem `componente_id`). */
+export interface OsEspecificacaoTechSpec {
+  version?: number;
+  componentes: Array<Record<string, unknown>>;
+  acabamentosGerais?: Array<Record<string, unknown>>;
+}
+
+export interface OsEspecificacaoResponse {
+  techspec: OsEspecificacaoTechSpec;
+  origem: OsEspecificacaoOrigem;
+  /** Campos de tabDetalhesServico alterados fora da Web (ex.: no Access). */
+  diferencas: string[];
+  snapshot: boolean;
+  /** Versão da Web antes de mesclar o Access (só quando origem = "access"). */
+  techspec_web?: OsEspecificacaoTechSpec | null;
+}
+
+/** Especificação técnica (componentes) já conciliada com o que está no Access. */
+export async function fetchOsEspecificacao(
+  ano: number,
+  id: number,
+): Promise<OsEspecificacaoResponse> {
+  return apiFetch<OsEspecificacaoResponse>(`/os/${ano}/${id}/especificacao`);
+}
+
+export interface LegadoPreviewRequest {
+  techspec: unknown;
+  nro?: number | null;
+  ano?: number | null;
+  PapelDescricao?: string | null;
+  CoresDescricao?: string | null;
+  DescAcabamento?: string | null;
+}
+
+export interface LegadoPreviewCampos {
+  PapelLink?: string | null;
+  PapelDescricao?: string | null;
+  Cores?: string | null;
+  CoresDescricao?: string | null;
+  DescAcabamento?: string | null;
+  FrenteVerso?: boolean | null;
+}
+
+/** Como o Access verá papel, cores e acabamentos (mesmo formatador do save). */
+export async function fetchLegadoPreview(
+  body: LegadoPreviewRequest,
+  signal?: AbortSignal,
+): Promise<{ campos: LegadoPreviewCampos; ativo?: boolean }> {
+  return apiFetch<{ campos: LegadoPreviewCampos; ativo?: boolean }>("/os/legado-preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+
 export async function fetchSubOsList(
   ano: number,
   id: number,

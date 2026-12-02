@@ -91,6 +91,13 @@ export interface GerenciaFormState {
   chk_debitar_cgraf: boolean;
 }
 
+/** Aviso exibido quando a especificação técnica foi alterada no Access. */
+export interface EspecificacaoAviso {
+  origem: "web" | "access" | "vazio";
+  /** Campos de tabDetalhesServico que mudaram fora da Web. */
+  diferencas: string[];
+}
+
 export interface GerenciaSearchParams {
   ano?: string;
   id?: string;

@@ -211,7 +211,7 @@ describe("F/V por lote", () => {
 });
 
 describe("flatten para colunas Access", () => {
-  it("com Arquivo usa só o DescAcabamento geral, sem rótulo por componente", () => {
+  it("com Arquivo: gerais literais e itens do componente sem rótulo", () => {
     const spec: TechSpec = {
       version: 1,
       componentes: [
@@ -236,7 +236,7 @@ describe("flatten para colunas Access", () => {
       ],
       acabamentosGerais: [{ label: "Laminação fosca" }],
     };
-    expect(buildDescAcabamentoFromTechSpec(spec)).toBe("Laminação fosca");
+    expect(buildDescAcabamentoFromTechSpec(spec)).toBe("Laminação fosca\n- Grampo");
   });
 
   it("reaproveita memo antigo gravado como Arquivo: …", () => {
@@ -250,7 +250,7 @@ describe("flatten para colunas Access", () => {
 
   it("agrega acabamentos no texto DescAcabamento", () => {
     expect(buildDescAcabamentoFromTechSpec(capaSpec)).toBe(
-      "Capa:\n  Laminação Fosca\n  Grampo",
+      "- Laminação Fosca\n- Grampo",
     );
   });
 
@@ -267,7 +267,7 @@ describe("flatten para colunas Access", () => {
     expect(form.val_papel).toBe("Couché 150g");
     expect(form.val_maquina).toBe("Offset");
     expect(form.val_cores).toBe("4x4");
-    expect(form.txt_acabamento).toBe("Capa:\n  Laminação Fosca\n  Grampo");
+    expect(form.txt_acabamento).toBe("- Laminação Fosca\n- Grampo");
   });
 
   it("inclui a obs do acabamento no texto agregado", () => {
@@ -302,7 +302,7 @@ describe("flatten para colunas Access", () => {
       ],
     };
     expect(buildDescAcabamentoFromTechSpec(withObs)).toBe(
-      "Capa:\n  Laminação Fosca (corte especial)",
+      "- Laminação Fosca (corte especial)",
     );
   });
 });

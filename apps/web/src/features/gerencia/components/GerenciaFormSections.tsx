@@ -18,7 +18,7 @@ import {
   ordenarMidiaTipos,
   toggleMidiaTipo,
 } from "../midiaDigital";
-import type { GerenciaFormState, GerenciaFormUpdater } from "../types";
+import type { EspecificacaoAviso, GerenciaFormState, GerenciaFormUpdater } from "../types";
 import type { FormatoLookupItem } from "../formatoDimensions";
 import {
   type TechSpec,
@@ -44,6 +44,7 @@ import {
 import { CalculosCustosPanel } from "./CalculosCustosPanel";
 import { FormatoCombobox } from "./FormatoCombobox";
 import { TrabalhoComponentes } from "./TrabalhoComponentes";
+import { EspecificacaoAccessBanner, LegadoPreviewPanel } from "./EspecificacaoLegado";
 import { PermissionGate } from "@/components/auth/PermissionGate";
 import { OrcamentoCamposEmbed } from "@/features/orcamento/components/OrcamentoCamposPanel";
 import { OrcamentoCotaHeaderButton } from "./OrcamentoCotaHeaderButton";
@@ -101,6 +102,9 @@ export interface GerenciaSectionProps {
   midiaTiposDisponiveis?: readonly string[];
   /** false quando a leitura das mídias falhou (campos bloqueados). */
   midiaCarregada?: boolean;
+  /** Aviso "OS alterada no Access" (componentes atualizados com os dados do Access). */
+  especificacaoAviso?: EspecificacaoAviso | null;
+  onDismissEspecificacaoAviso?: () => void;
 }
 
 function set<K extends keyof GerenciaFormState>(
@@ -962,10 +966,17 @@ export function GerenciaTecnicosSection({
   acabamentos,
   techSpec,
   onTechSpecChange,
+  especificacaoAviso,
+  onDismissEspecificacaoAviso,
 }: Omit<GerenciaSectionProps, "categorias" | "deputyPhoto" | "onSolicitanteBlur">) {
   const ro = readOnly;
 
   const componentes = (
+    <>
+    <EspecificacaoAccessBanner
+      aviso={especificacaoAviso}
+      onDismiss={onDismissEspecificacaoAviso}
+    />
     <TrabalhoComponentes
       spec={techSpec}
       totalPaginas={form.val_pgs}
@@ -977,6 +988,7 @@ export function GerenciaTecnicosSection({
       acabamentos={acabamentos}
       formatos={formatos}
     />
+    </>
   );
 
   const acabamentosOs = (
@@ -995,6 +1007,10 @@ export function GerenciaTecnicosSection({
       />
     </Field>
   );
+
+  const legadoPreview = techSpec.componentes.length ? (
+    <LegadoPreviewPanel techSpec={techSpec} form={form} />
+  ) : null;
 
   const obsField = (
     <Field label="Obs">
@@ -1087,6 +1103,8 @@ export function GerenciaTecnicosSection({
           <div className="col-span-6">{acabamentosOs}</div>
           <div className="col-span-6">{obsField}</div>
         </ModalGrid>
+
+        {legadoPreview}
       </div>
     );
   }
@@ -1127,6 +1145,8 @@ export function GerenciaTecnicosSection({
           {acabamentosOs}
           {obsField}
         </Row>
+
+        {legadoPreview}
       </div>
     </GerenciaPanel>
   );

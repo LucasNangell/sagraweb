@@ -1098,3 +1098,54 @@ class TestDiffChangedFields:
         )
         assert changed == {"Observ", "Pags"}
         assert clears == {"Observ"}
+
+
+class TestWriteDetalhesFormatoAccess:
+    """Memos com CRLF, limites de texto do Access e lookups que não são mais inseridos."""
+
+    def _write(self, det, *, exists=False):
+        cursor = _detalhes_cursor(exists=exists, current_maquina="Komori")
+        avail = _DETALHES_AVAIL | {"PapelDescricao", "CoresDescricao", "DescAcabamento", "Cores", "CalcCor1"}
+        with patch("routers.mdb_writer._mdb_table_columns", return_value=avail):
+            _write_detalhes(cursor, 1593, 2026, det, mdb_path=r"\dfs\os.mdb")
+        (sql, params), = _mutating_sql(cursor)
+        cols = sql.split("(", 1)[1].split(")", 1)[0].replace(" ", "").split(",")
+        return dict(zip(cols, params))
+
+    def test_memo_com_lf_solto_vira_crlf(self):
+        gravado = self._write({"DescAcabamento": "- Refile\n- Capa: Laminação"})
+        assert gravado["DescAcabamento"] == "- Refile" + chr(13) + chr(10) + "- Capa: Laminação"
+
+    def test_papel_que_nao_cabe_vira_diversos_e_texto_vai_para_descricao(self):
+        nome = "Supremo Alta Alvura 250g fornecido"
+        gravado = self._write({"PapelLink": nome, "PapelDescricao": "Usar aparas"})
+        assert gravado["PapelLink"] == "Diversos"
+        assert gravado["PapelDescricao"] == nome + chr(13) + chr(10) + "Usar aparas"
+
+    def test_cores_que_nao_cabe_vira_diversas(self):
+        gravado = self._write({"Cores": "Pantone verde e dourado"})
+        assert gravado["Cores"] == "Diversas"
+        assert gravado["CoresDescricao"] == "Pantone verde e dourado"
+
+    def test_calc_cor_cortado_em_10(self):
+        gravado = self._write({"CalcCor1": "Policromia 4/4"})
+        assert gravado["CalcCor1"] == "Policromia"
+
+    def test_valor_de_catalogo_nao_muda(self):
+        gravado = self._write({"PapelLink": "Couché Fosco 250gr", "Cores": "Policromia"})
+        assert gravado["PapelLink"] == "Couché Fosco 250gr"
+        assert gravado["Cores"] == "Policromia"
+
+
+class TestLookupsPapelCores:
+    def test_tabpapel_e_tabcores_nao_recebem_insert(self):
+        from routers.mdb_writer import _ensure_os_lookups
+
+        cursor = MagicMock()
+        cursor.fetchone.return_value = (0,)
+        with patch("routers.mdb_writer._mdb_has_table", return_value=True):
+            _ensure_os_lookups(
+                cursor, {}, {"PapelLink": "Papel novo", "Cores": "Cor nova"}, mdb_path=r"\dfs\os.mdb"
+            )
+        inserts = [c.args[0] for c in cursor.execute.call_args_list if "INSERT" in str(c.args[0]).upper()]
+        assert not any("tabPapel" in sql or "tabCores" in sql for sql in inserts)

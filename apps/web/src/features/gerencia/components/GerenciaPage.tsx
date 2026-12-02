@@ -50,6 +50,8 @@ export function GerenciaPage({ search }: GerenciaPageProps) {
     aux,
     midiaTiposDisponiveis,
     midiaCarregada,
+    especificacaoAviso,
+    dismissEspecificacaoAviso,
   } = useGerenciaOsEditor({ search, readOnly: viewOnly });
 
   const [arquivosModal, setArquivosModal] = useState<{
@@ -182,6 +184,8 @@ export function GerenciaPage({ search }: GerenciaPageProps) {
         onSolicitanteBlur={() => void fetchDeputadoIfNeeded()}
         midiaTiposDisponiveis={midiaTiposDisponiveis}
         midiaCarregada={midiaCarregada}
+        especificacaoAviso={especificacaoAviso}
+        onDismissEspecificacaoAviso={dismissEspecificacaoAviso}
       />
 
       <div className="pointer-events-none fixed bottom-6 right-6 z-50 flex gap-2">

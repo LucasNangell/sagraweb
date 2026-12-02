@@ -284,18 +284,30 @@ def _component_pages_from_techspec(techspec: Any) -> Dict[str, Dict[str, int]]:
 
 
 def _primary_cores_from_techspec_component(comp: Any) -> str:
+    """Cor do componente para CalcCor: catálogo do lote, texto livre ou a impressão (N/M).
+
+    "Diversas"/"Diversos" só existem no nível da OS — um lote com esse valor (herdado de
+    leitura antiga dos memos) não define a cor do componente.
+    """
     lotes = getattr(comp, "lotes", None)
     if lotes is None and isinstance(comp, dict):
         lotes = comp.get("lotes") or []
+    fallback = ""
     for lote in lotes or []:
-        cores = (
-            getattr(lote, "cores_link", None)
-            if not isinstance(lote, dict)
-            else lote.get("cores_link")
-        )
-        if cores and str(cores).strip():
-            return str(cores).strip()
-    return ""
+        for key in ("cores_link", "cores_desc"):
+            value = _lote_get(lote, key)
+            text = str(value).strip() if value else ""
+            if text and text.lower() not in ("diversas", "diversos"):
+                return text
+        if not fallback:
+            imp = parse_impressao(str(_lote_get(lote, "impressao") or ""))
+            if imp is not None:
+                frente, verso = imp
+                if frente >= 4 or verso >= 4:
+                    fallback = "Policromia"
+                elif frente == 1:
+                    fallback = "Preto"
+    return fallback
 
 
 def _cores_text_per_component(

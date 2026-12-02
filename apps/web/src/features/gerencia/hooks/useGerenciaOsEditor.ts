@@ -13,6 +13,7 @@ import {
   fetchNextOsId,
   fetchOsComponentes,
   fetchOsDetails,
+  fetchOsEspecificacao,
   fetchOsMidia,
   saveOs,
   type SaveOsResponse,
@@ -29,13 +30,17 @@ import {
   createEmptyTechSpec,
   ensureGenericoComponentes,
   ensureTechSpecIntegrity,
-  loadTechSpecFromStorage,
-  saveTechSpecToStorage,
   techSpecFromComponentesApi,
+  techSpecFromEspecificacao,
   type TechSpec,
   type TechSpecChangeMeta,
 } from "../techSpec";
-import type { GerenciaFormState, GerenciaOsDetails, GerenciaSearchParams } from "../types";
+import type {
+  EspecificacaoAviso,
+  GerenciaFormState,
+  GerenciaOsDetails,
+  GerenciaSearchParams,
+} from "../types";
 import {
   loadSolicitantePhoto,
   solicitantePhotoSearchKey,
@@ -117,6 +122,8 @@ export function useGerenciaOsEditor({
    * não envia MidiaDigital, para não apagar o que está gravado no banco.
    */
   const [midiaCarregada, setMidiaCarregada] = useState(true);
+  /** Preenchido quando a OS foi alterada no Access depois do último save da Web. */
+  const [especificacaoAviso, setEspecificacaoAviso] = useState<EspecificacaoAviso | null>(null);
 
   const update = useCallback(
     (
@@ -293,22 +300,32 @@ export function useGerenciaOsEditor({
         let spec = createEmptyTechSpec();
         const isEditExisting = !Number.isNaN(anoNum) && !Number.isNaN(idNum);
 
+        let aviso: EspecificacaoAviso | null = null;
         if (isEditExisting) {
+          const stripIds = search.action === "duplicate";
           try {
-            const componentesApi = await fetchOsComponentes(anoNum, idNum);
-            if (componentesApi.length > 0) {
-              spec = techSpecFromComponentesApi(componentesApi, {
-                stripIds: search.action === "duplicate",
-              });
+            // Especificação já conciliada com o Access: se a OS foi alterada lá,
+            // os componentes vêm com os dados do Access (e não os da Web, vencidos).
+            const esp = await fetchOsEspecificacao(anoNum, idNum);
+            if (esp.origem !== "vazio") {
+              spec = techSpecFromEspecificacao(esp.techspec, { stripIds });
             }
-          } catch (fetchErr) {
-            console.warn("Falha ao carregar componentes MySQL:", fetchErr);
-            const cached = loadTechSpecFromStorage(String(anoNum), String(idNum));
-            if (cached?.componentes?.length) {
-              spec = cached;
+            if (esp.origem === "access" && !stripIds && esp.techspec_web?.componentes?.length) {
+              aviso = { origem: esp.origem, diferencas: esp.diferencas ?? [] };
+            }
+          } catch (espErr) {
+            console.warn("Falha ao carregar especificação da OS:", espErr);
+            try {
+              const componentesApi = await fetchOsComponentes(anoNum, idNum);
+              if (componentesApi.length > 0) {
+                spec = techSpecFromComponentesApi(componentesApi, { stripIds });
+              }
+            } catch (fetchErr) {
+              console.warn("Falha ao carregar componentes MySQL:", fetchErr);
             }
           }
         }
+        if (!cancelled) setEspecificacaoAviso(aviso);
 
         spec = ensureGenericoComponentes(ensureTechSpecIntegrity(spec), next);
         const synced = applyTechSpecToForm(next, spec);
@@ -491,6 +508,8 @@ export function useGerenciaOsEditor({
     update,
   ]);
 
+  const dismissEspecificacaoAviso = useCallback(() => setEspecificacaoAviso(null), []);
+
   const validateForSave = useCallback((): boolean => {
     if (!form.val_produto) {
       toast.warning("Selecione um Produto.");
@@ -552,7 +571,8 @@ export function useGerenciaOsEditor({
         const persistId =
           result.id ?? (search.id ? parseInt(search.id, 10) : null);
         if (persistAno && persistId) {
-          saveTechSpecToStorage(String(persistAno), String(persistId), safeSpec);
+          // O save gravou a versão revisada: o aviso de alteração no Access deixa de valer.
+          setEspecificacaoAviso(null);
         }
         applyLoadedState(formForSave, safeSpec);
       }
@@ -590,5 +610,7 @@ export function useGerenciaOsEditor({
     aux,
     midiaTiposDisponiveis,
     midiaCarregada,
+    especificacaoAviso,
+    dismissEspecificacaoAviso,
   };
 }

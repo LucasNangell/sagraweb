@@ -912,6 +912,38 @@ export function techSpecFromComponentesApi(
   });
 }
 
+/**
+ * Converte o TechSpec devolvido por `GET /os/{ano}/{id}/especificacao`
+ * (já conciliado com o Access) para o formato do editor.
+ * `stripIds` remove os ids do MySQL (duplicar OS cria componentes novos).
+ */
+export function techSpecFromEspecificacao(
+  raw: { componentes?: Array<Record<string, unknown>>; acabamentosGerais?: Array<Record<string, unknown>> } | null | undefined,
+  options?: { stripIds?: boolean },
+): TechSpec {
+  const comps = Array.isArray(raw?.componentes) ? raw.componentes : [];
+  if (!comps.length) return createEmptyTechSpec();
+  return ensureTechSpecIntegrity({
+    version: 1,
+    acabamentosGerais: (raw?.acabamentosGerais ?? []) as unknown as TechSpecAcabamento[],
+    componentes: comps.map((row) => {
+      const tipoRaw = typeof row.tipo === "string" ? (row.tipo.toUpperCase() as ComponenteTipo) : undefined;
+      const comp: TechSpecComponente = {
+        nome: typeof row.nome === "string" ? row.nome : "",
+        tipo: tipoRaw && COMPONENTE_TIPOS.includes(tipoRaw) ? tipoRaw : undefined,
+        lotes: (Array.isArray(row.lotes) ? row.lotes : []) as TechSpecLote[],
+        acabamentos: (Array.isArray(row.acabamentos) ? row.acabamentos : []) as TechSpecAcabamento[],
+        verso_em_branco: Boolean(row.verso_em_branco),
+      };
+      const id = Number(row.componente_id);
+      if (!options?.stripIds && Number.isFinite(id) && id > 0) {
+        comp.componente_id = id;
+      }
+      return comp;
+    }),
+  });
+}
+
 export function classifyCoresKind(cores: string): "PB" | "COLOR" | null {
   const c = (cores || "").trim().toUpperCase();
   if (!c) return null;
@@ -1246,37 +1278,76 @@ export function collectComponenteAcabamentos(
   );
 }
 
-function formatGeraisAcabamentos(spec: TechSpec): string {
-  return (spec.acabamentosGerais ?? [])
-    .map((item) => formatAcabamentoLabel(item))
-    .filter(Boolean)
-    .join("\n");
+function acabamentoNormKey(value: string): string {
+  return stripAccents(value)
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[ .;,]+|[ .;,]+$/g, "");
 }
 
-function hasAcabamentoEspecifico(spec: TechSpec): boolean {
-  return spec.componentes.some(
-    (comp) =>
-      (comp.acabamentos ?? []).length > 0 ||
-      comp.lotes.some((lote) => (lote.acabamentos ?? []).length > 0),
-  );
+/** Identidade do acabamento — igual a `_acabamento_identity` do backend. */
+function acabamentoIdentity(item: TechSpecAcabamento): string {
+  if (item.variacao_id != null) return `v:${item.variacao_id}`;
+  if (item.catalog_id != null) return `c:${item.catalog_id}`;
+  return `l:${acabamentoNormKey(formatAcabamentoLabel(item))}`;
 }
 
-/** Monta DescAcabamento agregado para gravação no MDB e o campo OS Acabamentos. */
+function memoBlock(text: string): string {
+  const lines = text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((ln) => ln.trimEnd());
+  while (lines.length && !lines[0].trim()) lines.shift();
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  return lines.join("\n");
+}
+
+/**
+ * Monta DescAcabamento no padrão do Access (lista "- item"), espelhando
+ * `_desc_acabamento_lines` em app/backend/services/os_legacy_format.py:
+ * gerais primeiro (texto livre fica literal); depois os de cada componente,
+ * com prefixo "Componente:" só quando há mais de um componente nomeado.
+ * Gerais nunca se repetem por componente.
+ */
 export function buildDescAcabamentoFromTechSpec(spec: TechSpec): string {
   const safe = ensureTechSpecIntegrity(spec);
-  if (hasGenericoComponente(safe) || !hasAcabamentoEspecifico(safe)) {
-    return formatGeraisAcabamentos(safe);
+  const lines: string[] = [];
+  const geraisIds = new Set<string>();
+  for (const item of safe.acabamentosGerais ?? []) {
+    const text = formatAcabamentoLabel(item);
+    if (!text) continue;
+    geraisIds.add(acabamentoIdentity(item));
+    lines.push(item.catalog_id == null ? memoBlock(text) : `- ${text}`);
   }
-  const parts: string[] = [];
+  const nomeados = safe.componentes.filter((c) => !isGenericoComponente(c));
+  const prefixar = nomeados.length > 1;
   for (const comp of safe.componentes) {
-    const labels = collectComponenteAcabamentos(safe, comp)
-      .map((item) => formatAcabamentoLabel(item))
-      .filter(Boolean);
-    if (!labels.length) continue;
-    parts.push(`${getComponenteLabel(comp)}:\n  ${labels.join("\n  ")}`);
+    const label = getComponenteLabel(comp);
+    const itens = [
+      ...(comp.acabamentos ?? []),
+      ...comp.lotes.flatMap((l) => l.acabamentos ?? []),
+    ];
+    const seen = new Set<string>();
+    for (const item of itens) {
+      const ident = acabamentoIdentity(item);
+      if (seen.has(ident) || geraisIds.has(ident)) continue;
+      seen.add(ident);
+      const text = formatAcabamentoLabel(item);
+      if (!text) continue;
+      lines.push(prefixar && !isGenericoComponente(comp) ? `- ${label}: ${text}` : `- ${text}`);
+    }
   }
-  if (parts.length) return parts.join("\n");
-  return formatGeraisAcabamentos(safe);
+  const out: string[] = [];
+  const keys = new Set<string>();
+  for (const ln of lines) {
+    const value = ln.trim();
+    const key = acabamentoNormKey(value.replace(/^[-•* ]+/, ""));
+    if (!value || keys.has(key)) continue;
+    keys.add(key);
+    out.push(value);
+  }
+  return out.join("\n");
 }
 
 export function specHasFrenteVerso(spec: TechSpec): boolean {

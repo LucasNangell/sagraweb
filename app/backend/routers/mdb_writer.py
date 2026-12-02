@@ -1105,6 +1105,7 @@ def _ensure_lookup_value(
     value: Any,
     *,
     mdb_path: str,
+    insert: bool = True,
 ) -> None:
     value = to_mdb_null(value)
     if not value:
@@ -1114,6 +1115,12 @@ def _ensure_lookup_value(
     try:
         cursor.execute(f"SELECT COUNT(*) FROM [{table}] WHERE [{column}] = ?", (value,))
         if cursor.fetchone()[0] == 0:
+            if not insert:
+                logger.info(
+                    "Lookup: '%s' fora de %s.%s — gravado só na OS (o Access aceita valor livre)",
+                    value, table, column,
+                )
+                return
             logger.info("Lookup: inserindo '%s' em %s.%s", value, table, column)
             cursor.execute(f"INSERT INTO [{table}] ([{column}]) VALUES (?)", (value,))
     except Exception as e_lookup:
@@ -1128,11 +1135,15 @@ def _ensure_os_lookups(
     _ensure_lookup_value(
         cursor, "tabcategorias", "Categoria", proto.get("CategoriaLink"), mdb_path=mdb_path
     )
-    _ensure_lookup_value(cursor, "tabPapel", "Papel", det.get("PapelLink"), mdb_path=mdb_path)
+    # tabPapel/tabCores: os combos do cliente Access leem o AntigaCore, não este MDB; inserir aqui
+    # não ajuda e, em tabCores, o Cod não é autonumeração (o 2º insert quebrava a PK).
+    _ensure_lookup_value(
+        cursor, "tabPapel", "Papel", det.get("PapelLink"), mdb_path=mdb_path, insert=False
+    )
     _ensure_lookup_value(
         cursor, "tabProdutos", "Produto", det.get("TipoPublicacaoLink"), mdb_path=mdb_path
     )
-    _ensure_lookup_value(cursor, "tabCores", "Cor", det.get("Cores"), mdb_path=mdb_path)
+    _ensure_lookup_value(cursor, "tabCores", "Cor", det.get("Cores"), mdb_path=mdb_path, insert=False)
     _ensure_lookup_value(
         cursor, "tabEntregaForma", "FormaEntrega", proto.get("EntregaFormaLink"), mdb_path=mdb_path
     )
@@ -1432,6 +1443,54 @@ def _fetch_detalhes_maquina(cursor, nro: int, ano: int) -> tuple[bool, Any]:
     return True, current.get("MaquinaLink")
 
 
+CRLF_MEMO = chr(13) + chr(10)
+_DETALHES_MEMO_FIELDS = ("PapelDescricao", "CoresDescricao", "DescAcabamento", "Observ")
+# Limites de texto do tabDetalhesServico (Access). Fallback quando o valor não cabe.
+_DETALHES_TEXT_LIMITS = {
+    "PapelLink": (20, "Diversos", "PapelDescricao"),
+    "Cores": (16, "Diversas", "CoresDescricao"),
+}
+_CALC_COR_LIMIT = 10
+
+
+def sanitize_detalhes_for_mdb(
+    payload: Dict[str, Any], write_fields: List[str], *, avail: Collection[str], nro: int, ano: int
+) -> List[str]:
+    """
+    Ajusta o payload ao formato do Access antes de gravar (muta ``payload``):
+    memos com CRLF; PapelLink/Cores que não cabem viram "Diversos"/"Diversas" com o texto
+    original preservado na descrição; CalcCor cortado em 10. Retorna os campos a gravar.
+    """
+    from services.os_legacy_format import normalize_line_endings
+
+    fields = list(write_fields)
+    for field in _DETALHES_MEMO_FIELDS:
+        if field in fields and isinstance(payload.get(field), str):
+            payload[field] = normalize_line_endings(payload[field])
+    for field, (limit, fallback, desc_field) in _DETALHES_TEXT_LIMITS.items():
+        value = payload.get(field)
+        if field not in fields or not isinstance(value, str) or len(value.strip()) <= limit:
+            continue
+        original = value.strip()
+        logger.warning(
+            "MDB OS %s/%s: %s com %d caracteres (limite %d) — gravando %r e o texto em %s",
+            nro, ano, field, len(original), limit, fallback, desc_field,
+        )
+        payload[field] = fallback
+        desc = str(payload.get(desc_field) or "")
+        if original.lower() not in desc.lower() and desc_field in avail:
+            payload[desc_field] = (original + (CRLF_MEMO + desc if desc else "")).strip()
+            if desc_field not in fields:
+                fields.append(desc_field)
+    for idx in (1, 2, 3):
+        field = f"CalcCor{idx}"
+        value = payload.get(field)
+        if field in fields and isinstance(value, str) and len(value) > _CALC_COR_LIMIT:
+            logger.warning("MDB OS %s/%s: %s=%r cortado em %d", nro, ano, field, value, _CALC_COR_LIMIT)
+            payload[field] = value[:_CALC_COR_LIMIT]
+    return fields
+
+
 def _write_detalhes(
     cursor,
     nro: int,
@@ -1485,6 +1544,7 @@ def _write_detalhes(
             current=current,
             explicit_clears=explicit_clears,
         )
+    write_fields = sanitize_detalhes_for_mdb(payload, write_fields, avail=avail, nro=nro, ano=ano)
     values = [payload.get(f) for f in write_fields]
 
     if exists:

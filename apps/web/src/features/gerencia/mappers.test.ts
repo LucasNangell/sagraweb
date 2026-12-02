@@ -65,7 +65,7 @@ describe("campos de Entrega", () => {
     expect(payload.MaquinaLink).toBe("Offset");
     expect(payload.PapelLink).toBe("Pólen");
     expect(payload.Tiragem).toBeNull();
-    expect(payload.DescAcabamento).toBe("Miolo:\n  Espiral");
+    expect(payload.DescAcabamento).toBe("- Espiral");
     expect(payload.TechSpec?.componentes?.[0]?.nome).toBe("Miolo");
     expect(payload.FrenteVerso).toBe(false);
   });

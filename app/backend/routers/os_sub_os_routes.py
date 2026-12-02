@@ -122,6 +122,57 @@ def get_os_componentes(ano: int, id: int, include_inactive: bool = False):
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+class LegadoPreviewRequest(BaseModel):
+    techspec: Optional[dict] = None
+    nro: Optional[int] = None
+    ano: Optional[int] = None
+    PapelDescricao: Optional[str] = None
+    CoresDescricao: Optional[str] = None
+    DescAcabamento: Optional[str] = None
+
+
+@router.get("/os/{ano}/{id}/especificacao")
+def get_os_especificacao(ano: int, id: int):
+    """Componentes completos (com acabamentos) + origem: "web", "access" (alterada no Access) ou "vazio"."""
+    from services.os_especificacao_service import resolve_especificacao
+
+    try:
+        return resolve_especificacao(id, ano)
+    except Exception as exc:
+        logger.error("Erro ao montar especificação OS %s/%s: %s", id, ano, exc)
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@router.post("/os/legado-preview")
+def post_legado_preview(body: LegadoPreviewRequest):
+    """Campos exatamente como o Access verá (mesmo formatador usado na gravação)."""
+    from services.os_especificacao_service import _load_det
+    from services.os_legacy_format import build_legacy_detalhes
+    from services.os_legacy_parse import load_legacy_catalogs
+
+    atual = _load_det(body.nro, body.ano) if body.nro and body.ano else None
+    entrada = {
+        k: v
+        for k, v in (
+            ("PapelDescricao", body.PapelDescricao),
+            ("CoresDescricao", body.CoresDescricao),
+            ("DescAcabamento", body.DescAcabamento),
+        )
+        if v is not None
+    }
+    campos = build_legacy_detalhes(
+        body.techspec or {}, entrada=entrada, atual=atual, catalogs=load_legacy_catalogs()
+    )
+    if atual:
+        for campo, valor in campos.items():
+            if valor is None:
+                campos[campo] = atual.get(campo)
+    from config_manager import config_manager
+
+    # ativo=False: o save ainda grava os campos como vêm da tela (flag legacy_format_v2 desligada).
+    return {"campos": campos, "ativo": bool(config_manager.is_legacy_format_v2())}
+
+
 @router.get("/os/{ano}/{id}/sub-os/summary", response_model=SubOsSummaryResponse)
 def get_sub_os_summary(ano: int, id: int):
     try:

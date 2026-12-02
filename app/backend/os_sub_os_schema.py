@@ -92,6 +92,9 @@ def ensure_os_sub_os_schema() -> None:
             cursor.execute(_CREATE_COMPONENTES_SQL)
             cursor.execute(_CREATE_SUB_OS_SQL)
             cursor.execute(_CREATE_SUB_OS_ANDAMENTO_SQL)
+            from services.os_especificacao_service import ensure_legado_table
+
+            ensure_legado_table(cursor)
             _migrate_sub_os_andamento_columns(cursor)
             try:
                 cursor.execute(

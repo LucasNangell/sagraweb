@@ -161,6 +161,8 @@ export function OsGerenciaDetailModal({
     aux,
     midiaTiposDisponiveis,
     midiaCarregada,
+    especificacaoAviso,
+    dismissEspecificacaoAviso,
   } = useGerenciaOsEditor({
     search,
     enabled: open && row != null,
@@ -376,6 +378,8 @@ export function OsGerenciaDetailModal({
     photoUploading,
     midiaTiposDisponiveis,
     midiaCarregada,
+    especificacaoAviso,
+    onDismissEspecificacaoAviso: dismissEspecificacaoAviso,
   };
 
   const navSections = buildGerenciaModalNavSections({

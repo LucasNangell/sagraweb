@@ -219,6 +219,33 @@ class TechSpecPayload(BaseModel):
     acabamentosGerais: List[TechSpecAcabamentoPayload] = Field(default_factory=list)
 
 
+def _apply_legacy_detalhes(data: "SaveOSRequest", old_det: Optional[dict]) -> None:
+    """Gera papel/cores/acabamentos legados (padrão Access) e normaliza memos para CRLF."""
+    from config_manager import config_manager
+    from services.os_legacy_format import legacy_detalhes_updates
+    from services.os_legacy_parse import load_legacy_catalogs
+
+    enabled = config_manager.is_legacy_format_v2()
+    entrada = {
+        "PapelLink": data.PapelLink,
+        "PapelDescricao": data.PapelDescricao,
+        "Cores": data.Cores,
+        "CoresDescricao": data.CoresDescricao,
+        "DescAcabamento": data.DescAcabamento,
+        "FrenteVerso": data.FrenteVerso,
+        "Observ": data.Observ,
+    }
+    updates = legacy_detalhes_updates(
+        data.TechSpec,
+        entrada=entrada,
+        atual=old_det,
+        enabled=enabled,
+        catalogs=load_legacy_catalogs() if enabled and data.TechSpec else None,
+    )
+    for field, value in updates.items():
+        setattr(data, field, value)
+
+
 class ProtocoloEntregaPayload(BaseModel):
     data: Optional[str] = None
     armazenado_em: Optional[str] = None
@@ -962,6 +989,9 @@ def save_os(data: SaveOSRequest, request: Request):
                 data.OrgInteressado 
             ))
 
+        # --- PAPEL / CORES / ACABAMENTOS NO PADRÃO DO ACCESS ---
+        _apply_legacy_detalhes(data, old_det if isinstance(old_det, dict) else None)
+
         # --- CAMPOS TAB DETALHES ---
         calc_fields = compute_detalhes_calc_fields(
             calculos=data.Calculos,
@@ -1135,6 +1165,26 @@ def save_os(data: SaveOSRequest, request: Request):
                 techspec=data.TechSpec,
                 ponto=data.PontoUsuario,
             )
+            if data.TechSpec.componentes:
+                from services.os_especificacao_service import save_legacy_snapshot
+
+                # Mesma transação: o que a Web gravou no legado. Se o Access mudar depois,
+                # a leitura percebe (hash diferente) e adota os dados do Access.
+                save_legacy_snapshot(
+                    cursor,
+                    nro=final_id,
+                    ano=current_year,
+                    campos={
+                        "PapelLink": data.PapelLink,
+                        "PapelDescricao": data.PapelDescricao,
+                        "Cores": data.Cores,
+                        "CoresDescricao": data.CoresDescricao,
+                        "DescAcabamento": data.DescAcabamento,
+                        "FrenteVerso": data.FrenteVerso,
+                        "Pags": data.Pags,
+                    },
+                    ponto=data.PontoUsuario,
+                )
 
         save_meta["was_insert"] = not is_update
 

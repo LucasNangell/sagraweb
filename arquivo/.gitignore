@@ -1,0 +1,6 @@
+# Configuracao e dados de runtime do /arquivo (nunca versionar)
+config/*
+!config/arquivo.env.example
+dados/
+logs/
+__pycache__/

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14457a">
+  <meta name="color-scheme" content="light dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Arquivo">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="format-detection" content="telephone=no">
+  <title>Enviar arquivos · CGraf</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topo">
+    <div class="marca">
+      <img src="icons/icon-192.png" alt="" width="34" height="34">
+      <div><strong>Enviar arquivos</strong><span>CGraf · servidor</span></div>
+    </div>
+    <div class="conta" id="conta" hidden>
+      <span id="conta-nome"></span>
+      <button type="button" id="btn-sair" class="link">Sair</button>
+    </div>
+  </header>
+
+  <p id="faixa-offline" class="faixa" role="status" hidden>Sem conexão. Os envios continuam quando a rede voltar.</p>
+
+  <main>
+    <section id="tela-carregando" class="cartao centro"><p>Carregando…</p></section>
+
+    <section id="tela-login" class="cartao" hidden>
+      <h1>Entrar</h1>
+      <form id="form-login" novalidate>
+        <label class="campo">Usuário
+          <input name="usuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+        </label>
+        <label class="campo">Senha
+          <input name="senha" type="password" autocomplete="current-password" required>
+        </label>
+        <p class="erro" id="login-erro" role="alert" hidden></p>
+        <button type="submit" class="botao primario largo" id="btn-entrar">Entrar</button>
+      </form>
+    </section>
+
+    <section id="tela-envio" hidden>
+      <div class="cartao">
+        <label class="campo"><span>Pasta no servidor <small>(opcional)</small></span>
+          <input id="pasta" maxlength="80" placeholder="Ex.: OS 1234-2026" autocomplete="off" enterkeyhint="done">
+        </label>
+
+        <div class="acoes">
+          <label class="botao primario largo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6l2 2h8v12H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+            <span>Fotos e arquivos</span>
+            <input type="file" id="in-arquivos" class="oculto" multiple>
+          </label>
+          <div class="acoes-linha">
+            <label class="botao">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+              <span>Tirar foto</span>
+              <input type="file" id="in-foto" class="oculto" accept="image/*" capture="environment">
+            </label>
+            <label class="botao">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 10l5-3v10l-5-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+              <span>Gravar vídeo</span>
+              <input type="file" id="in-video" class="oculto" accept="video/*" capture="environment">
+            </label>
+          </div>
+        </div>
+
+        <p class="nota">Os arquivos são gravados no servidor exatamente como saem do aparelho: tamanho, resolução e metadados originais, sem compressão.</p>
+
+        <details class="dicas">
+          <summary>Dicas para manter o original</summary>
+          <ul>
+            <li><strong>iPhone:</strong> para garantir o arquivo idêntico ao do aparelho (HEIC, ProRAW, vídeo HEVC), toque em <em>Fotos e arquivos → Escolher Arquivo</em> e selecione pelo app Arquivos. A Fototeca pode entregar uma cópia convertida para JPEG/H.264 conforme os ajustes do iOS.</li>
+            <li><strong>Android:</strong> abra a Galeria, toque em <em>Compartilhar</em> e escolha <em>Arquivo</em> (depois de instalar o app).</li>
+            <li>Mantenha o app aberto e a tela ligada até terminar. Se a rede cair, o envio continua do ponto em que parou.</li>
+          </ul>
+        </details>
+      </div>
+
+      <div class="cartao" id="cartao-fila" hidden>
+        <div class="cabecalho-cartao">
+          <h2>Envios</h2>
+          <span id="fila-resumo" class="resumo"></span>
+        </div>
+        <ul id="fila" class="lista"></ul>
+        <button type="button" id="btn-limpar" class="link" hidden>Limpar concluídos</button>
+      </div>
+
+      <div class="cartao" id="cartao-recentes" hidden>
+        <div class="cabecalho-cartao">
+          <h2>Recebidos no servidor</h2>
+          <button type="button" id="btn-atualizar" class="link">Atualizar</button>
+        </div>
+        <ul id="recentes" class="lista recentes"></ul>
+      </div>
+    </section>
+
+    <aside id="cartao-instalar" class="cartao instalar" hidden>
+      <div>
+        <strong>Instale o app</strong>
+        <p id="instalar-texto"></p>
+      </div>
+      <div class="instalar-botoes">
+        <button type="button" id="btn-instalar" class="botao primario" hidden>Instalar</button>
+        <button type="button" id="btn-fechar-instalar" class="link">Agora não</button>
+      </div>
+    </aside>
+  </main>
+
+  <noscript><p class="cartao">Ative o JavaScript para enviar arquivos.</p></noscript>
+</body>
+</html>

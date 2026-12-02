@@ -750,6 +750,7 @@ SECURITY_HEADERS = {
 }
 
 MAX_JSON_BODY = 64 * 1024
+MAX_DRAIN = 64 * MiB  # acima do client_max_body_size (20m) da location do Nginx
 
 
 class App:
@@ -838,7 +839,7 @@ class ArquivoHandler(BaseHTTPRequestHandler):
             remaining = int(self.headers.get("Content-Length") or "")
         except ValueError:
             return
-        if remaining < 0 or remaining > self.app.cfg.chunk_size + MAX_JSON_BODY:
+        if remaining < 0 or remaining > MAX_DRAIN:
             return  # grande demais: fecha a conexão (já marcado em _send)
         try:
             while remaining > 0:
@@ -952,7 +953,13 @@ class ArquivoHandler(BaseHTTPRequestHandler):
             user = self.app.users.authenticate(str(data.get("usuario") or ""), str(data.get("senha") or ""))
             if not user:
                 self.app.limiter.fail(ip)
-                log.warning("Login recusado para %r [%s]", str(data.get("usuario") or "")[:40], ip)
+                typed = str(data.get("usuario") or "")
+                try:
+                    known = self.app.users.get(normalize_username(typed))
+                except ValueError:
+                    known = None
+                motivo = "usuário inexistente" if not known else ("usuário desativado" if not known.get("ativo", True) else "senha incorreta")
+                log.warning("Login recusado para %r (%s) [%s]", typed[:40], motivo, ip)
                 raise UploadError(401, "Usuário ou senha incorretos.")
             self.app.limiter.reset(ip)
             token, expires = self.app.tokens.issue(user["nome"], int(user.get("geracao", 0)))
@@ -1071,16 +1078,31 @@ def serve(cfg: Config, verbose: bool = False) -> None:
         log.info("Servidor encerrado")
 
 
-def _ask_password(from_stdin: bool) -> str:
+PASSWORD_ENV = "ARQUIVO_NOVA_SENHA"
+
+
+def _ask_password(from_stdin: bool, from_env: bool = False, confirm: bool = True) -> str:
+    if from_env:
+        # Variável de ambiente é Unicode no Windows: preserva acentos e "ç",
+        # ao contrário do pipe do PowerShell 5.1 (ASCII remoto, BOM local).
+        value = os.environ.pop(PASSWORD_ENV, None)
+        if value is None:
+            raise ValueError(f"Variável {PASSWORD_ENV} não definida.")
+        return value
     if from_stdin:
-        return sys.stdin.readline().rstrip("\r\n")
+        raw = sys.stdin.buffer.readline()
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode(sys.stdin.encoding or "cp1252", errors="strict")
+        return text.lstrip("﻿").rstrip("\r\n")
     first = getpass.getpass("Senha: ")
-    if first != getpass.getpass("Repita a senha: "):
+    if confirm and first != getpass.getpass("Repita a senha: "):
         raise ValueError("As senhas não conferem.")
     return first
 
 
-def manage_users(cfg: Config, action: str, name: Optional[str], from_stdin: bool) -> int:
+def manage_users(cfg: Config, action: str, name: Optional[str], from_stdin: bool, from_env: bool = False) -> int:
     store = UserStore(cfg.config_dir / "usuarios.json")
     if action == "listar":
         users = store.list()
@@ -1094,11 +1116,19 @@ def manage_users(cfg: Config, action: str, name: Optional[str], from_stdin: bool
         return 2
     try:
         if action == "adicionar":
-            store.set_password(name, _ask_password(from_stdin), create=True)
+            store.set_password(name, _ask_password(from_stdin, from_env), create=True)
             print(f"Usuário {normalize_username(name)} criado.")
         elif action == "senha":
-            store.set_password(name, _ask_password(from_stdin), create=False)
+            store.set_password(name, _ask_password(from_stdin, from_env), create=False)
             print("Senha alterada; sessões anteriores encerradas.")
+        elif action == "testar":
+            key = normalize_username(name)
+            if not store.get(key):
+                print(f"Usuário {key} não existe.")
+                return 1
+            ok = store.authenticate(key, _ask_password(from_stdin, from_env, confirm=False)) is not None
+            print("Senha CONFERE." if ok else "Senha NÃO confere.")
+            return 0 if ok else 1
         elif action in ("ativar", "desativar"):
             store.set_active(name, action == "ativar")
             print(f"Usuário {normalize_username(name)} {'ativado' if action == 'ativar' else 'desativado'}.")
@@ -1120,9 +1150,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_serve.add_argument("--porta", type=int)
     p_serve.add_argument("-v", "--verbose", action="store_true")
     p_user = sub.add_parser("usuario", help="Gerencia usuários")
-    p_user.add_argument("acao", choices=["adicionar", "senha", "ativar", "desativar", "remover", "listar"])
+    p_user.add_argument("acao", choices=["adicionar", "senha", "testar", "ativar", "desativar", "remover", "listar"])
     p_user.add_argument("nome", nargs="?")
-    p_user.add_argument("--senha-stdin", action="store_true", help="Lê a senha da entrada padrão")
+    p_user.add_argument("--senha-stdin", action="store_true", help="Lê a senha da entrada padrão (UTF-8)")
+    p_user.add_argument("--senha-env", action="store_true", help=f"Lê a senha da variável {PASSWORD_ENV} (use em sessão remota)")
     args = parser.parse_args(argv)
 
     overrides: Dict[str, str] = {}
@@ -1133,7 +1164,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     cfg = Config.load(Path(args.raiz) if args.raiz else None, overrides)
 
     if args.comando == "usuario":
-        return manage_users(cfg, args.acao, args.nome, args.senha_stdin)
+        return manage_users(cfg, args.acao, args.nome, args.senha_stdin, args.senha_env)
     serve(cfg, verbose=getattr(args, "verbose", False))
     return 0
 

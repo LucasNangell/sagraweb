@@ -79,11 +79,22 @@ suba `VERSAO` em `web/sw.js` para renovar o cache. Mudou `server/`? Precisa rein
 
 ## Usuários
 
+No servidor (console local/RDP — pede a senha):
+
 ```
 usuario-arquivo.cmd listar
 usuario-arquivo.cmd adicionar <nome>
 usuario-arquivo.cmd senha <nome>          troca a senha e desconecta os aparelhos
+usuario-arquivo.cmd testar <nome>         diz se uma senha confere (sem mostrá-la)
 usuario-arquivo.cmd desativar <nome>      / ativar / remover
+```
+
+Da máquina DEV, remotamente (WinRM não tem console, então o `getpass` não funciona). Use
+`--senha-env`: o pipe do PowerShell 5.1 corrompe acentos (ASCII na sessão remota, BOM local).
+Troque `adicionar` por `senha` ou `testar` conforme o caso:
+
+```powershell
+$s = Read-Host "Senha" -AsSecureString; Invoke-Command -ComputerName cgrafsysvm -ArgumentList ([pscredential]::new('u', $s)).GetNetworkCredential().Password -ScriptBlock { param($p) $env:ARQUIVO_NOVA_SENHA = $p; & "C:\Program Files\Python310\python.exe" "C:\Sistemas CGraf\Arquivo\server\arquivo_server.py" usuario adicionar <nome> --senha-env }
 ```
 
 ## Configuração (`config\arquivo.env`)

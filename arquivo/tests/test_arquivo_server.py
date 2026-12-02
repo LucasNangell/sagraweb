@@ -277,3 +277,37 @@ def test_limpeza_de_parciais(server):
     meta_path.write_text(json.dumps(meta), encoding="utf-8")
     assert server.app.uploads.cleanup() >= 2
     assert not list(server.app.cfg.partial_dir.glob(f"{info['id']}*"))
+
+
+SENHA_ACENTUADA = "Açaí-ção-2026"
+SERVER_PY = Path(__file__).resolve().parents[1] / "server" / "arquivo_server.py"
+
+
+def _cli(tmp_path, *args, stdin=None, env_extra=None):
+    import subprocess
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ARQUIVO_")}
+    env.update(env_extra or {})
+    return subprocess.run([sys.executable, str(SERVER_PY), "--raiz", str(tmp_path), "usuario", *args],
+                          input=stdin, capture_output=True, env=env)
+
+
+def test_cli_senha_por_variavel_preserva_acentos(tmp_path):
+    r = _cli(tmp_path, "adicionar", "sefoc", "--senha-env", env_extra={"ARQUIVO_NOVA_SENHA": SENHA_ACENTUADA})
+    assert r.returncode == 0, r.stderr
+    store = srv.UserStore(tmp_path / "config" / "usuarios.json")
+    assert store.authenticate("sefoc", SENHA_ACENTUADA)
+
+
+def test_cli_senha_stdin_ignora_bom_e_crlf(tmp_path):
+    data = "﻿".encode("utf-8") + SENHA_ACENTUADA.encode("utf-8") + b"\r\n"
+    r = _cli(tmp_path, "adicionar", "sefoc", "--senha-stdin", stdin=data)
+    assert r.returncode == 0, r.stderr
+    store = srv.UserStore(tmp_path / "config" / "usuarios.json")
+    assert store.authenticate("sefoc", SENHA_ACENTUADA)
+
+
+def test_cli_testar_senha(tmp_path):
+    assert _cli(tmp_path, "adicionar", "sefoc", "--senha-env", env_extra={"ARQUIVO_NOVA_SENHA": "simples123"}).returncode == 0
+    ok = _cli(tmp_path, "testar", "sefoc", "--senha-env", env_extra={"ARQUIVO_NOVA_SENHA": "simples123"})
+    bad = _cli(tmp_path, "testar", "sefoc", "--senha-env", env_extra={"ARQUIVO_NOVA_SENHA": "simples124"})
+    assert ok.returncode == 0 and bad.returncode == 1

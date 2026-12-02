@@ -65,6 +65,8 @@ const { acquireLock, releaseLock } = vi.hoisted(() => ({
 const editorState = vi.hoisted(() => ({
   loading: false,
   loadError: null as string | null,
+  dirty: false,
+  rebaseline: vi.fn(),
 }));
 
 vi.mock("@/features/os/hooks/useOsEditLock", () => ({
@@ -90,8 +92,9 @@ vi.mock("@/features/gerencia/hooks/useGerenciaOsEditor", () => ({
     saving: false,
     save: vi.fn(),
     validateForSave: () => true,
-    dirty: false,
+    dirty: editorState.dirty,
     resetToSnapshot: vi.fn(),
+    rebaseline: editorState.rebaseline,
     deputyPhoto: null,
     photoUploading: false,
     fetchDeputadoIfNeeded: vi.fn(),
@@ -429,6 +432,33 @@ describe("ações da barra lateral", () => {
       buttons.forEach((button) => expect(button).toBeEnabled());
     } finally {
       extra.forEach((permission) => allowed.delete(permission));
+    }
+  });
+
+  it("ao cancelar a edição só pergunta se houve alteração", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    editorState.rebaseline.mockClear();
+    try {
+      renderModal();
+      fireEvent.click(screen.getByRole("button", { name: "Editar OS" }));
+      await waitFor(() =>
+        expect(screen.getByTestId("os-gerencia-cancel")).toBeInTheDocument(),
+      );
+      // o preenchimento automático pós-carga não conta como alteração
+      expect(editorState.rebaseline).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByTestId("os-gerencia-cancel"));
+      expect(confirmSpy).not.toHaveBeenCalled();
+
+      editorState.dirty = true;
+      fireEvent.click(screen.getByRole("button", { name: "Editar OS" }));
+      await waitFor(() =>
+        expect(screen.getByTestId("os-gerencia-cancel")).toBeInTheDocument(),
+      );
+      fireEvent.click(screen.getByTestId("os-gerencia-cancel"));
+      expect(confirmSpy).toHaveBeenCalledWith("Descartar alterações?");
+    } finally {
+      editorState.dirty = false;
+      confirmSpy.mockRestore();
     }
   });
 

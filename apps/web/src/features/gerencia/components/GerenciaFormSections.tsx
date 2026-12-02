@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { textareaRows } from "../fieldSizing";
+import { useSyncedTextareaHeight } from "../hooks/useSyncedTextareaHeight";
 import {
   MIDIA_TIPOS_PADRAO,
   PRIORIDADE_GERENCIA,
@@ -44,7 +45,7 @@ import {
 import { CalculosCustosPanel } from "./CalculosCustosPanel";
 import { FormatoCombobox } from "./FormatoCombobox";
 import { TrabalhoComponentes } from "./TrabalhoComponentes";
-import { EspecificacaoAccessBanner, LegadoPreviewPanel } from "./EspecificacaoLegado";
+import { EspecificacaoAccessBanner } from "./EspecificacaoLegado";
 import { PermissionGate } from "@/components/auth/PermissionGate";
 import { OrcamentoCamposEmbed } from "@/features/orcamento/components/OrcamentoCamposPanel";
 import { OrcamentoCotaHeaderButton } from "./OrcamentoCotaHeaderButton";
@@ -970,6 +971,11 @@ export function GerenciaTecnicosSection({
   onDismissEspecificacaoAviso,
 }: Omit<GerenciaSectionProps, "categorias" | "deputyPhoto" | "onSolicitanteBlur">) {
   const ro = readOnly;
+  const [acabamentoRef, obsRef] = useSyncedTextareaHeight(2, [
+    form.txt_acabamento,
+    form.txt_obs,
+    layout,
+  ]);
 
   const componentes = (
     <>
@@ -994,13 +1000,15 @@ export function GerenciaTecnicosSection({
   const acabamentosOs = (
     <Field label="Acabamentos">
       <textarea
+        ref={acabamentoRef}
         readOnly={ro}
         rows={layout === "modal" ? textareaRows("txt_acabamento", 3) : 4}
         value={form.txt_acabamento}
         onChange={(e) => set(update, "txt_acabamento", e.target.value)}
         className={cn(
           gerenciaInputClass,
-          layout === "modal" ? "min-h-[4.5rem] resize-y" : "min-h-[72px] resize-y",
+          "resize-none overflow-hidden",
+          layout === "modal" ? "min-h-[4.5rem]" : "min-h-[72px]",
         )}
         aria-label="Acabamentos"
         data-testid={homeTestIds.gerenciaField("Acabamentos")}
@@ -1008,21 +1016,20 @@ export function GerenciaTecnicosSection({
     </Field>
   );
 
-  const legadoPreview = techSpec.componentes.length ? (
-    <LegadoPreviewPanel techSpec={techSpec} form={form} />
-  ) : null;
-
   const obsField = (
     <Field label="Obs">
       <textarea
+        ref={obsRef}
         readOnly={ro}
         rows={layout === "modal" ? textareaRows("txt_obs", 3) : 4}
         value={form.txt_obs}
         onChange={(e) => set(update, "txt_obs", e.target.value)}
         className={cn(
           gerenciaInputClass,
-          layout === "modal" ? "min-h-[4.5rem] resize-y" : "min-h-[72px] resize-y",
+          "resize-none overflow-hidden",
+          layout === "modal" ? "min-h-[4.5rem]" : "min-h-[72px]",
         )}
+        aria-label="Obs"
       />
     </Field>
   );
@@ -1103,8 +1110,6 @@ export function GerenciaTecnicosSection({
           <div className="col-span-6">{acabamentosOs}</div>
           <div className="col-span-6">{obsField}</div>
         </ModalGrid>
-
-        {legadoPreview}
       </div>
     );
   }
@@ -1145,8 +1150,6 @@ export function GerenciaTecnicosSection({
           {acabamentosOs}
           {obsField}
         </Row>
-
-        {legadoPreview}
       </div>
     </GerenciaPanel>
   );

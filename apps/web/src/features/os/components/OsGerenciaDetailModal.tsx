@@ -169,6 +169,7 @@ export function OsGerenciaDetailModal({
     validateForSave,
     dirty,
     resetToSnapshot,
+    rebaseline,
     deputyPhoto,
     photoUploading,
     fetchDeputadoIfNeeded,
@@ -286,6 +287,7 @@ export function OsGerenciaDetailModal({
     if (!canEdit) return;
     const ok = await lock.acquire();
     if (!ok) return;
+    rebaseline();
     setEditing(true);
   };
 

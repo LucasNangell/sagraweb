@@ -739,11 +739,49 @@ def _resumo_config_antiga(cfg: Optional[dict[str, Any]]) -> Optional[str]:
         return None
 
 
+MAQUINAS_OFFSET = ("komori", "sm74", "pm52")
+
+
+def variante_por_maquina(maquina: Optional[str]) -> Optional[str]:
+    """
+    Máquina com "Digital" no nome → digital; Komori/SM74/PM52 (inclusive
+    combinações como "Komori/SM74") → offset. Outras (Plotter, Acabamento,
+    Ignorada…) não indicam tipo de imposição → None.
+    """
+    nome = str(maquina or "").strip().casefold()
+    if not nome:
+        return None
+    if "digital" in nome:
+        return "digital"
+    if any(m in nome for m in MAQUINAS_OFFSET):
+        return "offset"
+    return None
+
+
+def _maquina_os(ano: int, nro: int) -> Optional[str]:
+    """MaquinaLink da OS (tabDetalhesServico); None se vazia ou indisponível."""
+    from database import db
+
+    try:
+        rows = db.execute_query(
+            "SELECT MaquinaLink FROM tabDetalhesServico "
+            "WHERE NroProtocoloLinkDet = %s AND AnoProtocoloLinkDet = %s",
+            (nro, ano),
+        )
+    except Exception as exc:
+        logger.warning("Máquina da OS %s/%s indisponível: %s", nro, ano, exc)
+        return None
+    nome = str((rows[0] if rows else {}).get("MaquinaLink") or "").strip()
+    return nome or None
+
+
 def opcoes_os(*, ano: int, nro: int, modelo: dict[str, Any]) -> dict[str, Any]:
     """
     Estado de cada variante para o diálogo da página Papelaria.
 
     ``fonte`` = "perfil" (v2 aprovado) | "configuracao_antiga" | None.
+    ``maquina`` / ``variante_maquina``: máquina definida na OS e o tipo de
+    imposição que ela pede (pré-seleção e aviso ao trocar).
     """
     from services import papelaria_imposicao_juntada_service as juntada_svc
     from services import papelaria_produto_imposicao_service as prod_imp_svc
@@ -818,11 +856,14 @@ def opcoes_os(*, ano: int, nro: int, modelo: dict[str, Any]) -> dict[str, Any]:
                 "pasta_pdf": None,
                 "erros": ["Variante não configurada para este produto."],
             }
+    maquina = _maquina_os(ano, nro)
     return {
         "produto": produto,
         "variantes": variantes,
         "juntada": juntada,
         "variantes_disponiveis": [v for v in perfil_svc.VARIANTES if variantes[v]["disponivel"]],
+        "maquina": maquina,
+        "variante_maquina": variante_por_maquina(maquina),
     }
 
 

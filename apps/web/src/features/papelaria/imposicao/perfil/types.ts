@@ -263,6 +263,10 @@ export type ImposicaoVariantesResponse = {
   variantes: Record<ImposicaoVariante, VarianteOpcao>;
   juntada: Partial<Record<ImposicaoVariante, JuntadaOpcoes>>;
   variantes_disponiveis: ImposicaoVariante[];
+  /** Máquina definida na OS (MaquinaLink). */
+  maquina?: string | null;
+  /** Tipo de imposição pedido pela máquina ("Digital" no nome → digital; senão offset). */
+  variante_maquina?: ImposicaoVariante | null;
 };
 
 export type PreviaJuntada =

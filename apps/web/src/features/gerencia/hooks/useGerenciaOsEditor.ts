@@ -38,6 +38,7 @@ import {
 import type {
   EspecificacaoAviso,
   GerenciaFormState,
+  GerenciaFormUpdater,
   GerenciaOsDetails,
   GerenciaSearchParams,
 } from "../types";
@@ -48,6 +49,7 @@ import {
 import {
   detailsToForm,
   formatCotaEstimada,
+  patchCotaEstimadaSeMudou,
   patchFormatoDimensions,
   patchTiragemMaximaFromCota,
   recalculateGerenciaCalcs,
@@ -61,6 +63,8 @@ const CALC_KEYS = [
   "op_os",
   "val_produto",
   "val_pgs",
+  "val_modelos",
+  "chk_fv",
   "val_cores",
   "txt_cores_desc",
   "val_cores_capa1",
@@ -100,6 +104,8 @@ export function useGerenciaOsEditor({
   const aux = useGerenciaAuxLookups();
 
   const [form, setForm] = useState<GerenciaFormState>(createEmptyGerenciaForm);
+  const formRef = useRef(form);
+  formRef.current = form;
   const [techSpec, setTechSpec] = useState<TechSpec>(createEmptyTechSpec);
   const techSpecRef = useRef(techSpec);
   techSpecRef.current = techSpec;
@@ -125,11 +131,16 @@ export function useGerenciaOsEditor({
   /** Preenchido quando a OS foi alterada no Access depois do último save da Web. */
   const [especificacaoAviso, setEspecificacaoAviso] = useState<EspecificacaoAviso | null>(null);
 
-  const update = useCallback(
+  /**
+   * `recalcCota`: edição do usuário recalcula a cota estimada quando a fórmula muda.
+   * Preenchimentos automáticos pós-carga passam false para manter a cota gravada.
+   */
+  const applyUpdate = useCallback(
     (
       patch:
         | Partial<GerenciaFormState>
         | ((prev: GerenciaFormState) => Partial<GerenciaFormState>),
+      recalcCota: boolean,
     ) => {
       setForm((prev) => {
         const nextPatch = typeof patch === "function" ? patch(prev) : patch;
@@ -152,7 +163,14 @@ export function useGerenciaOsEditor({
                   nextPatch.calc_largura !== prev.calc_largura)),
           };
           const recalced = recalculateGerenciaCalcs(merged, opts);
-          const withCalcs = { ...merged, ...recalced };
+          let withCalcs: GerenciaFormState = { ...merged, ...recalced };
+          if (recalcCota && !("calc_cota_total" in nextPatch && nextPatch.calc_cota_total !== prev.calc_cota_total)) {
+            const cotaOpts = { techSpec: techSpecRef.current, formatos: formatosRef.current };
+            withCalcs = {
+              ...withCalcs,
+              ...patchCotaEstimadaSeMudou(prev, withCalcs, cotaOpts, cotaOpts),
+            };
+          }
           return { ...withCalcs, ...patchTiragemMaximaFromCota(withCalcs, opts) };
         }
         return merged;
@@ -161,15 +179,30 @@ export function useGerenciaOsEditor({
     [],
   );
 
+  const update = useCallback<GerenciaFormUpdater>(
+    (patch) => applyUpdate(patch, true),
+    [applyUpdate],
+  );
+
   const handleTechSpecChange = useCallback(
     (nextSpec: TechSpec, meta?: TechSpecChangeMeta) => {
       const safe = ensureTechSpecIntegrity(nextSpec);
+      const prevSpec = techSpecRef.current;
       techSpecRef.current = safe;
       setTechSpec(safe);
       setForm((prev) => {
         const merged = applyTechSpecToForm(prev, safe, meta);
         const opts = { techSpec: safe, formatos: formatosRef.current };
-        const withCalcs = { ...merged, ...recalculateGerenciaCalcs(merged, opts) };
+        let withCalcs: GerenciaFormState = { ...merged, ...recalculateGerenciaCalcs(merged, opts) };
+        withCalcs = {
+          ...withCalcs,
+          ...patchCotaEstimadaSeMudou(
+            prev,
+            withCalcs,
+            { techSpec: prevSpec, formatos: formatosRef.current },
+            opts,
+          ),
+        };
         return { ...withCalcs, ...patchTiragemMaximaFromCota(withCalcs, opts) };
       });
     },
@@ -187,6 +220,16 @@ export function useGerenciaOsEditor({
     if (snapshot) setForm(structuredClone(snapshot));
     if (techSpecSnapshot) setTechSpec(structuredClone(techSpecSnapshot));
   }, [snapshot, techSpecSnapshot]);
+
+  /**
+   * Passa a comparar com o estado atual. Usado ao entrar em edição: o que foi
+   * preenchido automaticamente depois do carregamento (dados do deputado,
+   * dimensões do formato) não conta como alteração do usuário.
+   */
+  const rebaseline = useCallback(() => {
+    setSnapshot(structuredClone(formRef.current));
+    setTechSpecSnapshot(structuredClone(techSpecRef.current));
+  }, []);
 
   const dirty = useMemo(() => {
     if (!snapshot || !techSpecSnapshot) return false;
@@ -489,14 +532,14 @@ export function useGerenciaOsEditor({
     if (form.calc_altura === alt && form.calc_largura === larg) return;
     if (form.calc_altura.trim() || form.calc_largura.trim()) return;
 
-    update((prev) => {
+    applyUpdate((prev) => {
       const merged = {
         ...prev,
         ...patchFormatoDimensions(prev, formato, aux.formatos),
       };
       const withCalcs = { ...merged, ...recalculateGerenciaCalcs(merged, { refreshCoef: true }) };
       return { ...withCalcs, ...patchTiragemMaximaFromCota(withCalcs) };
-    });
+    }, false);
   }, [
     enabled,
     loading,
@@ -505,7 +548,7 @@ export function useGerenciaOsEditor({
     form.val_formato,
     form.calc_altura,
     form.calc_largura,
-    update,
+    applyUpdate,
   ]);
 
   const dismissEspecificacaoAviso = useCallback(() => setEspecificacaoAviso(null), []);
@@ -596,6 +639,7 @@ export function useGerenciaOsEditor({
     validateForSave,
     dirty,
     resetToSnapshot,
+    rebaseline,
     snapshot,
     techSpecSnapshot,
     setForm,

@@ -272,7 +272,7 @@ export function Mult4Badge({ info }: { info: Mult4Info }) {
         className={info.multiplo ? "size-3.5 text-emerald-600" : "size-3.5 text-amber-500"}
         aria-hidden
       />
-      {info.multiplo ? "Múltiplo de 4" : "Não é múltiplo de 4"}
+      {info.multiplo ? "Qtd. de páginas múltipla de 4" : "Qtd. de páginas não é múltipla de 4"}
     </span>
   );
 }
@@ -334,19 +334,23 @@ function ComponenteCard({
                 aria-label="Nome do componente"
               />
             )}
-            {mult4 ? <Mult4Badge info={mult4} /> : null}
           </div>
           <p className="text-[0.65rem] text-slate-500">{subtitle}</p>
         </div>
-        {!readOnly ? (
-          <button
-            type="button"
-            title="Remover componente"
-            onClick={onRemove}
-            className="rounded p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
-          >
-            <Trash2 className="size-4" aria-hidden />
-          </button>
+        {mult4 || !readOnly ? (
+          <div className="flex min-h-[1.625rem] shrink-0 items-center gap-1">
+            {mult4 ? <Mult4Badge info={mult4} /> : null}
+            {!readOnly ? (
+              <button
+                type="button"
+                title="Remover componente"
+                onClick={onRemove}
+                className="rounded p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+              >
+                <Trash2 className="size-4" aria-hidden />
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
 

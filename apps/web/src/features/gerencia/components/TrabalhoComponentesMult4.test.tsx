@@ -20,11 +20,11 @@ function renderSpec(spec: TechSpec, totalPaginas: string) {
 }
 
 describe("badge Múltiplo de 4", () => {
-  it("fica ao lado do cabeçalho ARQUIVO com check verde", () => {
+  it("fica à direita do cabeçalho ARQUIVO com check verde", () => {
     renderSpec({ version: 1, componentes: [createGenericoComponente({ paginas: 8 })] }, "8");
-    const badge = screen.getByText("Múltiplo de 4");
+    const badge = screen.getByText("Qtd. de páginas múltipla de 4");
     expect(badge.closest("[data-multiplo]")?.getAttribute("data-multiplo")).toBe("1");
-    expect(badge.parentElement?.textContent).toContain("Arquivo");
+    expect(badge.parentElement?.parentElement?.textContent).toContain("Arquivo");
     expect(badge.className).toMatch(/emerald/);
   });
 
@@ -39,9 +39,9 @@ describe("badge Múltiplo de 4", () => {
       },
       "34",
     );
-    const badges = screen.getAllByText("Não é múltiplo de 4");
+    const badges = screen.getAllByText("Qtd. de páginas não é múltipla de 4");
     expect(badges).toHaveLength(1);
     expect(badges[0]!.className).toMatch(/amber/);
-    expect(badges[0]!.parentElement?.textContent).toMatch(/miolo/i);
+    expect(badges[0]!.parentElement?.parentElement?.textContent).toMatch(/miolo/i);
   });
 });

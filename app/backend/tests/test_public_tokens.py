@@ -139,6 +139,31 @@ class TestProofAndamentoRegistration:
         assert result["situacao"] == "Saída p/"
         assert "Prova v2 aprovada pelo cliente (João Silva - 918.713)" in result["obs"]
 
+    def test_approve_pre_impresso_registers_saida_p_not_juntada(self, monkeypatch):
+        """Timbrado A4 / Pasta Avulso aprovados no portal não vão a Aguard. Juntada."""
+        from routers.proof_portal_routes import _register_proof_andamento
+
+        def _no_db(*args, **kwargs):
+            raise AssertionError("aprovação não deve consultar o produto da OS")
+
+        monkeypatch.setattr("database.db.execute_query", _no_db)
+        captured = self._mock_transaction(monkeypatch)
+        result = _register_proof_andamento(
+            os_id=6000,
+            ano=2026,
+            versao="1",
+            aprovado=True,
+            observacao="",
+            nome_cliente="Cliente Timbrado",
+            ponto_cliente="918713",
+            client_ip="127.0.0.1",
+        )
+
+        assert result["situacao"] == "Saída p/"
+        insert = captured["insert"]
+        assert insert[3] == "Saída p/"
+        assert insert[4] == "SEFOC"
+
     def test_reject_registers_saida_p_sefoc_with_alteracoes(self, monkeypatch):
         from routers.proof_portal_routes import _register_proof_andamento
 

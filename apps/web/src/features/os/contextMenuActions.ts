@@ -22,36 +22,10 @@ export interface OsContextMenuItem {
 }
 
 export const OS_CONTEXT_MENU_ITEMS: OsContextMenuItem[] = [
-  { id: "new", label: "Nova OS", permission: "ctx_nova_os" },
-  {
-    id: "duplicate",
-    label: "Duplicar OS",
-    permission: "ctx_duplicar_os",
-    requiresRow: true,
-  },
-  {
-    id: "edit",
-    label: "Editar OS",
-    permission: "ctx_editar_os",
-    requiresRow: true,
-  },
-  {
-    id: "details",
-    label: "Detalhes da OS",
-    permission: "ctx_detalhes_os",
-    requiresRow: true,
-  },
   {
     id: "history",
     label: "Histórico",
     permission: "ctx_detalhes_os",
-    requiresRow: true,
-    separatorBefore: true,
-  },
-  {
-    id: "link",
-    label: "Vincular OS",
-    permission: "ctx_vincular_os",
     requiresRow: true,
   },
   {
@@ -64,12 +38,6 @@ export const OS_CONTEXT_MENU_ITEMS: OsContextMenuItem[] = [
     id: "comparePdf",
     label: "Comparar versões PDF",
     permission: "ctx_comparar_versoes",
-    requiresRow: true,
-  },
-  {
-    id: "moveFolders",
-    label: "Mover Pastas",
-    permission: "ctx_mover_pastas",
     requiresRow: true,
   },
   {
@@ -89,12 +57,6 @@ export const OS_CONTEXT_MENU_ITEMS: OsContextMenuItem[] = [
     id: "separador",
     label: "Separador",
     permission: "ctx_imprimir_separador",
-    requiresRow: true,
-  },
-  {
-    id: "orcamento",
-    label: "Orçamento",
-    permission: "ctx_orcamento",
     requiresRow: true,
   },
   {
@@ -118,35 +80,6 @@ export function getVisibleContextMenuItems(
     }
     return true;
   });
-}
-
-const GRUPO_IMPRESSAO = new Set(["provaWeb", "print", "separador"]);
-
-/**
- * Posição do submenu "Impressos": logo após o grupo de impressão
- * (Prova WEB / Imprimir Ficha / Separador). Retorna o índice do item depois do
- * qual o submenu entra; -1 = no fim da lista.
- */
-export function impressosSubmenuAfterIndex(items: OsContextMenuItem[]): number {
-  let idx = -1;
-  items.forEach((item, i) => {
-    if (GRUPO_IMPRESSAO.has(item.id)) idx = i;
-  });
-  return idx;
-}
-
-export function gerenciaSearchFromRow(
-  row: OsSearchRow | null,
-  extra?: Record<string, string>,
-): Record<string, string> {
-  if (!row) {
-    return { ...(extra ?? {}) };
-  }
-  return {
-    ano: String(row.ano),
-    id: String(row.nr_os),
-    ...(extra ?? {}),
-  };
 }
 
 export function confirmNovaOsType(): OsNovaType {

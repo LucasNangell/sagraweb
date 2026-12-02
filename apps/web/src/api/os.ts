@@ -688,37 +688,6 @@ export async function fetchOsEspecificacao(
   return apiFetch<OsEspecificacaoResponse>(`/os/${ano}/${id}/especificacao`);
 }
 
-export interface LegadoPreviewRequest {
-  techspec: unknown;
-  nro?: number | null;
-  ano?: number | null;
-  PapelDescricao?: string | null;
-  CoresDescricao?: string | null;
-  DescAcabamento?: string | null;
-}
-
-export interface LegadoPreviewCampos {
-  PapelLink?: string | null;
-  PapelDescricao?: string | null;
-  Cores?: string | null;
-  CoresDescricao?: string | null;
-  DescAcabamento?: string | null;
-  FrenteVerso?: boolean | null;
-}
-
-/** Como o Access verá papel, cores e acabamentos (mesmo formatador do save). */
-export async function fetchLegadoPreview(
-  body: LegadoPreviewRequest,
-  signal?: AbortSignal,
-): Promise<{ campos: LegadoPreviewCampos; ativo?: boolean }> {
-  return apiFetch<{ campos: LegadoPreviewCampos; ativo?: boolean }>("/os/legado-preview", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal,
-  });
-}
-
 export async function fetchSubOsList(
   ano: number,
   id: number,

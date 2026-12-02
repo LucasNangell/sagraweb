@@ -11,6 +11,7 @@ vi.mock("@/api/imposicaoPerfil", () => ({
 import {
   expandirSlotsSugestao,
   PapelariaImposicaoSetupPanel,
+  varianteInicial,
 } from "./PapelariaImposicaoSetupPanel";
 
 function opcoes(): ImposicaoVariantesResponse {
@@ -201,5 +202,48 @@ describe("PapelariaImposicaoSetupPanel", () => {
       slot_os: [],
     });
     expect(previaMock).not.toHaveBeenCalled();
+  });
+
+  it("pré-seleciona Digital pela máquina da OS e avisa ao trocar para Offset", async () => {
+    previaMock.mockResolvedValue({ ok: true, slots: [4], total_slots: 4, folhas: 1, max_slots: 4 });
+    const op = { ...opcoesComDigital(), maquina: "Digital Cor", variante_maquina: "digital" as const };
+    render(
+      <PapelariaImposicaoSetupPanel ano={2026} nro={6000} modeloId={7} opcoes={op} onGenerate={vi.fn()} />,
+    );
+    expect(screen.getByTestId("papelaria-imposicao-setup")).toHaveAttribute("data-modo", "digital-previa");
+    expect(screen.getByTestId("imposicao-setup-maquina")).toHaveTextContent("Digital Cor (Digital)");
+    expect(screen.queryByTestId("imposicao-setup-aviso-maquina")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("imposicao-setup-variante-offset"));
+    expect(screen.getByTestId("imposicao-setup-aviso-maquina")).toHaveTextContent(
+      "esta OS está definida para a máquina Digital Cor, que é Digital",
+    );
+    fireEvent.click(screen.getByTestId("imposicao-setup-variante-digital"));
+    expect(screen.queryByTestId("imposicao-setup-aviso-maquina")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("imposicao-setup-slot-0")).toHaveTextContent("06000"));
+  });
+
+  it("máquina offset pré-seleciona Offset mesmo com Digital disponível", () => {
+    const op = { ...opcoesComDigital(), maquina: "Komori", variante_maquina: "offset" as const };
+    op.variantes_disponiveis = ["digital", "offset"];
+    expect(varianteInicial(op)).toBe("offset");
+    expect(varianteInicial({ ...op, variante_maquina: "digital" })).toBe("digital");
+    expect(varianteInicial({ ...opcoes(), variante_maquina: "digital" })).toBe("offset");
+  });
+
+  it("avisa quando a variante da máquina não está configurada", () => {
+    previaMock.mockResolvedValue({ ok: true, slots: [4], total_slots: 4, folhas: 1, max_slots: 4 });
+    render(
+      <PapelariaImposicaoSetupPanel
+        ano={2026}
+        nro={6000}
+        modeloId={7}
+        opcoes={{ ...opcoes(), maquina: "Digital PB", variante_maquina: "digital" }}
+        onGenerate={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("imposicao-setup-aviso-maquina")).toHaveTextContent(
+      "Não há imposição Digital configurada",
+    );
   });
 });

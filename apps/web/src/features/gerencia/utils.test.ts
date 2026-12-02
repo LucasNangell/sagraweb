@@ -17,6 +17,7 @@ import {
   patchFormatoFromDimensions,
   computeTiragemMaximaFromForm,
   parseGerenciaModelos,
+  patchCotaEstimadaSeMudou,
   recalculateGerenciaCalcs,
   resolveGerenciaCoefA4,
   roundCoefA4,
@@ -277,6 +278,29 @@ describe("formatCotaEstimada", () => {
   });
 });
 
+describe("patchCotaEstimadaSeMudou", () => {
+  it("recalcula a cota quando a tiragem muda", () => {
+    const antes = baseForm();
+    const depois = baseForm({ calc_tiragem: String(Number(antes.calc_tiragem || 0) * 2 || 200) });
+    const esperado = recalculateGerenciaCalcs(depois, { updateCota: true }).calc_cota_total;
+    expect(patchCotaEstimadaSeMudou(antes, depois)).toEqual({ calc_cota_total: esperado });
+  });
+
+  it("recalcula quando páginas ou formato mudam", () => {
+    const antes = baseForm();
+    expect(patchCotaEstimadaSeMudou(antes, baseForm({ calc_miolo_pb: "9", val_pgs: "9" })))
+      .toHaveProperty("calc_cota_total");
+    expect(
+      patchCotaEstimadaSeMudou(antes, baseForm({ calc_altura: "148", calc_largura: "210" })),
+    ).toHaveProperty("calc_cota_total");
+  });
+
+  it("preserva a cota (inclusive digitada) quando a fórmula não muda", () => {
+    const antes = baseForm();
+    expect(patchCotaEstimadaSeMudou(antes, { ...antes })).toEqual({});
+  });
+});
+
 describe("recalculateGerenciaCalcs", () => {
   const recalcCota = (
     form: Parameters<typeof recalculateGerenciaCalcs>[0],
@@ -456,6 +480,25 @@ describe("recalculateGerenciaCalcs", () => {
       { techSpec: spec },
     );
     expect(result.calc_cota_total).toBe("2");
+  });
+
+  it("livro F/V com várias páginas conta as páginas (não usa imposição de folha única)", () => {
+    const livro = (paginas: number) =>
+      recalcCota(
+        baseForm({
+          req_categoria: "Orgao",
+          val_cores: "P/B",
+          calc_miolo_pb: String(paginas),
+          val_pgs: String(paginas),
+          calc_tiragem: "340",
+          calc_altura: "210",
+          calc_largura: "148",
+          chk_fv: true,
+        }),
+      );
+    expect(livro(683).calc_coef_a4).toBe("1,8");
+    expect(livro(683).calc_cota_total).toBe(formatCotaEstimada(Math.ceil((683 * 340) / 1.8)));
+    expect(livro(600).calc_cota_total).not.toBe(livro(683).calc_cota_total);
   });
 
   it("7 modelos F/V coef 6,1 e tiragem 1 junta na folha (cota 4, não 14)", () => {

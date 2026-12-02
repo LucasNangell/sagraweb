@@ -1,5 +1,5 @@
 import { cn } from "@sagra/ui";
-import { Loader2, Printer, Sparkles } from "lucide-react";
+import { AlertTriangle, Loader2, Printer, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { fetchPreviaJuntada } from "@/api/imposicaoPerfil";
@@ -48,6 +48,18 @@ export function expandirSlotsSugestao(args: {
   return out;
 }
 
+function rotuloVariante(v: ImposicaoVariante): string {
+  return VARIANTES.find((x) => x.id === v)?.label ?? v;
+}
+
+/** Máquina da OS manda (se a variante estiver configurada); senão Offset, senão a primeira. */
+export function varianteInicial(opcoes: ImposicaoVariantesResponse): ImposicaoVariante | null {
+  const avail = opcoes.variantes_disponiveis ?? [];
+  const daMaquina = opcoes.variante_maquina;
+  if (daMaquina && avail.includes(daMaquina)) return daMaquina;
+  return avail.includes("offset") ? "offset" : (avail[0] ?? null);
+}
+
 function intOr(v: unknown, fallback: number): number {
   const n = Number(v);
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
@@ -85,12 +97,22 @@ export function PapelariaImposicaoSetupPanel({
   const [previa, setPrevia] = useState<PreviaJuntada | null>(null);
   const [previaLoading, setPreviaLoading] = useState(false);
 
+  const maquina = opcoes?.maquina?.trim() || null;
+  const varianteMaquina = opcoes?.variante_maquina ?? null;
+
   useEffect(() => {
     if (!opcoes) return;
-    const avail = opcoes.variantes_disponiveis ?? [];
-    const first = avail.includes("offset") ? "offset" : avail[0] ?? null;
-    setVariante(first);
+    setVariante(varianteInicial(opcoes));
   }, [opcoes]);
+
+  const avisoMaquina =
+    variante && maquina && varianteMaquina && variante !== varianteMaquina
+      ? `Atenção: esta OS está definida para a máquina ${maquina}, que é ${rotuloVariante(varianteMaquina)}. ` +
+        (disponiveis.includes(varianteMaquina)
+          ? `Você selecionou a imposição ${rotuloVariante(variante)}.`
+          : `Não há imposição ${rotuloVariante(varianteMaquina)} configurada para este produto; ` +
+            `usando ${rotuloVariante(variante)}.`)
+      : null;
 
   /** Digital não admite juntada: grade só de prévia. */
   const soPrevia = variante === "digital";
@@ -295,7 +317,27 @@ export function PapelariaImposicaoSetupPanel({
             </button>
           );
         })}
+        {maquina ? (
+          <span
+            className="self-center text-[11px] text-slate-500"
+            data-testid="imposicao-setup-maquina"
+          >
+            Máquina da OS: <strong className="text-slate-700">{maquina}</strong>
+            {varianteMaquina ? ` (${rotuloVariante(varianteMaquina)})` : ""}
+          </span>
+        ) : null}
       </div>
+
+      {avisoMaquina ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          data-testid="imposicao-setup-aviso-maquina"
+        >
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span>{avisoMaquina}</span>
+        </div>
+      ) : null}
 
       {variante && opcoes.variantes[variante]?.resumo ? (
         <p className="text-[11px] text-slate-500">{opcoes.variantes[variante]?.resumo}</p>

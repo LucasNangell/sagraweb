@@ -316,7 +316,7 @@ export function CalculosCustosPanel({
                 if (formatted === form.calc_cota_total) return;
                 update({ calc_cota_total: formatted });
               }}
-              title="Valor persistido (CotaRepro); use Calcular para substituir pela fórmula"
+              title="Recalculada automaticamente ao alterar tiragem, páginas, formato, modelos ou cores; Calcular força o recálculo"
               className={cn(
                 gerenciaInputClass,
                 "min-w-0 border-emerald-200 bg-emerald-50 font-bold text-primary-green",

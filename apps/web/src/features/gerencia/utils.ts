@@ -291,7 +291,25 @@ export type GerenciaCotaEstimadaInput = {
   modelos: number;
   coef: number;
   frenteVerso: boolean;
+  /**
+   * Páginas físicas impressas por modelo. A imposição F/V (n-up por folha) só vale
+   * para peça de uma folha (até 2 páginas); acima disso a cota conta as páginas.
+   */
+  paginasFisicas?: number;
 };
+
+/** Máximo de páginas de uma peça de folha única (frente + verso). */
+const PAGINAS_FOLHA_UNICA = 2;
+
+/** F/V com coef > 1 em peça de folha única usa imposição; trabalhos com mais páginas não. */
+function usaImposicaoFrenteVerso(
+  frenteVerso: boolean,
+  coef: number,
+  paginasFisicas?: number,
+): boolean {
+  if (!frenteVerso || coef <= 1) return false;
+  return paginasFisicas == null || paginasFisicas <= PAGINAS_FOLHA_UNICA;
+}
 
 /**
  * Cota numérica (antes do ceil de exibição).
@@ -303,9 +321,10 @@ export function calculateGerenciaCotaEstimada({
   modelos,
   coef,
   frenteVerso,
+  paginasFisicas,
 }: GerenciaCotaEstimadaInput): number {
   if (!coef) return 0;
-  if (frenteVerso && coef > 1) {
+  if (usaImposicaoFrenteVerso(frenteVerso, coef, paginasFisicas)) {
     if (tiragem <= 0) return 0;
     const folhas =
       tiragem <= 1
@@ -449,6 +468,14 @@ export function getGerenciaTotalPaginas(
 }
 
 /** Páginas efetivas para cota/tiragem máxima (policromia ×4 só em OS Deputado <5000). */
+/** Páginas impressas por modelo, sem o fator de policromia da cota de Deputado. */
+function getGerenciaPaginasFisicas(
+  form: GerenciaPaginasForm,
+  options?: GerenciaCalcOptions,
+): number {
+  return options?.totalPaginas ?? cotaPagesFromTechSpec(options?.techSpec) ?? getGerenciaTotalPaginas(form);
+}
+
 export function getGerenciaCotaPaginas(
   form: GerenciaCotaForm,
   options?: GerenciaCalcOptions,
@@ -641,6 +668,10 @@ function sumCotaByLotes(
         modelos,
         coef: resolveLoteCoefA4(lote, osCoef, options),
         frenteVerso: Boolean(lote.frente_verso),
+        paginasFisicas: printedPagesForCota(
+          Number(lote.paginas) || 0,
+          loteIsVersoZero(lote, comp),
+        ),
       });
     }
   }
@@ -666,6 +697,7 @@ function computeGerenciaCotaRaw(
     modelos,
     coef,
     frenteVerso,
+    paginasFisicas: getGerenciaPaginasFisicas(form, options),
   });
 }
 
@@ -709,7 +741,7 @@ export function computeTiragemMaximaFromForm(
   const modelos = parseGerenciaModelos(form.val_modelos);
   const { forCota: coef } = resolveEffectiveCoefA4(form, options);
   const frenteVerso = gerenciaJobIsFrenteVerso(form, options?.techSpec);
-  if (frenteVerso && coef > 1) {
+  if (usaImposicaoFrenteVerso(frenteVerso, coef, getGerenciaPaginasFisicas(form, options))) {
     const max = maxTiragemNupFrenteVerso(cota, modelos, coef);
     return max > 0 ? String(max) : "";
   }
@@ -764,6 +796,25 @@ export function recalculateGerenciaCalcs(
   const cota = computeGerenciaCotaRaw(form, options);
   base.calc_cota_total = Number.isFinite(cota) ? formatCotaEstimada(cota) : "0";
   return base;
+}
+
+/**
+ * Cota estimada automática: quando uma edição muda o resultado da fórmula
+ * (tiragem, páginas, formato, modelos, cores, componentes…), devolve a cota nova.
+ * Edições que não mexem na fórmula preservam o valor atual (inclusive o digitado).
+ */
+export function patchCotaEstimadaSeMudou(
+  antes: GerenciaCotaRecalcForm,
+  depois: GerenciaCotaRecalcForm,
+  opcoesAntes?: GerenciaCalcOptions,
+  opcoesDepois?: GerenciaCalcOptions,
+): Partial<Pick<GerenciaFormState, "calc_cota_total">> {
+  const formula = (form: GerenciaCotaRecalcForm, options?: GerenciaCalcOptions) =>
+    recalculateGerenciaCalcs(form, { ...options, refreshCoef: false, updateCota: true })
+      .calc_cota_total;
+  const nova = formula(depois, opcoesDepois);
+  if (nova === undefined || nova === formula(antes, opcoesAntes)) return {};
+  return { calc_cota_total: nova };
 }
 
 export function detailsToForm(data: GerenciaOsDetails): Partial<GerenciaFormState> {

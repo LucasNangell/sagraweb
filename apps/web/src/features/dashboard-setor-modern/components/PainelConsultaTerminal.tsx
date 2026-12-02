@@ -6,6 +6,7 @@ import type { DashboardTerminalConsulta } from "@/features/dashboard-setor/types
 import type { OsSearchResponse, OsSearchRow } from "@/features/os/types";
 import { apiFetch } from "@/lib/api";
 import { formatDateBr } from "@/lib/format";
+import { formatOsIdentifier } from "../formatOsIdentifier";
 import "../painel-consulta-terminal.css";
 
 type Campo = "titulo" | "solicitante" | "numero";
@@ -27,7 +28,7 @@ export function ConsultaOsDetails({ row, data }: { row: OsSearchRow; data: Recor
   const responsavel = ponto !== "—" && usuario !== "—" ? `${ponto} (${usuario})` : ponto !== "—" ? ponto : usuario;
   const entrega = data["EntregData"] ?? row.data_entrega;
   return <div className="consulta-details-list">
-    <DetailField label="NROS/ANO" field="numero" value={`${row.nr_os}/${row.ano}`} />
+    <DetailField label="NROS/ANO" field="numero" value={formatOsIdentifier(row.nr_os, row.ano)} />
     <div className="consulta-detail-columns">
       <div className="consulta-detail-section">
         <DetailField label="Produto" field="produto" value={data["TipoPublicacaoLink"] ?? row.produto} />
@@ -205,10 +206,10 @@ export function PainelConsultaTerminal({ config, blocked, authenticated }: { con
   if (!open || !config) return null;
   return <div className="consulta-overlay" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
     <section className={`consulta-dialog${detail ? " consulta-dialog--details" : ""}`} role="dialog" aria-modal="true" aria-labelledby="consulta-title">
-      <header><div><h2 id="consulta-title">{detail ? `OS ${detail.row.nr_os}/${detail.row.ano}` : "Terminal de consulta"}</h2><p>{detail ? "Detalhes da ordem de serviço" : "Escolha um filtro e digite para consultar"}</p></div><button type="button" onClick={close} aria-label="Fechar terminal">×</button></header>
+      <header><div><h2 id="consulta-title">{detail ? `OS ${formatOsIdentifier(detail.row.nr_os, detail.row.ano)}` : "Terminal de consulta"}</h2><p>{detail ? "Detalhes da ordem de serviço" : "Escolha um filtro e digite para consultar"}</p></div><button type="button" onClick={close} aria-label="Fechar terminal">×</button></header>
       {detail ? <div className="consulta-details">{error ? <p role="alert">{error}</p> : !detail.data ? <p>Carregando detalhes…</p> : <ConsultaOsDetails row={detail.row} data={detail.data} />}</div> : <>
         <div className="consulta-filters">{campos.map(([name, label]) => <label key={name}><span><kbd>{config[name]}</kbd> {label}</span><input ref={(node) => { inputRefs.current[name] = node; }} value={values[name]} onFocus={() => selectCampo(name)} onChange={(e) => setValues((prev) => ({ ...prev, [name]: e.target.value }))} placeholder={name === "numero" ? "Ex.: 1234/2026" : `Digite ${label.toLowerCase()}`} autoComplete="off" /></label>)}</div>
-        <div className="consulta-results" aria-live="polite">{loading ? <p>Consultando…</p> : error && rows.length === 0 ? <p role="alert">{error}</p> : !values[campo].trim() ? <p>Digite no filtro selecionado para iniciar a consulta.</p> : rows.length === 0 ? <p>Nenhuma OS encontrada.</p> : <><ul>{rows.map((row, index) => <li key={`${row.nr_os}-${row.ano}`} id={`terminal-consulta-row-${index}`}><button type="button" className={index === selected ? "selected" : ""} onMouseMove={() => setSelected(index)} onClick={() => openDetail(row)}><strong>{row.nr_os}/{row.ano}</strong><span>{row.titulo || "Sem título"}</span><small>{row.solicitante || "Solicitante não informado"} · {row.situacao || "Sem situação"}</small></button></li>)}</ul>{error && <p role="alert">{error}</p>}{hasNext && <button type="button" onClick={loadMore} disabled={loadingMore}>{loadingMore ? "Carregando…" : "Carregar mais OSs ↓"}</button>}</>}</div>
+        <div className="consulta-results" aria-live="polite">{loading ? <p>Consultando…</p> : error && rows.length === 0 ? <p role="alert">{error}</p> : !values[campo].trim() ? <p>Digite no filtro selecionado para iniciar a consulta.</p> : rows.length === 0 ? <p>Nenhuma OS encontrada.</p> : <><ul>{rows.map((row, index) => <li key={`${row.nr_os}-${row.ano}`} id={`terminal-consulta-row-${index}`}><button type="button" className={index === selected ? "selected" : ""} onMouseMove={() => setSelected(index)} onClick={() => openDetail(row)}><strong>{formatOsIdentifier(row.nr_os, row.ano)}</strong><span>{row.titulo || "Sem título"}</span><small>{row.solicitante || "Solicitante não informado"} · {row.situacao || "Sem situação"}</small></button></li>)}</ul>{error && <p role="alert">{error}</p>}{hasNext && <button type="button" onClick={loadMore} disabled={loadingMore}>{loadingMore ? "Carregando…" : "Carregar mais OSs ↓"}</button>}</>}</div>
       </>}
       <footer>{detail ? "Esc: voltar à consulta" : "← →: escolher filtro · ↑ ↓: navegar · Enter: abrir · Esc: fechar"} · Fecha após 1 minuto sem interação</footer>
     </section>

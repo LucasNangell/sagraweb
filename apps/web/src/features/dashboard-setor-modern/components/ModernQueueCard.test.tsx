@@ -17,6 +17,19 @@ const item: DashboardOsItem = {
 };
 
 describe("prioridades no painel de TV", () => {
+  it.each([[1, "OS 0001/26"], [321, "OS 0321/26"], [1428, "OS 1428/26"], [12345, "SP 12345/26"]])(
+    "formata o número %i no cartão",
+    (nrOs, label) => {
+      render(<ModernQueueCard item={{ ...item, nr_os: nrOs }} index={0} />);
+      expect(screen.getByRole("heading", { name: label })).toBeVisible();
+    },
+  );
+
+  it("formata o número da OS principal no cartão de sub-OS", () => {
+    render(<ModernQueueCard item={{ ...item, row_kind: "sub_os", parent_nr_os: 42, parent_ano: 2025 }} index={0} />);
+    expect(screen.getByRole("heading", { name: "OS 0042/25" })).toBeVisible();
+  });
+
   it.each([
     ["priority-high", "Prometido"],
     ["priority-medium", "Solicitado"],

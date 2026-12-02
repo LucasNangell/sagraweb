@@ -43,7 +43,7 @@ export function ModernQueueCard({
   const slot = resolveCardSlot(cardStyle, item.priorityType);
   const modelId = slot?.effect ?? "";
   const textColors = resolveCardTextColors(cardStyle, item.priorityType);
-  const displayLabel = formatQueueDisplayLabel(item);
+  const displayLabel = formatQueueDisplayLabel(item).replace(/\d+(?=\/)/, (number) => number.padStart(4, "0"));
   const htmlModel = isHtmlCardModel(modelId);
   const entryId =
     !htmlModel &&

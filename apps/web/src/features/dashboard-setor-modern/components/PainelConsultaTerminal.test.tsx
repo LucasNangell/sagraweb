@@ -33,9 +33,12 @@ it("consulta, navega e retorna aos filtros pelas teclas configuradas", async () 
   expect(screen.getByLabelText(/F4 Título/)).toHaveFocus();
   fireEvent.change(screen.getByLabelText(/F4 Título/), { target: { value: "seg" } });
   await screen.findByText("Segunda");
+  expect(screen.getByText("0001/26")).toBeVisible();
+  expect(screen.getByText("0002/26")).toBeVisible();
   fireEvent.keyDown(document, { key: "ArrowDown" });
   fireEvent.keyDown(document, { key: "Enter" });
   expect(await screen.findByText("Título:")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "OS 0002/26" })).toBeVisible();
   fireEvent.keyDown(document, { key: "Escape" });
   expect(await screen.findByText("Segunda")).toBeInTheDocument();
   fireEvent.keyDown(document, { key: "ArrowDown" });
@@ -65,7 +68,7 @@ it.each([
   }} />);
   const labels = Array.from(container.querySelectorAll(".consulta-detail-label"), (node) => node.textContent);
   expect(labels).toEqual(["NROS/ANO:", "Produto:", "Título:", "Solicitante:", "Tiragem:", "Acabamento:", "Prazo:", "Data Entrega:", "Forma de entrega:", "Situação:", "Setor:", "Data:", "Ponto (Usuário):"]);
-  expect(screen.getByText("321/2026")).toBeInTheDocument();
+  expect(screen.getByText("0321/26")).toBeInTheDocument();
   expect(screen.getByText("12/12/2026")).toBeInTheDocument();
   expect(screen.getByText("28/11/2026")).toBeInTheDocument();
   expect(screen.getByText("123 (Maria)")).toBeInTheDocument();

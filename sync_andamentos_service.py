@@ -887,16 +887,18 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
             hb.stats[name] = int(hb.stats.get(name, 0)) + amount
 
     def _recent_web_os_keys(self, mysql_conn) -> Optional[Set[tuple]]:
-        from sync_policy import OS_DELETE_AUDIT_GRACE_SECONDS
+        from sync_policy import OS_DELETE_AUDIT_GRACE_SECONDS, SQL_AUDIT_EDICAO_WEB
 
         try:
             cursor = mysql_conn.cursor(dictionary=True)
             try:
+                # Só edições da web: as linhas do Access são o próprio sync registrando o MDB.
                 cursor.execute(
-                    """
+                    f"""
                     SELECT DISTINCT nro_protocolo, ano_protocolo
                     FROM tab_os_audit_log
                     WHERE evento_em >= (NOW() - INTERVAL %s SECOND)
+                      AND {SQL_AUDIT_EDICAO_WEB}
                     """,
                     (OS_DELETE_AUDIT_GRACE_SECONDS,),
                 )

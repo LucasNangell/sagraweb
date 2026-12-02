@@ -1191,11 +1191,12 @@ class ConsumidorEventos:
             cur.execute("SELECT COUNT(*) FROM deleted_os WHERE nro = %s AND ano = %s", (nro, ano))
             estado["os_excluida"] = bool(int((cur.fetchone() or [0])[0] or 0))
             try:
-                from sync_policy import OS_DELETE_AUDIT_GRACE_SECONDS
+                from sync_policy import OS_DELETE_AUDIT_GRACE_SECONDS, SQL_AUDIT_EDICAO_WEB
 
                 cur.execute(
                     "SELECT COUNT(*) FROM tab_os_audit_log WHERE ano_protocolo = %s "
-                    "AND nro_protocolo = %s AND evento_em >= NOW() - INTERVAL %s SECOND",
+                    "AND nro_protocolo = %s AND evento_em >= NOW() - INTERVAL %s SECOND "
+                    f"AND {SQL_AUDIT_EDICAO_WEB}",
                     (ano, nro, OS_DELETE_AUDIT_GRACE_SECONDS),
                 )
                 estado["web_recente"] = bool(int((cur.fetchone() or [0])[0] or 0))

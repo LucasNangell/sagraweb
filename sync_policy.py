@@ -38,6 +38,13 @@ OS_DELETE_AUTO_LIMIT = int(os.getenv("SYNC_OS_DELETE_AUTO_LIMIT", "3"))
 OS_DELETE_DWELL_SECONDS = int(os.getenv("SYNC_OS_DELETE_DWELL_SECONDS", "120"))
 OS_DELETE_MIN_CONFIRM = int(os.getenv("SYNC_OS_DELETE_MIN_CONFIRM", "2"))
 OS_DELETE_AUDIT_GRACE_SECONDS = int(os.getenv("SYNC_OS_DELETE_AUDIT_GRACE_SECONDS", "300"))
+# Linhas do histórico gravadas pelo próprio sync (alterações vindas do Access). Não são
+# edição da web: não podem adiar o "MDB vence" de Protocolos/Detalhes, senão cada ação no
+# Access segura a cópia para o MySQL por OS_DELETE_AUDIT_GRACE_SECONDS.
+AUDIT_ORIGENS_DO_SYNC = ("ACCESS",)
+SQL_AUDIT_EDICAO_WEB = "(origem IS NULL OR origem NOT IN ({}))".format(
+    ", ".join("'{}'".format(o) for o in AUDIT_ORIGENS_DO_SYNC)
+)
 OS_DELETE_VOLUME_DROP_PCT = float(os.getenv("SYNC_OS_DELETE_VOLUME_DROP_PCT", "10"))
 OS_MIN_YEAR = int(os.getenv("SYNC_OS_MIN_YEAR", "2024"))
 

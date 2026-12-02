@@ -955,6 +955,24 @@ class ProofResponseRequest(BaseModel):
     alteracoes_campos: Optional[dict[str, str]] = None
 
 
+_SITUACAO_AGUARD_JUNTADA = "Aguard. Juntada"
+_PONTO_SISTEMA_JUNTADA = format_ponto("918713")
+
+
+def _os_vai_para_offset(os_id: int, ano: int) -> bool:
+    """Máquina da OS é de offset (Komori/SM74/PM52); falha de leitura → False."""
+    try:
+        from services.papelaria_imposicao_v2_service import (
+            _maquina_os,
+            variante_por_maquina,
+        )
+
+        return variante_por_maquina(_maquina_os(ano, os_id)) == "offset"
+    except Exception as exc:
+        logger.warning("Máquina da OS %s/%s não lida na aprovação: %s", os_id, ano, exc)
+        return False
+
+
 def _register_proof_andamento(
 
     *,
@@ -985,9 +1003,9 @@ def _register_proof_andamento(
         else nome_cliente
     )
 
-    # Resposta do portal (aprovação ou alteração) sempre volta para "Saída p/"
-    # SEFOC — inclusive Timbrado A4 / Pasta Avulso: a juntada é decidida depois,
-    # na imposição, e não deve trocar a situação da OS aprovada.
+    # Resposta do portal (aprovação ou alteração) sempre grava "Saída p/" SEFOC
+    # com o ponto do cliente. Aprovação de OS de offset ganha, em seguida, um
+    # segundo andamento "Aguard. Juntada" (ver _os_vai_para_offset).
     situacao = "Saída p/"
     if aprovado:
         obs = f"Prova v{versao} aprovada pelo cliente ({ident_cliente})"
@@ -1005,89 +1023,89 @@ def _register_proof_andamento(
 
 
 
-    def transaction(cursor):
+    # Serviço que vai para offset: logo após o "Saída p/" da aprovação entra
+    # "Aguard. Juntada" (SEFOC, ponto do sistema, sem observação).
+    juntada_offset = aprovado and _os_vai_para_offset(os_id, ano)
 
+    def _insert_andamento(cursor, cod_status, sit, obs_txt, ponto, *, ultimo, data_sql):
         cursor.execute(
-
-            "UPDATE tabAndamento SET UltimoStatus = 0 WHERE NroProtocoloLink = %s AND AnoProtocoloLink = %s",
-
-            (os_id, ano),
-
-        )
-
-        base_prefix = f"{os_id:05d}{ano}-"
-
-        cursor.execute(
-
-            f"SELECT MAX(CodStatus) as max_cod FROM tabAndamento WHERE CodStatus LIKE '{base_prefix}%'"
-
-        )
-
-        res = cursor.fetchone()
-
-        next_seq = 1
-
-        if res and res.get("max_cod"):
-
-            try:
-
-                next_seq = int(str(res["max_cod"]).split("-")[-1]) + 1
-
-            except ValueError:
-
-                next_seq = 1
-
-        new_cod = f"{base_prefix}{next_seq:02d}"
-
-        cursor.execute(
-
-            """INSERT INTO tabAndamento
-
+            f"""INSERT INTO tabAndamento
                (CodStatus, NroProtocoloLink, AnoProtocoloLink, SituacaoLink, SetorLink,
-
                 `Data`, UltimoStatus, `Observaçao`, Ponto)
-
-               VALUES (%s, %s, %s, %s, %s, NOW(), 1, %s, %s)""",
-
-            (new_cod, os_id, ano, situacao, "SEFOC", obs_formatada, ponto_formatado),
-
+               VALUES (%s, %s, %s, %s, %s, {data_sql}, %s, %s, %s)""",
+            (cod_status, os_id, ano, sit, "SEFOC", 1 if ultimo else 0, obs_txt, ponto),
         )
-
         log_andamento_added(
-
             cursor,
-
             nro=os_id,
-
             ano=ano,
-
-            cod_status=new_cod,
-
-            situacao=situacao,
-
+            cod_status=cod_status,
+            situacao=sit,
             setor="SEFOC",
-
-            obs=obs_formatada,
-
-            ponto=ponto_formatado,
-
+            obs=obs_txt,
+            ponto=ponto,
             origem="PORTAL_CLIENTE",
-
         )
 
-        return new_cod
+    def transaction(cursor):
+        cursor.execute(
+            "UPDATE tabAndamento SET UltimoStatus = 0 WHERE NroProtocoloLink = %s AND AnoProtocoloLink = %s",
+            (os_id, ano),
+        )
+        base_prefix = f"{os_id:05d}{ano}-"
+        cursor.execute(
+            f"SELECT MAX(CodStatus) as max_cod FROM tabAndamento WHERE CodStatus LIKE '{base_prefix}%'"
+        )
+        res = cursor.fetchone()
+        next_seq = 1
+        if res and res.get("max_cod"):
+            try:
+                next_seq = int(str(res["max_cod"]).split("-")[-1]) + 1
+            except ValueError:
+                next_seq = 1
+        new_cod = f"{base_prefix}{next_seq:02d}"
+        _insert_andamento(
+            cursor,
+            new_cod,
+            situacao,
+            obs_formatada,
+            ponto_formatado,
+            ultimo=not juntada_offset,
+            data_sql="NOW()",
+        )
+        if not juntada_offset:
+            return [new_cod]
+        juntada_cod = f"{base_prefix}{next_seq + 1:02d}"
+        # +1 s garante a ordem por Data (Access e listas ordenam pela data).
+        _insert_andamento(
+            cursor,
+            juntada_cod,
+            _SITUACAO_AGUARD_JUNTADA,
+            None,
+            _PONTO_SISTEMA_JUNTADA,
+            ultimo=True,
+            data_sql="DATE_ADD(NOW(), INTERVAL 1 SECOND)",
+        )
+        return [new_cod, juntada_cod]
 
-
-
-    cod = db.execute_transaction([transaction])[0]
+    cods = db.execute_transaction([transaction])[0]
 
     from routers.mdb_writer import push_andamento_to_mdb_after_mysql
 
-    push_andamento_to_mdb_after_mysql(
-        cod, os_id, ano, operation="insert", task_name="proof_portal_andamento"
-    )
+    for cod_item in cods:
+        push_andamento_to_mdb_after_mysql(
+            cod_item, os_id, ano, operation="insert", task_name="proof_portal_andamento"
+        )
+    cod = cods[0]
 
-    return {"cod_status": cod, "situacao": situacao, "obs": obs_formatada}
+    out: dict[str, Any] = {"cod_status": cod, "situacao": situacao, "obs": obs_formatada}
+    if juntada_offset:
+        out["juntada"] = {
+            "cod_status": cods[1],
+            "situacao": _SITUACAO_AGUARD_JUNTADA,
+            "ponto": _PONTO_SISTEMA_JUNTADA,
+        }
+    return out
 
 
 

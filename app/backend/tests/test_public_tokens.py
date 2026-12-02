@@ -88,24 +88,24 @@ class TestProofPortalToken:
 
 
 class TestProofAndamentoRegistration:
-    def _mock_transaction(self, monkeypatch):
-        captured = {}
+    def _mock_transaction(self, monkeypatch, *, offset=False):
+        captured = {"inserts": [], "insert_sql": [], "mdb": []}
 
         def fake_transaction(fns):
             class Cursor:
                 def execute(self, sql, params=None):
                     sql_str = str(sql)
                     if "INSERT INTO tabAndamento" in sql_str:
-                        captured["insert"] = params
+                        captured.setdefault("insert", params)
+                        captured["inserts"].append(params)
+                        captured["insert_sql"].append(sql_str)
                     elif "SELECT MAX" in sql_str:
                         captured["max_cod"] = True
 
                 def fetchone(self):
-                    return None
+                    return {"max_cod": "060002026-04"}
 
-            for fn in fns:
-                fn(Cursor())
-            return ["0012025-01"]
+            return [fn(Cursor()) for fn in fns]
 
         monkeypatch.setattr(
             "routers.proof_portal_routes.db.execute_transaction",
@@ -117,7 +117,11 @@ class TestProofAndamentoRegistration:
         )
         monkeypatch.setattr(
             "routers.mdb_writer.push_andamento_to_mdb_after_mysql",
-            lambda *args, **kwargs: None,
+            lambda cod, *args, **kwargs: captured["mdb"].append(cod),
+        )
+        monkeypatch.setattr(
+            "routers.proof_portal_routes._os_vai_para_offset",
+            lambda os_id, ano: offset,
         )
         return captured
 
@@ -139,15 +143,11 @@ class TestProofAndamentoRegistration:
         assert result["situacao"] == "Saída p/"
         assert "Prova v2 aprovada pelo cliente (João Silva - 918.713)" in result["obs"]
 
-    def test_approve_pre_impresso_registers_saida_p_not_juntada(self, monkeypatch):
-        """Timbrado A4 / Pasta Avulso aprovados no portal não vão a Aguard. Juntada."""
+    def test_approve_nao_offset_registra_so_saida_p(self, monkeypatch):
+        """Máquina que não é offset (ex.: digital): só o "Saída p/" da aprovação."""
         from routers.proof_portal_routes import _register_proof_andamento
 
-        def _no_db(*args, **kwargs):
-            raise AssertionError("aprovação não deve consultar o produto da OS")
-
-        monkeypatch.setattr("database.db.execute_query", _no_db)
-        captured = self._mock_transaction(monkeypatch)
+        captured = self._mock_transaction(monkeypatch, offset=False)
         result = _register_proof_andamento(
             os_id=6000,
             ano=2026,
@@ -155,14 +155,74 @@ class TestProofAndamentoRegistration:
             aprovado=True,
             observacao="",
             nome_cliente="Cliente Timbrado",
-            ponto_cliente="918713",
+            ponto_cliente="12345",
             client_ip="127.0.0.1",
         )
 
         assert result["situacao"] == "Saída p/"
-        insert = captured["insert"]
+        assert "juntada" not in result
+        assert len(captured["inserts"]) == 1
+        insert = captured["inserts"][0]
+        assert insert[0] == "060002026-05"
         assert insert[3] == "Saída p/"
         assert insert[4] == "SEFOC"
+        assert insert[5] == 1  # UltimoStatus
+        assert captured["mdb"] == ["060002026-05"]
+
+    def test_approve_offset_registra_saida_p_e_aguard_juntada(self, monkeypatch):
+        from routers.proof_portal_routes import _register_proof_andamento
+
+        captured = self._mock_transaction(monkeypatch, offset=True)
+        result = _register_proof_andamento(
+            os_id=6000,
+            ano=2026,
+            versao="2",
+            aprovado=True,
+            observacao="",
+            nome_cliente="Cliente Offset",
+            ponto_cliente="12345",
+            client_ip="127.0.0.1",
+        )
+
+        saida, juntada = captured["inserts"]
+        # 1º: Saída p/ com o ponto do cliente; deixa de ser o último andamento.
+        assert saida[0] == "060002026-05"
+        assert saida[3] == "Saída p/"
+        assert saida[4] == "SEFOC"
+        assert saida[5] == 0
+        assert "Prova v2 aprovada pelo cliente" in saida[6]
+        assert saida[7] == "12.345"
+        # 2º: Aguard. Juntada, SEFOC, ponto 918.713, observação vazia, último.
+        assert juntada[0] == "060002026-06"
+        assert juntada[3] == "Aguard. Juntada"
+        assert juntada[4] == "SEFOC"
+        assert juntada[5] == 1
+        assert juntada[6] is None
+        assert juntada[7] == "918.713"
+        assert "INTERVAL 1 SECOND" in captured["insert_sql"][1]
+        assert captured["mdb"] == ["060002026-05", "060002026-06"]
+        assert result["cod_status"] == "060002026-05"
+        assert result["situacao"] == "Saída p/"
+        assert result["juntada"]["situacao"] == "Aguard. Juntada"
+
+    def test_reprovacao_offset_nao_registra_juntada(self, monkeypatch):
+        from routers.proof_portal_routes import _register_proof_andamento
+
+        captured = self._mock_transaction(monkeypatch, offset=True)
+        result = _register_proof_andamento(
+            os_id=6000,
+            ano=2026,
+            versao="1",
+            aprovado=False,
+            observacao="Trocar a cor",
+            nome_cliente="Cliente Offset",
+            ponto_cliente="12345",
+            client_ip="127.0.0.1",
+        )
+
+        assert len(captured["inserts"]) == 1
+        assert captured["inserts"][0][3] == "Saída p/"
+        assert "juntada" not in result
 
     def test_reject_registers_saida_p_sefoc_with_alteracoes(self, monkeypatch):
         from routers.proof_portal_routes import _register_proof_andamento
@@ -190,7 +250,7 @@ class TestProofAndamentoRegistration:
         insert = captured["insert"]
         assert insert[3] == "Saída p/"
         assert insert[4] == "SEFOC"
-        assert insert[6] == "12.345"
+        assert insert[7] == "12.345"
 
     def test_reject_papelaria_registers_alterar_prova(self, monkeypatch):
         from routers.proof_portal_routes import _register_proof_andamento
@@ -270,3 +330,22 @@ class TestClientAnalysisToken:
         with pytest.raises(HTTPException) as exc:
             _validate_client_token_row(999, 2025, "client-tok")
         assert exc.value.status_code == 403
+
+
+class TestOsVaiParaOffset:
+    def test_maquinas(self, monkeypatch):
+        from routers import proof_portal_routes as mod
+
+        for maquina, esperado in (
+            ("Komori", True),
+            ("Komori/SM74", True),
+            ("PM52", True),
+            ("Digital Xerox", False),
+            ("Plotter", False),
+            (None, False),
+        ):
+            monkeypatch.setattr(
+                "services.papelaria_imposicao_v2_service._maquina_os",
+                lambda ano, nro, m=maquina: m,
+            )
+            assert mod._os_vai_para_offset(10, 2026) is esperado, maquina

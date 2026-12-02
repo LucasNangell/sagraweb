@@ -55,7 +55,11 @@ def _tem_base_sefoc(ano: int, nro: int) -> bool:
         low = name.lower()
         if low.endswith("basesefoc.pdf") or low.endswith("basesefoc.cdr"):
             return True
-    return False
+    # Prova no padrão antigo (A4) feita fora do sistema: a base é montada dela
+    # na hora da imposição (mesmo processamento da réplica de SP).
+    from services import papelaria_repeticao_service as rep_svc
+
+    return rep_svc.prova_antiga_posterior(ano, nro, None) is not None
 
 
 def listar_candidatas(

@@ -73,6 +73,7 @@ def test_arte_da_os_prefere_pdf_quando_prova_veio_do_servidor(tmp_path, monkeypa
     monkeypatch.setattr(jobs, "select_os_usable_cdr", lambda a, n: {"absolute_path": "x.cdr"})
     monkeypatch.setattr(jobs, "resolve_base_sefoc_pdf_path", lambda a, n: base)
 
+    monkeypatch.setattr(svc, "ultima_prova_no_padrao_antigo", lambda a, n: False)
     monkeypatch.setattr(svc, "prova_gerada_no_servidor", lambda a, n: False)
     assert svc.arte_da_os(2026, 1) == {"cdr_path": "x.cdr", "arte_pdf_path": ""}
 
@@ -88,6 +89,7 @@ def test_arte_da_os_sem_cdr_usa_pdf_e_sem_nada_explica(tmp_path, monkeypatch):
         raise FileNotFoundError("sem cdr")
 
     monkeypatch.setattr(svc, "prova_gerada_no_servidor", lambda a, n: False)
+    monkeypatch.setattr(svc, "ultima_prova_no_padrao_antigo", lambda a, n: False)
     monkeypatch.setattr(jobs, "select_os_usable_cdr", _sem_cdr)
     monkeypatch.setattr(jobs, "resolve_base_sefoc_pdf_path", lambda a, n: "/b.pdf")
     assert svc.arte_da_os(2026, 7)["arte_pdf_path"] == "/b.pdf"
@@ -149,3 +151,58 @@ def test_garantir_refaz_pre_impresso_e_combinado(tmp_path, monkeypatch):
 
     # Tudo presente: nada é refeito.
     assert svc.garantir_pdfs_pre_impresso(dados, gang) == []
+
+
+# --- Última prova no padrão antigo (A4), feita fora do sistema -------------------------------
+
+
+def test_arte_da_os_prova_antiga_usa_base_montada_e_nao_o_cdr(monkeypatch):
+    from services import papelaria_imposicao_arte_pdf as svc
+    from services import papelaria_jobs_service as jobs
+
+    monkeypatch.setattr(svc, "prova_gerada_no_servidor", lambda a, n: False)
+    monkeypatch.setattr(svc, "ultima_prova_no_padrao_antigo", lambda a, n: True)
+    monkeypatch.setattr(jobs, "select_os_usable_cdr", lambda a, n: {"absolute_path": "antigo-A4.cdr"})
+    monkeypatch.setattr(jobs, "resolve_base_sefoc_pdf_path", lambda a, n: "/BaseSefoc-Formato.pdf")
+    assert svc.arte_da_os(2026, 5) == {"cdr_path": "", "arte_pdf_path": "/BaseSefoc-Formato.pdf"}
+
+
+def test_arte_da_os_prova_antiga_sem_montar_volta_ao_cdr(monkeypatch):
+    from services import papelaria_imposicao_arte_pdf as svc
+    from services import papelaria_jobs_service as jobs
+
+    def _sem_pdf(a, n):
+        raise FileNotFoundError("sem pdf")
+
+    monkeypatch.setattr(svc, "prova_gerada_no_servidor", lambda a, n: False)
+    monkeypatch.setattr(svc, "ultima_prova_no_padrao_antigo", lambda a, n: True)
+    monkeypatch.setattr(jobs, "select_os_usable_cdr", lambda a, n: {"absolute_path": "x.cdr"})
+    monkeypatch.setattr(jobs, "resolve_base_sefoc_pdf_path", _sem_pdf)
+    assert svc.arte_da_os(2026, 5) == {"cdr_path": "x.cdr", "arte_pdf_path": ""}
+
+
+def test_ultima_prova_no_padrao_antigo_ignora_prova_do_corel_do_sistema(tmp_path, monkeypatch):
+    from services import papelaria_imposicao_arte_pdf as svc
+    from services import papelaria_jobs_service as jobs
+    from services import papelaria_repeticao_service as rep
+
+    sefoc = tmp_path / "Sefoc"
+    sefoc.mkdir()
+    prova = sefoc / "06242-Fulano-Timbrado-ProvaSefoc 1.pdf"
+    prova.write_bytes(b"%PDF")
+    cdr = sefoc / "06242-Fulano-Timbrado-BaseSefoc.cdr"
+    monkeypatch.setattr(jobs, "resolve_os_papelaria_dir", lambda a, n, create=False: str(sefoc))
+    monkeypatch.setattr(jobs, "get_os_folder_basename", lambda a, n: "06242-Fulano-Timbrado")
+    monkeypatch.setattr(
+        rep, "prova_antiga_da_os", lambda a, n: {"arquivo": prova.name, "caminho": str(prova)}
+    )
+
+    # Sem BaseSefoc.cdr do sistema: a prova A4 veio de fora.
+    assert svc.ultima_prova_no_padrao_antigo(2026, 6242) is True
+    # Exportada junto com o BaseSefoc.cdr do sistema: não conta.
+    cdr.write_bytes(b"cdr")
+    assert svc.ultima_prova_no_padrao_antigo(2026, 6242) is False
+    # Prova feita bem depois do BaseSefoc.cdr: volta a contar.
+    t = os.path.getmtime(cdr)
+    os.utime(prova, (t + rep.TOLERANCIA_MESMA_GERACAO_S + 60,) * 2)
+    assert svc.ultima_prova_no_padrao_antigo(2026, 6242) is True

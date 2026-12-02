@@ -536,6 +536,11 @@ def list_imposicao_candidatas(
                     has_base = True
                     break
         if not has_base:
+            # Prova A4 antiga (fora do sistema): base montada na imposição.
+            from services import papelaria_repeticao_service as rep_svc
+
+            has_base = rep_svc.prova_antiga_posterior(cand_ano, cand_nro, None) is not None
+        if not has_base:
             continue
         try:
             alloc = alocar_slots(

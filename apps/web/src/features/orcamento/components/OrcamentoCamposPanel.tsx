@@ -16,6 +16,10 @@ import {
   impressaoFromFlags,
 } from "@/features/gerencia/techSpec";
 import { useOrcamentoEditorContext } from "@/features/orcamento/hooks/useOrcamentoEditor";
+import {
+  gerenciaInputClass,
+  gerenciaLabelClass,
+} from "@/features/gerencia/components/gerenciaFormUi";
 import { cn } from "@sagra/ui";
 
 export function formatOrcamentoBrl(n: number | undefined) {
@@ -40,6 +44,7 @@ export function OrcamentoCamposPanel({
   pdfError?: string | null;
 }) {
   const compact = variant === "compact";
+  const inputClass = compact ? gerenciaInputClass : "mt-0.5 w-full rounded border px-2 py-1";
   const r = computed.resultado;
   const papeis = computed.opcoes?.papeis ?? [];
 
@@ -59,10 +64,10 @@ export function OrcamentoCamposPanel({
           compact ? "flex flex-wrap items-end gap-1.5" : "grid grid-cols-2 gap-2",
         )}
       >
-        <label className={compact ? "min-w-[10rem] flex-[2]" : "col-span-2"}>
+        <label className={compact ? cn(gerenciaLabelClass, "min-w-[10rem] flex-[2]") : "col-span-2"}>
           Título
           <input
-            className="mt-0.5 w-full rounded border px-2 py-1"
+            className={inputClass}
             value={entrada.os.titulo}
             onChange={(e) =>
               onEntradaChange({
@@ -72,11 +77,11 @@ export function OrcamentoCamposPanel({
             }
           />
         </label>
-        <label className={compact ? "w-[5.5rem] shrink-0" : undefined}>
+        <label className={compact ? cn(gerenciaLabelClass, "w-[5.5rem] shrink-0") : undefined}>
           Tiragem
           <input
             type="number"
-            className="mt-0.5 w-full rounded border px-2 py-1"
+            className={inputClass}
             value={entrada.tiragem}
             onChange={(e) =>
               onEntradaChange({
@@ -86,10 +91,10 @@ export function OrcamentoCamposPanel({
             }
           />
         </label>
-        <label className={compact ? "w-[11rem] shrink-0" : undefined}>
+        <label className={compact ? cn(gerenciaLabelClass, "w-[11rem] shrink-0") : undefined}>
           Tecnologia
           <select
-            className="mt-0.5 w-full rounded border px-2 py-1"
+            className={inputClass}
             value={entrada.tecnologia}
             onChange={(e) =>
               onEntradaChange({ ...entrada, tecnologia: e.target.value })
@@ -230,7 +235,7 @@ function ComponenteFields({
   const impressaoValue =
     comp.impressao?.trim() ||
     impressaoFromFlags(comp.cor, comp.frente_verso, comp.verso_cor);
-  const inputClass = "mt-0.5 w-full rounded border px-2 py-1";
+  const inputClass = compact ? gerenciaInputClass : "mt-0.5 w-full rounded border px-2 py-1";
   return (
     <div
       className={cn(
@@ -247,7 +252,7 @@ function ComponenteFields({
           compact ? "flex flex-wrap gap-1.5" : "grid grid-cols-2 gap-2",
         )}
       >
-        <label className={compact ? "w-[4.75rem] shrink-0" : undefined}>
+        <label className={compact ? cn(gerenciaLabelClass, "w-[4.75rem] shrink-0") : undefined}>
           Menor (mm)
           <input
             type="number"
@@ -258,7 +263,7 @@ function ComponenteFields({
             }
           />
         </label>
-        <label className={compact ? "w-[4.75rem] shrink-0" : undefined}>
+        <label className={compact ? cn(gerenciaLabelClass, "w-[4.75rem] shrink-0") : undefined}>
           Maior (mm)
           <input
             type="number"
@@ -269,7 +274,7 @@ function ComponenteFields({
             }
           />
         </label>
-        <label className={compact ? "w-[4.25rem] shrink-0" : undefined}>
+        <label className={compact ? cn(gerenciaLabelClass, "w-[4.25rem] shrink-0") : undefined}>
           Páginas
           <input
             type="number"
@@ -280,7 +285,7 @@ function ComponenteFields({
             }
           />
         </label>
-        <label className={compact ? "min-w-[8rem] flex-[2]" : undefined}>
+        <label className={compact ? cn(gerenciaLabelClass, "min-w-[8rem] flex-[2]") : undefined}>
           Papel
           <select
             className={inputClass}
@@ -297,7 +302,7 @@ function ComponenteFields({
             ))}
           </select>
         </label>
-        <label className={compact ? "min-w-[7rem] flex-1" : undefined}>
+        <label className={compact ? cn(gerenciaLabelClass, "min-w-[7rem] flex-1") : undefined}>
           Impressão
           <select
             className={inputClass}
@@ -321,9 +326,10 @@ function ComponenteFields({
       </div>
       <div className="mt-2 flex flex-wrap gap-3 text-xs">
         {flags.map(({ key, label }) => (
-          <label key={key} className="inline-flex items-center gap-1">
+          <label key={key} className={cn("inline-flex items-center gap-1", compact && "text-sm text-slate-700")}>
             <input
               type="checkbox"
+              className={compact ? "size-4 shrink-0 rounded border-slate-300" : undefined}
               checked={Boolean(comp[key])}
               onChange={(e) => {
                 onChange({ ...comp, [key]: e.target.checked });

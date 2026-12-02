@@ -351,6 +351,39 @@ def test_imposicao_usa_base_sefoc_que_ja_esta_no_formato(tmp_path, monkeypatch):
     assert not (sefoc / "06242-Fulano-CtVisita-BaseSefoc-Formato.pdf").exists()
 
 
+def test_imposicao_prova_antiga_mais_nova_que_base_no_formato_manda(tmp_path, monkeypatch):
+    """BaseSefoc de uma prova antiga do sistema + prova A4 nova feita fora: monta da prova."""
+    from services import papelaria_jobs_service as jobs
+    from services import papelaria_repeticao_service as rep
+
+    sefoc, prova = _os_com_prova(tmp_path, monkeypatch, _prova_a4())
+    base = sefoc / "06242-Fulano-CtVisita-BaseSefoc.pdf"
+    base.write_bytes(_prova_no_formato())
+    t = os.path.getmtime(base)
+    os.utime(prova, (t + rep.TOLERANCIA_MESMA_GERACAO_S + 60,) * 2)
+
+    caminho = jobs.resolve_base_sefoc_pdf_path(2026, 6242)
+    assert os.path.basename(caminho) == "06242-Fulano-CtVisita-BaseSefoc-Formato.pdf"
+    assert _tamanhos_mm(caminho) == [(85, 50), (85, 50)]
+    assert _textos(open(caminho, "rb").read()) == [["Texto da Frente"], ["Texto da Verso"]]
+    # O BaseSefoc do sistema fica intacto.
+    assert _textos(base.read_bytes()) == [["Prova nova"]]
+
+
+def test_candidata_a_juntada_aceita_os_so_com_prova_antiga(tmp_path, monkeypatch):
+    from services import papelaria_imposicao_v2_service as v2
+
+    sefoc, _prova = _os_com_prova(tmp_path, monkeypatch, _prova_a4())
+    assert v2._tem_base_sefoc(2026, 6242) is True
+
+
+def test_candidata_a_juntada_sem_base_nem_prova_antiga(tmp_path, monkeypatch):
+    from services import papelaria_imposicao_v2_service as v2
+
+    sefoc, prova = _os_com_prova(tmp_path, monkeypatch, _prova_no_formato())
+    assert v2._tem_base_sefoc(2026, 6242) is False
+
+
 def test_alteracao_monta_base_editavel_da_propria_prova(tmp_path, monkeypatch):
     from services import papelaria_models_service as models_svc
     from services import papelaria_prova_pdf_service as pdf_svc

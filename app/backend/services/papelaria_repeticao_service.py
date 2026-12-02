@@ -976,19 +976,53 @@ def prova_antiga_da_os(ano: int, nro: int) -> Optional[dict[str, Any]]:
     return {"arquivo": os.path.basename(caminho), "caminho": caminho}
 
 
+# A prova exportada junto com o BaseSefoc (Corel ou servidor) sai segundos ou
+# minutos depois dele; só uma prova bem mais nova foi feita fora do sistema.
+TOLERANCIA_MESMA_GERACAO_S = 3600.0
+
+
+def prova_antiga_posterior(ano: int, nro: int, referencia: Optional[str]) -> Optional[str]:
+    """
+    Caminho da última prova da OS quando ela está no padrão antigo (folha A4)
+    e não saiu de ``referencia`` (BaseSefoc .pdf/.cdr do sistema): não há
+    referência ou a prova é mais nova que ela. Senão None.
+    """
+    try:
+        antiga = prova_antiga_da_os(ano, nro)
+    except Exception as exc:  # noqa: BLE001 — sem leitura, segue o fluxo normal
+        logger.info("Prova antiga da OS %s/%s indisponível: %s", nro, ano, exc)
+        return None
+    if not antiga:
+        return None
+    caminho = antiga["caminho"]
+    if referencia and os.path.isfile(referencia):
+        try:
+            if os.path.getmtime(caminho) <= os.path.getmtime(referencia) + TOLERANCIA_MESMA_GERACAO_S:
+                return None
+        except OSError:
+            return None
+    return caminho
+
+
 def pdf_base_para_imposicao(ano: int, nro: int, existente: Optional[str]) -> Optional[str]:
     """
     PDF no formato do produto para a imposição. Usa o BaseSefoc se ele já
-    está no formato; senão monta um a partir da última prova da OS (padrão
-    antigo, folha A4 com molduras) — o mesmo processamento da repetição — e
-    grava na pasta Sefoc sem sobrescrever o BaseSefoc existente.
+    está no formato e a última prova não é posterior a ele; senão monta um a
+    partir da última prova da OS (padrão antigo, folha A4 com molduras) — o
+    mesmo processamento da repetição — e grava na pasta Sefoc sem
+    sobrescrever o BaseSefoc existente.
     Devolve None quando não há como montar (mantém o comportamento antigo).
     """
     try:
         alvo, faces, _modelo = formato_do_produto(ano, nro)
     except RepeticaoError:
         return None
-    if existente and no_formato_do_produto(existente, alvo):
+    if (
+        existente
+        and no_formato_do_produto(existente, alvo)
+        # Prova A4 feita fora do sistema depois deste BaseSefoc: ela manda.
+        and prova_antiga_posterior(ano, nro, existente) is None
+    ):
         if _montado_por_versao_antiga(existente):
             # Montado por nós antes da correção: tira a moldura que tinha ficado.
             with open(existente, "rb") as fh:

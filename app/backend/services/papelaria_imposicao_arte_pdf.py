@@ -54,13 +54,35 @@ def prova_gerada_no_servidor(ano: int, nro: int) -> bool:
     return bool(rows) and str(rows[0].get("WorkerID") or "").strip() == PROVA_PDF
 
 
+def ultima_prova_no_padrao_antigo(ano: int, nro: int) -> bool:
+    """
+    Última prova da OS feita fora do sistema, no padrão antigo (folha A4 com
+    molduras): o .cdr da pasta não é a arte no formato do produto, então a
+    base sai da prova, como na réplica de SP. Prova exportada junto com o
+    BaseSefoc.cdr do sistema não conta.
+    """
+    from services import papelaria_repeticao_service as rep_svc
+
+    jobs = _jobs()
+    base_cdr: Optional[str] = None
+    try:
+        sefoc = jobs.resolve_os_papelaria_dir(ano, nro, create=False)
+        base_cdr = os.path.join(sefoc, f"{jobs.get_os_folder_basename(ano, nro)}-BaseSefoc.cdr")
+    except Exception:  # noqa: BLE001 — pasta inacessível: só a prova decide
+        base_cdr = None
+    return rep_svc.prova_antiga_posterior(ano, nro, base_cdr) is not None
+
+
 def arte_da_os(ano: int, nro: int) -> dict[str, str]:
     """
     {"cdr_path", "arte_pdf_path"}: .cdr da OS (worker exporta) ou, quando a
-    prova veio do servidor ou não há .cdr, o BaseSefoc.pdf.
+    prova veio do servidor, está no padrão antigo (A4) ou não há .cdr, o PDF
+    base no formato do produto.
     """
     jobs = _jobs()
-    if not prova_gerada_no_servidor(ano, nro):
+    do_servidor = prova_gerada_no_servidor(ano, nro)
+    padrao_antigo = not do_servidor and ultima_prova_no_padrao_antigo(ano, nro)
+    if not (do_servidor or padrao_antigo):
         try:
             info = jobs.select_os_usable_cdr(ano, nro)
             return {"cdr_path": info["absolute_path"], "arte_pdf_path": ""}
@@ -69,6 +91,13 @@ def arte_da_os(ano: int, nro: int) -> dict[str, str]:
     try:
         base = jobs.resolve_base_sefoc_pdf_path(ano, nro)
     except FileNotFoundError:
+        if padrao_antigo:
+            # Prova antiga que não deu para montar: ainda vale o .cdr da pasta.
+            try:
+                info = jobs.select_os_usable_cdr(ano, nro)
+                return {"cdr_path": info["absolute_path"], "arte_pdf_path": ""}
+            except FileNotFoundError:
+                pass
         raise FileNotFoundError(
             f"OS {int(nro):05d}/{ano}: sem arquivo Corel (.cdr) nem PDF BaseSefoc na pasta. "
             "Gere a prova antes da imposição."

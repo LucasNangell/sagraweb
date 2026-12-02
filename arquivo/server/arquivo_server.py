@@ -825,6 +825,31 @@ class ArquivoHandler(BaseHTTPRequestHandler):
         self._body_pending = False
         return bytes(buf)
 
+    def _drain_body(self) -> None:
+        """Descarta o corpo não lido antes de responder com erro.
+
+        Sem isso, responder 401/400 a um PUT de 8 MB e fechar a conexão faz o
+        Nginx (ainda enviando o corpo) devolver 502 ao celular, que tentaria de
+        novo em vez de pedir login.
+        """
+        if not self._body_pending:
+            return
+        try:
+            remaining = int(self.headers.get("Content-Length") or "")
+        except ValueError:
+            return
+        if remaining < 0 or remaining > self.app.cfg.chunk_size + MAX_JSON_BODY:
+            return  # grande demais: fecha a conexão (já marcado em _send)
+        try:
+            while remaining > 0:
+                data = self.rfile.read(min(remaining, 256 * 1024))
+                if not data:
+                    return
+                remaining -= len(data)
+            self._body_pending = False
+        except (OSError, ValueError):
+            return
+
     def _read_json(self) -> Dict[str, Any]:
         body = self._read_body(MAX_JSON_BODY)
         if not body:
@@ -900,6 +925,7 @@ class ArquivoHandler(BaseHTTPRequestHandler):
             else:
                 self._json(405, {"erro": "Método não permitido."})
         except UploadError as exc:
+            self._drain_body()
             self._json(exc.status, {"erro": exc.message, **exc.extra})
         except (ConnectionError, TimeoutError, socket.timeout):
             self.close_connection = True

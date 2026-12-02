@@ -146,7 +146,9 @@ if (-not $existing) {
 try {
     $settings = @(
         @("Application", $PythonExe),
-        @("AppParameters", "`"$serverPy`" serve"),
+        # Caminho relativo a AppDirectory: o PowerShell 5.1 perde aspas internas ao
+        # chamar o nssm.exe e "C:\Sistemas CGraf\..." quebraria no espaco.
+        @("AppParameters", "server\arquivo_server.py serve"),
         @("AppDirectory", $Root),
         @("DisplayName", "CGraf - Arquivo (/arquivo)"),
         @("Description", "Recebe fotos e arquivos enviados pelo app /arquivo (127.0.0.1:$port, atras do Nginx)."),
@@ -169,8 +171,10 @@ try {
         $secret = $null
         if ($LASTEXITCODE -ne 0) { throw "Falha ao definir a conta do servico (confira usuario/senha e 'Logon as a service')." }
     } else {
-        $out = & "$env:SystemRoot\System32\sc.exe" config $ServiceName obj= "NT AUTHORITY\LocalService" password= "" 2>&1 | Out-String
-        if ($LASTEXITCODE -ne 0) { throw "sc config falhou: $out" }
+        # sc.exe "password= """ nao funciona no PowerShell 5.1 (descarta o argumento vazio).
+        $svcCim = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'"
+        $r = Invoke-CimMethod -InputObject $svcCim -MethodName Change -Arguments @{ StartName = "NT AUTHORITY\LocalService"; StartPassword = "" }
+        if ($r.ReturnValue -ne 0) { throw "Falha ao definir a conta LocalService (Win32_Service.Change = $($r.ReturnValue))." }
     }
     $null = & "$env:SystemRoot\System32\sc.exe" failure $ServiceName reset= 86400 actions= restart/5000/restart/10000/restart/30000
 } catch {

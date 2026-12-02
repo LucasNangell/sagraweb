@@ -214,6 +214,22 @@ def test_limites(server):
     assert status == 400
 
 
+def test_erro_descarta_corpo_e_mantem_conexao(server):
+    """401 num PUT de bloco deve ler o corpo: senão o Nginx devolve 502 ao celular."""
+    conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+    body = os.urandom(KB * KB)
+    conn.request("PUT", "/api/uploads/" + "0" * 32 + "?offset=0", body=body,
+                 headers={"Content-Type": "application/octet-stream", "Authorization": "Bearer invalido"})
+    resp = conn.getresponse()
+    assert resp.status == 401 and json.loads(resp.read())["erro"]
+    assert resp.getheader("Connection") != "close"
+    # Mesma conexão continua utilizável (corpo foi consumido).
+    conn.request("GET", "/api/health")
+    resp = conn.getresponse()
+    assert resp.status == 200 and json.loads(resp.read())["ok"] is True
+    conn.close()
+
+
 @pytest.mark.parametrize("raw, expected", [
     ("../../etc/passwd", "passwd"),
     ("C:\\Windows\\win.ini", "win.ini"),

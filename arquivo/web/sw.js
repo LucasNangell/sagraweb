@@ -5,7 +5,7 @@
  */
 'use strict';
 
-const VERSAO = '1.0.0';
+const VERSAO = '1.0.1';
 const CACHE = `arquivo-casca-${VERSAO}`;
 const CASCA = [
   './',

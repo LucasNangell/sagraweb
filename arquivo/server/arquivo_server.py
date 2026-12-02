@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 MiB = 1024 * 1024
 GiB = 1024 * MiB
 

@@ -13,6 +13,10 @@
   const CHAVE_PASTA = 'arquivo.pasta';
   const CHAVE_SEM_INSTALAR = 'arquivo.instalar.dispensado';
   const MAX_TENTATIVAS = 40;
+  // Proxies no caminho da internet podem limitar o corpo (ex.: 1 MB) e devolver 413.
+  // O app então reduz o bloco pela metade e guarda o tamanho que funcionou.
+  const CHAVE_BLOCO = 'arquivo.bloco.max';
+  const BLOCO_MINIMO = 256 * 1024;
 
   const $ = (id) => document.getElementById(id);
   const el = {
@@ -354,7 +358,7 @@
         while (item.enviado < file.size) {
           if (item.cancelado) throw new Cancelado();
           const inicio = item.enviado;
-          const fim = Math.min(inicio + item.bloco, file.size);
+          const fim = Math.min(inicio + tamanhoDoBloco(item), file.size);
           const buffer = await file.slice(inicio, fim).arrayBuffer();
           const hash = await sha256Hex(buffer);
           try {
@@ -365,6 +369,9 @@
             if (erro instanceof ErroHttp && erro.status === 409 && Number.isFinite(erro.dados.recebido)) {
               item.enviado = erro.dados.recebido; // servidor já tinha este bloco
               continue;
+            }
+            if (erro instanceof ErroHttp && erro.status === 413 && reduzirBloco(fim - inicio)) {
+              continue; // tenta de novo o mesmo trecho com bloco menor
             }
             throw erro;
           }
@@ -408,6 +415,19 @@
         atualizarItem(item);
       }
     }
+  }
+
+  function tamanhoDoBloco(item) {
+    const limite = Number(lerArmazenado(CHAVE_BLOCO)) || Infinity;
+    return Math.max(BLOCO_MINIMO, Math.min(item.bloco, limite));
+  }
+
+  function reduzirBloco(tentado) {
+    if (tentado <= BLOCO_MINIMO) return false;
+    // Maior potência de 2 abaixo do que falhou: 8 → 4 → 2 → 1 MB (cabe num limite de 1m).
+    const novo = Math.max(BLOCO_MINIMO, 2 ** Math.floor(Math.log2(tentado - 1)));
+    gravarArmazenado(CHAVE_BLOCO, String(novo));
+    return true;
   }
 
   function enviarBloco(item, offset, buffer, hash) {

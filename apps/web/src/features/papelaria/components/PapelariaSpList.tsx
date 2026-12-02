@@ -34,6 +34,7 @@ import {
   loadPapelariaSpSituacoes,
   savePapelariaSpSituacoes,
 } from "../papelariaSpSituacoesPrefs";
+import { PapelariaSpContextMenu } from "./PapelariaSpContextMenu";
 
 type Props = {
   selected: OsSearchRow | null;
@@ -359,102 +360,107 @@ export function PapelariaSpList({
                   ? resolveSpImposicaoCell(resumo.imposicao)
                   : null;
                 return (
-                  <div
+                  <PapelariaSpContextMenu
                     key={`${row.ano}-${row.nr_os}`}
-                    className={cn(
-                      LIST_COLUMNS,
-                      "cursor-pointer border-b border-neutral-100 transition",
-                      isSelected
-                        ? "bg-secondary-blue/10"
-                        : "hover:bg-slate-50",
-                    )}
-                    onClick={() => onSelect(row)}
-                    aria-selected={isSelected}
-                    role="row"
-                    data-testid={`papelaria-sp-row-${row.nr_os}-${row.ano}`}
+                    row={row}
+                    onSelect={onSelect}
                   >
-                    <div className="px-1 py-1.5 text-center font-mono font-semibold tabular-nums text-secondary-blue" role="cell">
-                      {row.nr_os}
-                    </div>
-                    <div className="px-1 py-1.5 text-center tabular-nums" role="cell">
-                      {row.ano}
-                    </div>
                     <div
-                      className="min-w-0 truncate px-2 py-1.5"
-                      title={row.produto ?? undefined}
-                      role="cell"
-                    >
-                      {row.produto ?? "—"}
-                    </div>
-                    <div
-                      className="min-w-0 truncate px-2 py-1.5"
-                      title={row.solicitante ?? undefined}
-                      role="cell"
-                    >
-                      {row.solicitante ?? "—"}
-                    </div>
-                    <div
-                      className="min-w-0 truncate px-2 py-1.5"
-                      title={row.situacao ?? undefined}
-                      role="cell"
-                      data-testid={`papelaria-sp-situacao-${row.nr_os}`}
-                    >
-                      {row.situacao?.trim() || "—"}
-                    </div>
-                    <div
-                      className="whitespace-nowrap px-2 py-1.5 text-right font-mono tabular-nums"
-                      role="cell"
-                      data-testid={`papelaria-sp-tiragem-${row.nr_os}`}
-                    >
-                      {formatTiragem(row.tiragem)}
-                    </div>
-                    <div
-                      className="px-1 py-1.5 text-center"
-                      title={provaCell?.label}
-                      role="cell"
-                      data-testid={`papelaria-sp-prova-${row.nr_os}`}
-                    >
-                      {provaCell ? (
-                        <span className="inline-flex items-center justify-center gap-0.5">
-                          {provaCell.versao != null ? (
-                            <span className="font-mono text-[10px] font-semibold text-neutral-700">
-                              {provaCell.versao}
-                            </span>
-                          ) : null}
-                          <PipelineIcon
-                            icon={provaCell.icon}
-                            label={provaCell.label}
-                            muted={provaCell.muted}
-                          />
-                        </span>
-                      ) : statusQuery.isError ? (
-                        <span className="text-[10px] text-neutral-400" title="Falha ao carregar status">
-                          —
-                        </span>
-                      ) : (
-                        <Loader2
-                          className="mx-auto size-3 animate-spin text-neutral-300"
-                          aria-label="Carregando status"
-                        />
+                      className={cn(
+                        LIST_COLUMNS,
+                        "cursor-pointer border-b border-neutral-100 transition",
+                        isSelected
+                          ? "bg-secondary-blue/10"
+                          : "hover:bg-slate-50",
                       )}
-                    </div>
-                    <div
-                      className="px-1 py-1.5 text-center"
-                      title={imposicaoCell?.label || undefined}
-                      role="cell"
-                      data-testid={`papelaria-sp-imposicao-${row.nr_os}`}
+                      onClick={() => onSelect(row)}
+                      aria-selected={isSelected}
+                      role="row"
+                      data-testid={`papelaria-sp-row-${row.nr_os}-${row.ano}`}
                     >
-                      {imposicaoCell?.icon ? (
-                        <span className="inline-flex items-center justify-center">
-                          <PipelineIcon
-                            icon={imposicaoCell.icon}
-                            label={imposicaoCell.label}
-                            muted={imposicaoCell.muted}
+                      <div className="px-1 py-1.5 text-center font-mono font-semibold tabular-nums text-secondary-blue" role="cell">
+                        {row.nr_os}
+                      </div>
+                      <div className="px-1 py-1.5 text-center tabular-nums" role="cell">
+                        {row.ano}
+                      </div>
+                      <div
+                        className="min-w-0 truncate px-2 py-1.5"
+                        title={row.produto ?? undefined}
+                        role="cell"
+                      >
+                        {row.produto ?? "—"}
+                      </div>
+                      <div
+                        className="min-w-0 truncate px-2 py-1.5"
+                        title={row.solicitante ?? undefined}
+                        role="cell"
+                      >
+                        {row.solicitante ?? "—"}
+                      </div>
+                      <div
+                        className="min-w-0 truncate px-2 py-1.5"
+                        title={row.situacao ?? undefined}
+                        role="cell"
+                        data-testid={`papelaria-sp-situacao-${row.nr_os}`}
+                      >
+                        {row.situacao?.trim() || "—"}
+                      </div>
+                      <div
+                        className="whitespace-nowrap px-2 py-1.5 text-right font-mono tabular-nums"
+                        role="cell"
+                        data-testid={`papelaria-sp-tiragem-${row.nr_os}`}
+                      >
+                        {formatTiragem(row.tiragem)}
+                      </div>
+                      <div
+                        className="px-1 py-1.5 text-center"
+                        title={provaCell?.label}
+                        role="cell"
+                        data-testid={`papelaria-sp-prova-${row.nr_os}`}
+                      >
+                        {provaCell ? (
+                          <span className="inline-flex items-center justify-center gap-0.5">
+                            {provaCell.versao != null ? (
+                              <span className="font-mono text-[10px] font-semibold text-neutral-700">
+                                {provaCell.versao}
+                              </span>
+                            ) : null}
+                            <PipelineIcon
+                              icon={provaCell.icon}
+                              label={provaCell.label}
+                              muted={provaCell.muted}
+                            />
+                          </span>
+                        ) : statusQuery.isError ? (
+                          <span className="text-[10px] text-neutral-400" title="Falha ao carregar status">
+                            —
+                          </span>
+                        ) : (
+                          <Loader2
+                            className="mx-auto size-3 animate-spin text-neutral-300"
+                            aria-label="Carregando status"
                           />
-                        </span>
-                      ) : null}
+                        )}
+                      </div>
+                      <div
+                        className="px-1 py-1.5 text-center"
+                        title={imposicaoCell?.label || undefined}
+                        role="cell"
+                        data-testid={`papelaria-sp-imposicao-${row.nr_os}`}
+                      >
+                        {imposicaoCell?.icon ? (
+                          <span className="inline-flex items-center justify-center">
+                            <PipelineIcon
+                              icon={imposicaoCell.icon}
+                              label={imposicaoCell.label}
+                              muted={imposicaoCell.muted}
+                            />
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
+                  </PapelariaSpContextMenu>
                 );
               })}
           </div>

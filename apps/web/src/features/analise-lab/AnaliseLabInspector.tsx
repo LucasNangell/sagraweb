@@ -880,6 +880,7 @@ export function AnaliseLabInspector({
                     edge={edge}
                     cor={cor}
                     espessura={espessura}
+                    pageImageMode={prefs.pageImageMode}
                     sangriaMm={sangriaMm}
                     selectedMarkId={selectedMarkId}
                     showLeftRuler={pageInRow === 0}

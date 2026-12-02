@@ -82,6 +82,9 @@ class WorkerConfig:
     max_retries: int = 3
 
     kill_corel_on_timeout: bool = False
+    # Segundos que o CorelDRAW fica aberto (oculto) após leitura/geração, para o
+    # próximo trabalho não esperar ~4 s de abertura. 0 = fecha na hora.
+    corel_keep_warm_sec: int = 90
 
     load_balance_enabled: bool = True
 
@@ -150,6 +153,7 @@ class WorkerConfig:
             max_retries=int(data.get("max_retries", 3)),
 
             kill_corel_on_timeout=bool(data.get("kill_corel_on_timeout", False)),
+            corel_keep_warm_sec=max(0, int(data.get("corel_keep_warm_sec", 90) or 0)),
 
             load_balance_enabled=bool(data.get("load_balance_enabled", True)),
 

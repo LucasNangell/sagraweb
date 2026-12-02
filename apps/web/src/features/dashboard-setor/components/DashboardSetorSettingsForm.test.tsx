@@ -7,6 +7,23 @@ import { DashboardSetorSettingsForm } from "./DashboardSetorSettingsForm";
 afterEach(cleanup);
 
 describe("DashboardSetorSettingsForm admin", () => {
+  it("configura a largura de uma coluna vazia entre etapas", () => {
+    const onChange = vi.fn();
+    render(<DashboardSetorSettingsForm variant="admin" showTimeOption config={{ ...DEFAULT_DASHBOARD_CONFIG, columns: [{ id: "a", title: "Triagem", statuses: [] }, { id: "b", title: "Execução", statuses: [] }] }} setoresList={["SEFOC"]} andamentosList={[]} onChange={onChange} />);
+    const width = screen.getByLabelText("Largura da coluna vazia após a coluna 1 (px)");
+    expect(width).toHaveValue(0);
+    fireEvent.change(width, { target: { value: "180" } });
+    expect(onChange.mock.calls.at(-1)?.[0].columns[0].spaceAfter).toBe(180);
+    expect(screen.queryByLabelText("Largura da coluna vazia após a coluna 2 (px)")).toBeNull();
+  });
+  it("permite configurar até cinco colunas visuais na página de painéis", () => {
+    const onChange = vi.fn();
+    render(<DashboardSetorSettingsForm variant="admin" showTimeOption config={{ ...DEFAULT_DASHBOARD_CONFIG, columns: [{ id: "triagem", title: "Triagem", statuses: ["Saída p/"] }] }} setoresList={["SEFOC"]} andamentosList={["Saída p/"]} onChange={onChange} />);
+    const select = screen.getByLabelText("Colunas visuais desta etapa (painel moderno)");
+    expect(select.querySelectorAll("option")).toHaveLength(5);
+    fireEvent.change(select, { target: { value: "3" } });
+    expect(onChange.mock.calls.at(-1)?.[0].columns[0].displayColumns).toBe(3);
+  });
   it("usa dropdown de situações e lista só as selecionadas", () => {
     const onChange = vi.fn();
     render(

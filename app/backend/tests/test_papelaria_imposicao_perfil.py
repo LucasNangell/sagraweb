@@ -380,6 +380,82 @@ def test_alocacao_livre_e_max_os():
         perfil_svc.alocar_slots(p, [100, 300, 200])
 
 
+def _cand(ano, nro, tiragem):
+    return {"ano": ano, "nro": nro, "tiragem": tiragem, "produto": "Timbrado A4", "label": str(nro)}
+
+
+def test_sugerir_lote_timbrado_1000_mais_dois_500():
+    p = _perfil_juntada(4, "proporcional_mdc", preencher=True)
+    candidatas = [_cand(2026, 6101, 500), _cand(2026, 6102, 500), _cand(2026, 6103, 500)]
+    out = perfil_svc.sugerir_lote(p, 1000, candidatas)
+    assert out["sugestao"] == [{"ano": 2026, "nro": 6101}, {"ano": 2026, "nro": 6102}]
+    assert out["slots_sugeridos"] == [2, 1, 1]
+    assert out["tiragens"] == [1000, 500, 500]
+
+
+def test_sugerir_lote_timbrado_1000_com_um_500():
+    p = _perfil_juntada(4, "proporcional_mdc", preencher=True)
+    out = perfil_svc.sugerir_lote(p, 1000, [_cand(2026, 6101, 500)])
+    assert out["sugestao"] == [{"ano": 2026, "nro": 6101}]
+    assert out["slots_sugeridos"] == [3, 1]
+
+
+def test_sugerir_lote_timbrado_1500_com_dois_500():
+    p = _perfil_juntada(4, "proporcional_mdc", preencher=True)
+    candidatas = [_cand(2026, 6101, 500), _cand(2026, 6102, 500)]
+    out = perfil_svc.sugerir_lote(p, 1500, candidatas)
+    assert out["sugestao"] == [{"ano": 2026, "nro": 6101}]
+    assert out["slots_sugeridos"] == [3, 1]
+
+
+def test_validar_slot_os_timbrado_1000_dois_500():
+    p = _perfil_juntada(4, "proporcional_mdc", preencher=True)
+    tiragens = {
+        (2026, 6000): 1000,
+        (2026, 6101): 500,
+        (2026, 6102): 500,
+    }
+    slot_os = [
+        {"slot": 0, "ano": 2026, "nro": 6000},
+        {"slot": 1, "ano": 2026, "nro": 6000},
+        {"slot": 2, "ano": 2026, "nro": 6101},
+        {"slot": 3, "ano": 2026, "nro": 6102},
+    ]
+    out = perfil_svc.validar_slot_os(
+        p,
+        ancora_ano=2026,
+        ancora_nro=6000,
+        slot_os=slot_os,
+        tiragens_por_os=tiragens,
+    )
+    assert out["slots_info"]["slots"] == [2, 1, 1]
+    assert out["lote"] == [
+        {"ano": 2026, "nro": 6000},
+        {"ano": 2026, "nro": 6101},
+        {"ano": 2026, "nro": 6102},
+    ]
+
+
+def test_validar_slot_os_rejeita_contagem_incompativel():
+    p = _perfil_juntada(4, "proporcional_mdc", preencher=True)
+    tiragens = {(2026, 6000): 1000, (2026, 6101): 500}
+    # 1000+500 exige [3,1], não [2,2]
+    slot_os = [
+        {"slot": 0, "ano": 2026, "nro": 6000},
+        {"slot": 1, "ano": 2026, "nro": 6000},
+        {"slot": 2, "ano": 2026, "nro": 6101},
+        {"slot": 3, "ano": 2026, "nro": 6101},
+    ]
+    with pytest.raises(ValueError, match="incompatível"):
+        perfil_svc.validar_slot_os(
+            p,
+            ancora_ano=2026,
+            ancora_nro=6000,
+            slot_os=slot_os,
+            tiragens_por_os=tiragens,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Pipeline pré-impresso: perfil v2 × fluxo antigo
 # ---------------------------------------------------------------------------

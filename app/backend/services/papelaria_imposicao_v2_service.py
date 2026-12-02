@@ -81,7 +81,10 @@ def listar_candidatas(
         "max_slots": len(perfil["slots"]["frente"]),
         "max_os": capacidade,
         "regra": junt.get("regra_tiragem"),
+        "layout": perfil_svc.layout_grade_juntada(perfil),
         "candidatas": [],
+        "sugestao": [],
+        "slots_sugeridos": [],
     }
     if not junt.get("ativo"):
         return base
@@ -149,6 +152,9 @@ def listar_candidatas(
                 "total_slots_com_ancora": alloc["total_slots"],
             }
         )
+    lote = perfil_svc.sugerir_lote(perfil, base["ancora"]["tiragem"], base["candidatas"])
+    base["sugestao"] = lote["sugestao"]
+    base["slots_sugeridos"] = lote["slots_sugeridos"]
     return base
 
 
@@ -339,6 +345,7 @@ def create_imposicao_job_v2(
     variante: str,
     registro: dict[str, Any],
     juntada_os: Optional[list[dict[str, Any]]] = None,
+    slot_os: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     """Gera o JDF (síncrono) ou enfileira o pipeline pré-impresso (worker)."""
     from database import db
@@ -351,17 +358,38 @@ def create_imposicao_job_v2(
         raise ValueError(f"Perfil de imposição {variante} com erros: {msgs}")
     perfil = validacao["perfil"] or perfil
 
-    membros: list[dict[str, Any]] = []
-    seen: set[tuple[int, int]] = {(int(ano), int(nro))}
-    for item in juntada_os or []:
-        key = (int(item.get("ano")), int(item.get("nro")))
-        if key in seen:
-            continue
-        seen.add(key)
-        jobs._validate_os_exists(key[0], key[1])
-        membros.append({"ano": key[0], "nro": key[1]})
-    if membros and not perfil["juntada"]["ativo"]:
-        raise ValueError("A juntada não está ativa no perfil de imposição deste produto.")
+    slot_map_validado: Optional[dict[str, Any]] = None
+    if slot_os:
+        keys = {(int(ano), int(nro))}
+        for item in slot_os:
+            keys.add((int(item.get("ano")), int(item.get("nro"))))
+        tiragens_map: dict[tuple[int, int], int] = {}
+        for ka, kn in keys:
+            jobs._validate_os_exists(ka, kn)
+            tiragens_map[(ka, kn)] = jobs._load_os_tiragem(ka, kn)
+        slot_map_validado = perfil_svc.validar_slot_os(
+            perfil,
+            ancora_ano=ano,
+            ancora_nro=nro,
+            slot_os=slot_os,
+            tiragens_por_os=tiragens_map,
+        )
+        lote_unique = slot_map_validado["lote"]
+        membros = [x for x in lote_unique if (x["ano"], x["nro"]) != (int(ano), int(nro))]
+        if membros and not perfil["juntada"]["ativo"]:
+            raise ValueError("A juntada não está ativa no perfil de imposição deste produto.")
+    else:
+        membros = []
+        seen: set[tuple[int, int]] = {(int(ano), int(nro))}
+        for item in juntada_os or []:
+            key = (int(item.get("ano")), int(item.get("nro")))
+            if key in seen:
+                continue
+            seen.add(key)
+            jobs._validate_os_exists(key[0], key[1])
+            membros.append({"ano": key[0], "nro": key[1]})
+        if membros and not perfil["juntada"]["ativo"]:
+            raise ValueError("A juntada não está ativa no perfil de imposição deste produto.")
 
     v2_meta = {
         "produto": produto,
@@ -375,9 +403,14 @@ def create_imposicao_job_v2(
     ordem = jobs.next_queue_position()
 
     if perfil_svc.pipeline_para(perfil) == "worker":
-        lote = [{"ano": int(ano), "nro": int(nro)}, *membros]
-        tiragens = [jobs._load_os_tiragem(int(x["ano"]), int(x["nro"])) for x in lote]
-        slots_info = perfil_svc.alocar_slots(perfil, tiragens)
+        if slot_map_validado:
+            lote = list(slot_map_validado["lote"])
+            tiragens = list(slot_map_validado["tiragens"])
+            slots_info = slot_map_validado["slots_info"]
+        else:
+            lote = [{"ano": int(ano), "nro": int(nro)}, *membros]
+            tiragens = [jobs._load_os_tiragem(int(x["ano"]), int(x["nro"])) for x in lote]
+            slots_info = perfil_svc.alocar_slots(perfil, tiragens)
         lote_slots = perfil_svc.slots_para_lote(perfil, slots_info["total_slots"])
         config_base = perfil_svc.compilar_config_jdf(perfil, slots_frente=lote_slots)
 
@@ -432,6 +465,7 @@ def create_imposicao_job_v2(
             "juntada_membros": membros_meta,
             "juntada_lote": lote_payload,
             "juntada_slots": slots_info,
+            "juntada_slot_map": (slot_map_validado or {}).get("slot_map") or [],
             "gang_pdf_name": gang_name,
             "gang_pdf_path": os.path.normpath(os.path.join(sefoc_dir, gang_name)),
             "jdf_comment": format_juntada_descricao(
@@ -726,6 +760,7 @@ def opcoes_os(*, ano: int, nro: int, modelo: dict[str, Any]) -> dict[str, Any]:
         if reg:
             val = perfil_svc.validar_perfil(reg["perfil"], verificar_arquivos=False)
             perfil = val["perfil"] or reg["perfil"]
+            layout = perfil_svc.layout_grade_juntada(perfil)
             variantes[var] = {
                 "disponivel": bool(val["completo"]),
                 "fonte": "perfil",
@@ -734,13 +769,29 @@ def opcoes_os(*, ano: int, nro: int, modelo: dict[str, Any]) -> dict[str, Any]:
                 "pasta_pdf": perfil["saida"].get("pasta_pdf"),
                 "erros": [e["mensagem"] for e in val["erros"]],
                 "aviso": aviso_paginas_os(ano=ano, nro=nro, perfil=perfil) if val["completo"] else None,
+                "layout": layout,
             }
             if perfil["juntada"]["ativo"]:
                 try:
                     juntada[var] = listar_candidatas(ano=ano, nro=nro, produto=produto, perfil=perfil)
                 except Exception as exc:
                     logger.warning("Candidatas juntada v2 %s/%s: %s", nro, ano, exc)
-                    juntada[var] = {"candidatas": [], "max_os": perfil_svc.capacidade_juntada(perfil)}
+                    juntada[var] = {
+                        "candidatas": [],
+                        "max_os": perfil_svc.capacidade_juntada(perfil),
+                        "layout": layout,
+                    }
+            else:
+                # Grade de 1+ slots só com a âncora (sem companheiras).
+                juntada[var] = {
+                    "ancora": {"ano": ano, "nro": nro, "produto": produto},
+                    "candidatas": [],
+                    "sugestao": [],
+                    "slots_sugeridos": [layout["capacidade"]],
+                    "max_os": 1,
+                    "max_slots": layout["capacidade"],
+                    "layout": layout,
+                }
             continue
         cfg = legado.get(var)
         if isinstance(cfg, dict):
@@ -781,15 +832,218 @@ def previa_juntada(
     variante: str,
     tiragens: list[int],
     modelo: dict[str, Any],
+    slot_os: Optional[list[dict[str, Any]]] = None,
+    ancora_ano: Optional[int] = None,
+    ancora_nro: Optional[int] = None,
+    tiragens_por_os: Optional[dict[tuple[int, int], int]] = None,
 ) -> dict[str, Any]:
     """Distribuição de slots para a seleção atual do diálogo."""
     reg = store.get_perfil_ativo(produto, variante)
+    if reg and slot_os is not None:
+        if ancora_ano is None or ancora_nro is None or tiragens_por_os is None:
+            raise ValueError("Prévia com slot_os exige âncora e tiragens.")
+        out = perfil_svc.validar_slot_os(
+            reg["perfil"],
+            ancora_ano=ancora_ano,
+            ancora_nro=ancora_nro,
+            slot_os=slot_os,
+            tiragens_por_os=tiragens_por_os,
+        )
+        return {**out["slots_info"], "slot_map": out["slot_map"]}
     if reg:
         return perfil_svc.alocar_slots(reg["perfil"], tiragens)
     from services import papelaria_imposicao_juntada_service as juntada_svc
 
     _ = modelo
     return juntada_svc.alocar_slots(tiragens, produto=produto)
+
+
+def refazer_imposicao(
+    *,
+    ano: int,
+    nro: int,
+    solicitado_por: str,
+) -> dict[str, Any]:
+    """
+    Desfaz a imposição pronta: OSs do lote voltam a Aguard. Juntada e o PDF
+    deixa de contar como ready.
+    """
+    import shutil
+    import time
+
+    from database import db
+    from services.andamento_operacional import insert_andamento_as_ultimo, next_cod_status_for_os
+    from services.papelaria_imposicao_juntada_service import SITUACAO_AGUARD_JUNTADA
+
+    jobs = _jobs()
+    job = _localizar_job_imposicao_pronta(ano, nro)
+    if not job:
+        raise LookupError("Nenhuma imposição pronta encontrada para esta OS.")
+    job_id = int(job["id"])
+    dados = dict(job.get("dados") or {})
+    lote_raw = list(dados.get("juntada_lote") or [])
+    if not lote_raw:
+        lote_raw = [{"ano": int(job["ano_protocolo"]), "nro": int(job["nro_protocolo"])}]
+    afetadas: list[dict[str, Any]] = []
+    seen: set[tuple[int, int]] = set()
+    for item in lote_raw:
+        try:
+            oa, on = int(item["ano"]), int(item["nro"])
+        except (TypeError, ValueError, KeyError):
+            continue
+        if (oa, on) in seen:
+            continue
+        seen.add((oa, on))
+        afetadas.append({"ano": oa, "nro": on})
+
+    obs = "Imposição refeita — lote desfeito; OS voltou a Aguard. Juntada."
+    ponto = (solicitado_por or "").strip() or "SISTEMA"
+    codigos: list[dict[str, Any]] = []
+
+    def _tx(cursor):
+        out = []
+        for item in afetadas:
+            cod = next_cod_status_for_os(cursor, item["nro"], item["ano"])
+            insert_andamento_as_ultimo(
+                cursor,
+                cod_status=cod,
+                nro=item["nro"],
+                ano=item["ano"],
+                situacao=SITUACAO_AGUARD_JUNTADA,
+                setor="SEFOC",
+                obs=obs,
+                ponto=ponto,
+            )
+            out.append({**item, "cod_status": cod})
+        return out
+
+    codigos = db.execute_transaction([_tx])[0]
+
+    from routers.mdb_writer import push_andamento_to_mdb_after_mysql
+
+    for item in codigos:
+        try:
+            push_andamento_to_mdb_after_mysql(
+                item["cod_status"],
+                item["nro"],
+                item["ano"],
+                operation="insert",
+                task_name="papelaria_refazer_imposicao",
+            )
+        except Exception as exc:
+            logger.warning(
+                "MDB andamento refazer imposicao %s/%s: %s",
+                item["nro"],
+                item["ano"],
+                exc,
+            )
+
+    # Invalidar PDF do job e cópias Offset do lote.
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    pdf_rel = str(job.get("arquivo_pdf") or "").strip()
+    for item in afetadas:
+        try:
+            sefoc = jobs.resolve_os_papelaria_dir(item["ano"], item["nro"], create=False)
+        except Exception:
+            continue
+        offset_dir = os.path.join(sefoc, "Offset")
+        if os.path.isdir(offset_dir):
+            for name in os.listdir(offset_dir):
+                low = name.lower()
+                if not low.endswith(".pdf"):
+                    continue
+                if "imposicao" not in low and "imposição" not in low:
+                    # Offset costuma ter só o PDF da imposição; move PDFs recentes do lote.
+                    if not (low.startswith(f"{item['nro']:05d}") or "gang" in low):
+                        continue
+                src = os.path.join(offset_dir, name)
+                if not os.path.isfile(src):
+                    continue
+                dest = os.path.join(offset_dir, f"_refazer_{stamp}_{name}")
+                try:
+                    if os.path.isfile(dest):
+                        os.remove(dest)
+                    shutil.move(src, dest)
+                except OSError as exc:
+                    logger.warning("Falha ao arquivar PDF Offset %s: %s", src, exc)
+        if pdf_rel and (item["ano"], item["nro"]) == (
+            int(job["ano_protocolo"]),
+            int(job["nro_protocolo"]),
+        ):
+            abs_pdf = os.path.normpath(os.path.join(sefoc, pdf_rel.replace("/", os.sep)))
+            if os.path.isfile(abs_pdf):
+                try:
+                    shutil.move(abs_pdf, abs_pdf + f".refazer-{stamp}")
+                except OSError:
+                    pass
+
+    dados["aguardando_apogee"] = False
+    dados["refazer_em"] = stamp
+    dados["refazer_por"] = ponto
+    dados["refazer_lote"] = afetadas
+    db.execute_query(
+        """
+        UPDATE tabPapelariaJobs
+        SET ArquivoPdfGerado = NULL,
+            DadosJson = %(dados)s
+        WHERE ID = %(id)s
+        """,
+        {"dados": json.dumps(dados, ensure_ascii=False), "id": job_id},
+    )
+    jobs.append_job_log(
+        job_id,
+        f"Imposição refeita por {ponto}: {len(afetadas)} OS(s) → Aguard. Juntada.",
+        "info",
+    )
+    updated = jobs.get_job(job_id)
+    if updated:
+        jobs.broadcast_job_update(updated)
+    return {"job": updated, "afetadas": afetadas, "situacao": SITUACAO_AGUARD_JUNTADA}
+
+
+def _localizar_job_imposicao_pronta(ano: int, nro: int) -> Optional[dict[str, Any]]:
+    jobs = _jobs()
+    for job in jobs.list_jobs_for_os(ano, nro, limit=40):
+        if job.get("tipo_job") != jobs.TIPO_JOB_IMPOSICAO:
+            continue
+        if job.get("status") != jobs.STATUS_COMPLETED:
+            continue
+        pdf = str(job.get("arquivo_pdf") or "").strip()
+        if pdf and not pdf.lower().endswith(".jdf"):
+            return job
+        dados = job.get("dados") or {}
+        if dados.get("refazer_em") and not pdf:
+            continue
+    # OS pode ser membro: busca jobs recentes de imposição cujo lote a inclui.
+    from database import db
+
+    rows = db.execute_query(
+        """
+        SELECT ID FROM tabPapelariaJobs
+        WHERE TipoJob = 'imposicao'
+          AND Status = 'completed'
+          AND ArquivoPdfGerado IS NOT NULL
+          AND ArquivoPdfGerado != ''
+          AND ArquivoPdfGerado NOT LIKE '%%.jdf'
+        ORDER BY ID DESC
+        LIMIT 80
+        """
+    )
+    for row in rows or []:
+        job = jobs.get_job(int(row["ID"]))
+        if not job:
+            continue
+        dados = job.get("dados") or {}
+        lote = list(dados.get("juntada_lote") or []) + list(dados.get("juntada_membros") or [])
+        ancora = dados.get("ancora") or {}
+        lote.append({"ano": ancora.get("ano"), "nro": ancora.get("nro")})
+        for item in lote:
+            try:
+                if int(item.get("ano")) == int(ano) and int(item.get("nro")) == int(nro):
+                    return job
+            except (TypeError, ValueError):
+                continue
+    return None
 
 
 # ---------------------------------------------------------------------------

@@ -758,6 +758,66 @@ def test_run_command_expands_group_ids(monkeypatch):
     assert hosts == {("PC1", "ana"), ("PC2", "bruno"), ("PC3", "carlos")}
 
 
+def test_dynamic_group_expands_online_sessions_and_keeps_legacy_members(monkeypatch):
+    now = datetime.now()
+    monkeypatch.setattr(letreiro_routes, "_load_group", lambda group_id: {})
+    monkeypatch.setattr(letreiro_routes, "_list_group_members", lambda group_id: [
+        {"hostName": "PC1", "windowsUser": ""},
+        {"hostName": "", "windowsUser": "ANA"},
+        {"hostName": "PC4", "windowsUser": "legacy"},
+    ])
+    monkeypatch.setattr(letreiro_routes.db, "execute_query", lambda *args: [
+        {"HostName": "pc1", "WindowsUser": "bruno", "LastSeen": now},
+        {"HostName": "PC2", "WindowsUser": r"DOM\ana", "LastSeen": now},
+        {"HostName": "PC1", "WindowsUser": "old", "LastSeen": now - timedelta(days=1)},
+        {"HostName": "PC3", "WindowsUser": "carlos", "LastSeen": now},
+    ])
+    body = letreiro_routes.CommandRunBody(windowsUser="admin", groupIds=[1])
+    assert set(letreiro_routes._collect_run_targets(body)) == {
+        ("pc1", "bruno"), ("PC2", r"DOM\ana"), ("PC4", "legacy"),
+    }
+
+
+def test_group_members_deduplicate_computer_and_username_independently():
+    members = [
+        letreiro_routes.JobTarget(hostName="PC1", windowsUser=""),
+        letreiro_routes.JobTarget(hostName="pc1", windowsUser=""),
+        letreiro_routes.JobTarget(hostName="", windowsUser=r"DOM\ANA"),
+        letreiro_routes.JobTarget(hostName="", windowsUser="ana"),
+    ]
+    assert letreiro_routes._normalize_members(members) == [("PC1", ""), ("", r"DOM\ANA")]
+
+
+def test_user_profile_follows_username_between_computers(monkeypatch):
+    rows = [
+        {"HostName": "PC2", "WindowsUser": "ana", "LastSeen": datetime.now()},
+        {"HostName": "PC1", "WindowsUser": r"DOM\ANA", "Nome": "Ana", "Setor": "SEFOC", "LastSeen": datetime.now()},
+        {"HostName": "PC1", "WindowsUser": "bruno", "Nome": "Bruno", "LastSeen": datetime.now()},
+    ]
+    monkeypatch.setattr(letreiro_routes.db, "execute_query", lambda *args: rows)
+    items = letreiro_routes.list_instances(x_letreiro_windows_user="P_918713")["instances"]
+    assert [(item["nome"], item["setor"]) for item in items] == [("Ana", "SEFOC"), ("Ana", "SEFOC"), ("Bruno", "")]
+
+
+def test_save_user_profile_updates_all_computers_in_one_transaction(monkeypatch):
+    rows = [
+        {"HostName": "PC1", "WindowsUser": r"DOM\ana"},
+        {"HostName": "PC2", "WindowsUser": "ANA"},
+        {"HostName": "PC1", "WindowsUser": "bruno"},
+    ]
+    monkeypatch.setattr(letreiro_routes.db, "execute_query", lambda *args: rows)
+    updates = []
+
+    class Cursor:
+        def execute(self, sql, params):
+            updates.append(params)
+
+    monkeypatch.setattr(letreiro_routes.db, "execute_transaction", lambda operations: [op(Cursor()) for op in operations])
+    body = letreiro_routes.InstanceProfilePut(windowsUser="", hostName="PC1", targetUser=r"DOM\ana", nome="Ana", setor="SEFOC", byUser=True)
+    assert letreiro_routes.put_instance_profile(body, x_letreiro_windows_user="P_918713") == {"status": "ok"}
+    assert updates == [("Ana", "SEFOC", "PC1", r"DOM\ana"), ("Ana", "SEFOC", "PC2", "ANA")]
+
+
 def test_extract_command_vars_keeps_order_and_unique():
     assert extract_command_vars("ping {{host}} -n {{count}} && ping {{host}}") == ["host", "count"]
     assert extract_command_vars("echo ok") == []

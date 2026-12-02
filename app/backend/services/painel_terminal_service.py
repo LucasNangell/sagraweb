@@ -478,6 +478,7 @@ def resolve_terminal_for_launch(
     ip: str,
     repo: Optional[TerminalRepo] = None,
     now: Optional[datetime] = None,
+    require_tablet: bool = True,
 ) -> TerminalLaunchContext:
     """Terminal apto a identificar operador e lançar andamento, ou erro 403.
 
@@ -496,7 +497,7 @@ def resolve_terminal_for_launch(
         raise TerminalAccessError(403, "Cadastro do terminal removido ou inativo.")
     if not ip_matches_row(ip, str(ip_row.get("ip") or "")):
         raise TerminalAccessError(403, "IP do terminal diferente do cadastro. Recarregue o painel.")
-    if not bool(ip_row.get("sb_dashboard_tablet")):
+    if require_tablet and not bool(ip_row.get("sb_dashboard_tablet")):
         raise TerminalAccessError(403, "Lançamento de andamento não liberado para este terminal.")
     repo.touch_key(int(row["Id"]), ip, now)
     return TerminalLaunchContext(

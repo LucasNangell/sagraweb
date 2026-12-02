@@ -181,3 +181,7 @@ export function fetchTerminalOsResumo(
     method: "POST",
   });
 }
+
+export function fetchTerminalOsConsulta(osAno: number, osId: number): Promise<Record<string, unknown>> {
+  return apiFetch(`/painel-terminal/os/${osAno}/${osId}/consulta`, { method: "POST" });
+}

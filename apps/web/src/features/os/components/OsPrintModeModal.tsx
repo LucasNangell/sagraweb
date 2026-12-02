@@ -12,8 +12,12 @@ import { homeTestIds } from "@/lib/testId";
 interface OsPrintModeModalProps {
   open: boolean;
   osLabel?: string;
-  onSelect: (mode: RequisicaoPrintMode, provaCor?: ProvaFichaCorOptions) => void;
+  onSelect: (
+    mode: RequisicaoPrintMode,
+    provaCor?: ProvaFichaCorOptions,
+  ) => void;
   onClose: () => void;
+  provaOnly?: boolean;
 }
 
 function CorOptionRow({
@@ -55,6 +59,7 @@ export function OsPrintModeModal({
   osLabel,
   onSelect,
   onClose,
+  provaOnly = false,
 }: OsPrintModeModalProps) {
   const [provaFichaOpen, setProvaFichaOpen] = useState(false);
   const [provaCor, setProvaCor] = useState<ProvaFichaCorOptions>(
@@ -62,11 +67,9 @@ export function OsPrintModeModal({
   );
 
   useEffect(() => {
-    if (!open) {
-      setProvaFichaOpen(false);
-      setProvaCor(DEFAULT_PROVA_FICHA_COR);
-    }
-  }, [open]);
+    setProvaFichaOpen(open && provaOnly);
+    if (!open) setProvaCor(DEFAULT_PROVA_FICHA_COR);
+  }, [open, provaOnly]);
 
   if (!open) {
     return null;
@@ -95,7 +98,9 @@ export function OsPrintModeModal({
           <X className="size-5" />
         </button>
 
-        <h3 className="text-lg font-semibold text-primary-green">Imprimir Ficha</h3>
+        <h3 className="text-lg font-semibold text-primary-green">
+          Imprimir Ficha
+        </h3>
         {osLabel ? (
           <p className="mt-1 text-sm text-neutral-600">OS {osLabel}</p>
         ) : null}
@@ -104,23 +109,27 @@ export function OsPrintModeModal({
         </p>
 
         <div className="mt-5 flex flex-col gap-2.5">
-          <button
-            type="button"
-            onClick={() => onSelect("normal")}
-            className="sagra-btn sagra-btn--secondary sagra-btn--lg w-full"
-            data-testid={homeTestIds.osPrintConfirm}
-          >
-            <FileText className="size-5" />
-            Ficha OS (Normal)
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelect("prova")}
-            className="sagra-btn sagra-btn--previa sagra-btn--lg w-full"
-          >
-            <Printer className="size-5" />
-            Ficha de Prévia
-          </button>
+          {!provaOnly ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onSelect("normal")}
+                className="sagra-btn sagra-btn--secondary sagra-btn--lg w-full"
+                data-testid={homeTestIds.osPrintConfirm}
+              >
+                <FileText className="size-5" />
+                Ficha OS (Normal)
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelect("prova")}
+                className="sagra-btn sagra-btn--previa sagra-btn--lg w-full"
+              >
+                <Printer className="size-5" />
+                Ficha de Prévia
+              </button>
+            </>
+          ) : null}
           <button
             type="button"
             onClick={() => setProvaFichaOpen((prev) => !prev)}
@@ -136,9 +145,7 @@ export function OsPrintModeModal({
               <CorOptionRow
                 label="Capa"
                 value={provaCor.capa}
-                onChange={(capa) =>
-                  setProvaCor((prev) => ({ ...prev, capa }))
-                }
+                onChange={(capa) => setProvaCor((prev) => ({ ...prev, capa }))}
               />
               <div className="mt-2">
                 <CorOptionRow

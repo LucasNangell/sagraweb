@@ -195,6 +195,31 @@ export function AnaliseLabToolbar({
               <Square className="size-3.5" aria-hidden />
             )}
           </button>
+          <button
+            type="button"
+            onClick={() =>
+              onPrefsChange({
+                ...prefs,
+                pageImageMode:
+                  prefs.pageImageMode === "original" ? "cropped" : "original",
+              })
+            }
+            className={
+              prefs.pageImageMode === "original" ? btnActive : btnIdle
+            }
+            title={
+              prefs.pageImageMode === "original"
+                ? "Mostrando tamanho original (clique para crop)"
+                : "Mostrando crop (clique para original)"
+            }
+            aria-label="Alternar crop e original"
+            aria-pressed={prefs.pageImageMode === "original"}
+          >
+            <Crop className="size-3.5" aria-hidden />
+            <span className="ml-1 hidden sm:inline">
+              {prefs.pageImageMode === "original" ? "Original" : "Crop"}
+            </span>
+          </button>
           <span className="tabular-nums text-[11px] text-neutral-500">
             {Math.round(zoom * 100)}%
           </span>

@@ -38,6 +38,8 @@ interface AnaliseLabMarksLayerProps {
   selectedMarkId?: number | null;
   /** Área extra fora do papel (mm) para desenhar sangria sem corte. */
   bleedMm?: number;
+  /** Desloca marcas gravadas no crop para o modo página original. */
+  originOffsetMm?: { x: number; y: number } | null;
 }
 
 function drawOffset(

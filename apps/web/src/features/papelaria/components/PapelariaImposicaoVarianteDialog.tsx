@@ -90,9 +90,13 @@ export function PapelariaImposicaoVarianteDialog({
   if (!open) return null;
 
   const escolher = (v: ImposicaoVariante) => {
-    const temCandidatas = (opcoes?.juntada?.[v]?.candidatas?.length ?? 0) > 0;
+    const j = opcoes?.juntada?.[v];
+    const temCandidatas = (j?.candidatas?.length ?? 0) > 0;
     if (temCandidatas) {
       setEscolhida(v);
+      setSelecionadas(
+        new Set((j?.sugestao ?? []).map((s) => `${s.ano}-${s.nro}`)),
+      );
       return;
     }
     setEscolhida(v);

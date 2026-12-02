@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeou
 from typing import Any, Optional
 
 from corel_generator import (
+    _corel_thread,
     CorelGenerationError,
     GenerationResult,
     _ativar_documento_para_exportacao,
@@ -1950,8 +1951,8 @@ def gerar_credenciais_depol(
                 f"Pasta de saída indisponível: {out_dir} ({exc})"
             ) from exc
 
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(
+    if True:  # thread única do Corel (reaproveita a instância aberta)
+        future = _corel_thread.submit(
             _gerar_credenciais_depol_impl,
             dados,
             temp_cdr_path,

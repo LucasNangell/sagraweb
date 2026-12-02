@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import {
   type ReactNode,
+  type CSSProperties,
   useCallback,
   useEffect,
   useMemo,
@@ -54,9 +55,11 @@ import {
 import { useBoardMotion } from "../hooks/useBoardMotion";
 import { useSectorArrivalSound } from "../hooks/useSectorArrivalSound";
 import { sortModernDashboardColumns } from "../sortColumns";
+import { buildBoardSpacing } from "../boardSpacing";
 import { boardRootStyle, laneBoardStyle } from "../cardStyle";
 import { AndamentoClock } from "./AndamentoTimer";
-import { ModernQueueCard } from "./ModernQueueCard";
+import { ModernLaneContent } from "./ModernLaneContent";
+import { PainelConsultaTerminal } from "./PainelConsultaTerminal";
 import "../dashboard-setor-modern.css";
 import "../dashboard-setor-modern-cards.css";
 
@@ -220,6 +223,9 @@ export function DashboardSetorModernPage() {
     [data.columns],
   );
   const total = columns.reduce((sum, col) => sum + col.items.length, 0);
+  const grouped = columns.some((col) => (col.displayColumns ?? 1) > 1);
+  const visualColumns = columns.reduce((sum, col) => sum + (col.displayColumns ?? 1), 0);
+  const spacing = buildBoardSpacing(columns);
   useBoardMotion(boardRef, columns, {
     sectorItemKeys: data.sectorItemKeys,
     configKey: buildDashboardConfigSignature(config),
@@ -434,7 +440,9 @@ export function DashboardSetorModernPage() {
               className="setor-modern-board"
               ref={boardRef}
               data-columns={String(Math.max(columns.length, 1))}
-              style={boardRootStyle(config)}
+              data-grouped={grouped ? "1" : undefined}
+              data-spaced={spacing.hasSpacing ? "1" : undefined}
+              style={{ ...boardRootStyle(config), "--sm-board-columns": Math.max(visualColumns, 1), "--sm-board-tracks": spacing.tracks } as CSSProperties}
               aria-label="Fila de produção por etapa"
               aria-busy={!data.hasLoadedOnce && data.isFetching}
             >
@@ -442,7 +450,7 @@ export function DashboardSetorModernPage() {
                 <section
                   className="setor-modern-lane"
                   key={col.id}
-                  style={laneBoardStyle(index, col, config.theme)}
+                  style={{ ...laneBoardStyle(index, col, config.theme), ...(spacing.hasSpacing ? { gridColumn: spacing.positions[index] } : grouped ? { gridColumn: `span ${col.displayColumns ?? 1}` } : {}), "--sm-lane-columns": col.displayColumns ?? 1 } as CSSProperties}
                   aria-label={col.title}
                 >
                   <header className="setor-modern-lane-header">
@@ -466,44 +474,17 @@ export function DashboardSetorModernPage() {
                       />
                     </div>
                   </header>
-                  <div
-                    className="setor-modern-lane-content"
-                    tabIndex={0}
-                    role="region"
-                    aria-label={`OPs em ${col.title}`}
-                  >
-                    {!data.hasLoadedOnce && !data.fetchError ? (
-                      <div
-                        className="setor-modern-skeletons"
-                        aria-label="Carregando OPs"
-                      >
-                        {[0, 1, 2].map((n) => (
-                          <div className="setor-modern-skeleton" key={n}>
-                            <i />
-                            <i />
-                            <i />
-                          </div>
-                        ))}
-                      </div>
-                    ) : col.items.length ? (
-                      col.items.map((item, cardIndex) => (
-                        <ModernQueueCard
-                          key={`${item.uniqueKey}:${cardSkinKey}`}
-                          item={item}
-                          index={cardIndex}
-                          showTime={showTime}
-                          cardStyle={config.cardStyle}
-                          onActivate={
-                            canLaunchFromCard &&
-                            !isRecebimentoChapasTabletCard(item)
-                              ? handleCardActivate
-                              : undefined
-                          }
-                        />
-                      ))
-                    ) : null}
-                  </div>
-                  <footer className="setor-modern-lane-footer">
+                  <ModernLaneContent
+                    items={col.items}
+                    count={col.displayColumns ?? 1}
+                    title={col.title}
+                    loading={!data.hasLoadedOnce && !data.fetchError}
+                    showTime={showTime}
+                    cardStyle={config.cardStyle}
+                    cardSkinKey={cardSkinKey}
+                    onActivate={canLaunchFromCard ? handleCardActivate : undefined}
+                  />
+                  <footer className={`setor-modern-lane-footer${(col.displayColumns ?? 1) > 1 ? " setor-modern-lane-footer-grouped" : ""}`}>
                     <span>
                       {col.items.length > 0
                         ? `${col.items.length} ${col.items.length === 1 ? "OP" : "OPs"}`
@@ -558,6 +539,8 @@ export function DashboardSetorModernPage() {
           })
         }
       />
+
+      <PainelConsultaTerminal config={config.terminalConsulta} blocked={modalOpen} authenticated={isAuthenticated} />
 
       {launchItem && canLaunchFromCard ? (
         <TabletOsModal

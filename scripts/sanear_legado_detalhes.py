@@ -11,6 +11,7 @@ OS Entregue/Cancelada ficam de fora (a menos que --incluir-finalizadas).
 Uso:
   python scripts/sanear_legado_detalhes.py --dry-run [--ano 2026] [--csv relatorio.csv] [--detalhe]
   python scripts/sanear_legado_detalhes.py --apply --backup backup.csv [--ano 2026] [--ponto 918713]
+  python scripts/sanear_legado_detalhes.py --dry-run --config-dir "//servidor/Sagra Web/shared/config"
 
 --apply grava, por OS e numa transação: os campos no MySQL (só se ainda estiverem iguais ao
 lido), uma linha de auditoria por campo em tab_os_audit_log e, se havia snapshot legado
@@ -28,6 +29,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "app" / "backend"
+CWD = Path.cwd()  # caminhos de --csv/--backup são relativos a quem chamou
+
+# --config-dir precisa valer antes de importar config_manager/database.
+for _i, _arg in enumerate(sys.argv):
+    if _arg == "--config-dir" and _i + 1 < len(sys.argv):
+        os.environ["SAGRA_CONFIG_DIR"] = str((CWD / sys.argv[_i + 1]).resolve())
+    elif _arg.startswith("--config-dir="):
+        os.environ["SAGRA_CONFIG_DIR"] = str((CWD / _arg.split("=", 1)[1]).resolve())
 sys.path.insert(0, str(BACKEND))
 os.chdir(BACKEND)
 
@@ -126,11 +135,17 @@ def main() -> int:
     ap.add_argument("--backup", default=None, help="CSV com os valores anteriores (obrigatório no --apply)")
     ap.add_argument("--ponto", default=None, help="Ponto de quem executa (auditoria)")
     ap.add_argument("--detalhe", action="store_true")
+    ap.add_argument("--config-dir", default=None,
+                    help="Pasta de config (.env/config.json) a usar, ex.: a shared/config da produção")
     args = ap.parse_args()
 
     if args.apply and not args.backup:
         ap.error("--apply exige --backup ARQUIVO.csv")
 
+    from config_manager import ENV_FILE, config_manager
+
+    print(f"Config: {ENV_FILE.parent}  |  MySQL: {config_manager.get('db_host')}/{config_manager.get('db_name')}"
+          f"  |  MDB: {config_manager.get_mdb_path_by_nro(1)}  |  replica MDB: {config_manager.is_mdb_write_enabled()}")
     rows = _carregar(args.ano, args.incluir_finalizadas)
     plano = []
     revisar = []
@@ -161,6 +176,8 @@ def main() -> int:
     ]
     campos_csv = ["nro", "ano", "campo", "valor_anterior", "valor_novo", "motivos"]
     destino = args.backup if args.apply else args.csv
+    if destino:
+        destino = str((CWD / destino).resolve())
     if destino:
         with open(destino, "w", newline="", encoding="utf-8-sig") as fh:
             w = csv.DictWriter(fh, fieldnames=campos_csv, delimiter=";")

@@ -62,6 +62,8 @@ interface AnaliseLabInspectorPageProps {
   edge: AnaliseLabEdge;
   cor: AnaliseLabMarkCor;
   espessura: number;
+  /** Mostra mestra (original) com marcas deslocadas pelo crop. */
+  pageImageMode?: "cropped" | "original";
   /** Profundidade da sangria (mm) — usada só com tool=sangria. */
   sangriaMm?: number;
   selectedMarkId?: number | null;
@@ -140,6 +142,7 @@ export function AnaliseLabInspectorPage({
   edge,
   cor: _cor,
   espessura,
+  pageImageMode = "cropped",
   sangriaMm = 5,
   selectedMarkId = null,
   showLeftRuler,
@@ -212,8 +215,39 @@ export function AnaliseLabInspectorPage({
     };
   }, [measureMode, measureDraft]);
 
-  const { widthMm, heightMm } = pageSizeMm(page.widthPt || 0, page.heightPt || 0);
-  const { width: displayW, height: displayH } = pageDisplaySize(page, zoom);
+  const cropSize = pageSizeMm(page.widthPt || 0, page.heightPt || 0);
+  const showOriginal =
+    pageImageMode === "original" &&
+    Number(page.masterWidthPt || 0) > 0 &&
+    Number(page.masterHeightPt || 0) > 0;
+  const masterSize = pageSizeMm(
+    Number(page.masterWidthPt || 0),
+    Number(page.masterHeightPt || 0),
+  );
+  const cropInsets = {
+    left: Math.max(0, Number(page.crop?.left || 0)),
+    top: Math.max(0, Number(page.crop?.top || 0)),
+    right: Math.max(0, Number(page.crop?.right || 0)),
+    bottom: Math.max(0, Number(page.crop?.bottom || 0)),
+  };
+  const widthMm = showOriginal ? masterSize.widthMm : cropSize.widthMm;
+  const heightMm = showOriginal ? masterSize.heightMm : cropSize.heightMm;
+  const displayMeta = showOriginal
+    ? {
+        width: page.width,
+        height: page.height,
+        widthPt: Number(page.masterWidthPt),
+        heightPt: Number(page.masterHeightPt),
+      }
+    : page;
+  const { width: displayW, height: displayH } = pageDisplaySize(displayMeta, zoom);
+  const cropDisplay = pageDisplaySize(page, zoom);
+  const originOffsetPx = showOriginal
+    ? {
+        x: (cropInsets.left / Math.max(1e-6, widthMm)) * displayW,
+        y: (cropInsets.top / Math.max(1e-6, heightMm)) * displayH,
+      }
+    : { x: 0, y: 0 };
 
   const sangriaEdge = edge === "all" ? "left" : edge;
   const bleedPadMm = tool === "sangria" ? Math.abs(sangriaMm || 5) + 2 : 0;
@@ -787,16 +821,30 @@ export function AnaliseLabInspectorPage({
         </div>
       )}
 
-      <AnaliseLabMarksLayer
-        marks={marks}
-        pageNumber={page.page}
-        pageWidthMm={widthMm}
-        pageHeightMm={heightMm}
-        displayWidth={displayW}
-        displayHeight={displayH}
-        includeMedidas
-        selectedMarkId={selectedMarkId}
-      />
+      <div
+        className="pointer-events-none absolute"
+        style={
+          showOriginal
+            ? {
+                left: originOffsetPx.x,
+                top: originOffsetPx.y,
+                width: cropDisplay.width,
+                height: cropDisplay.height,
+              }
+            : { left: 0, top: 0, width: displayW, height: displayH }
+        }
+      >
+        <AnaliseLabMarksLayer
+          marks={marks}
+          pageNumber={page.page}
+          pageWidthMm={cropSize.widthMm}
+          pageHeightMm={cropSize.heightMm}
+          displayWidth={showOriginal ? cropDisplay.width : displayW}
+          displayHeight={showOriginal ? cropDisplay.height : displayH}
+          includeMedidas
+          selectedMarkId={selectedMarkId}
+        />
+      </div>
 
       {grid || showGuidesOverlay ? (
         <svg

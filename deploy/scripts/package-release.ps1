@@ -344,6 +344,7 @@ $requiredTemplates = @(
     "deploy-release-prod.ps1",
     "instalar-servico-sync.ps1",
     "instalar-servico-monitor-sync.ps1",
+    "instalar-servico-printq.ps1",
     "instalar-servico-api.ps1",
     "desinstalar-servico-api.ps1",
     "conceder-controle-servico.ps1",
@@ -364,6 +365,7 @@ foreach ($name in $requiredTemplates) {
 # Servicos / workers da raiz do repositorio (AppDirectory = current\).
 $rootRuntimePy = @(
     "system_watchdog_service.py",
+    "printq_monitor_service.py",
     "sync_andamentos_service.py",
     "sync_andamentos_v2_Old.py",
     "sync_policy.py",
@@ -553,6 +555,10 @@ $versionJson | Set-Content (Join-Path $Release "app\frontend\version.json") -Enc
 Write-Step "Manifesto de integridade (SHA-256)"
 $criticalFiles = @(
     "system_watchdog_service.py",
+    "printq_monitor_service.py",
+    "instalar-servico-printq.ps1",
+    "app/backend/services/printq_queue_service.py",
+    "app/backend/services/printq_monitor_store.py",
     "sync_andamentos_service.py",
     "monitor_sync_andamentos_service.py",
     "organizador_email_sepim_service.py",

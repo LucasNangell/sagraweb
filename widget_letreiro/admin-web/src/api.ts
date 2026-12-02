@@ -172,7 +172,7 @@ export const api = {
   saveProfile: (hostName: string, targetUser: string, nome: string, setor: string) =>
     request("/api/letreiro/instances", {
       method: "PUT",
-      body: JSON.stringify({ hostName, targetUser, nome, setor, windowsUser: "" }),
+      body: JSON.stringify({ hostName, targetUser, nome, setor, byUser: true, windowsUser: "" }),
     }),
   getConfig: (host: string, user: string) =>
     request<{ payload: AppConfig | null }>(
@@ -196,7 +196,7 @@ export const api = {
     }),
   deleteCommand: (id: number) =>
     request(`/api/letreiro/commands/${id}?windowsUser=`, { method: "DELETE" }),
-  groups: () => request<{ groups: StationGroup[] }>("/api/letreiro/groups"),
+  groups: () => request<{ groups: StationGroup[]; identityGroups?: boolean }>("/api/letreiro/groups"),
   createGroup: (name: string, members: StationGroupMember[]) =>
     request<{ id: number }>("/api/letreiro/groups", {
       method: "POST",

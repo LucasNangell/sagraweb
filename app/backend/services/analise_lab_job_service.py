@@ -16,8 +16,8 @@ from services import analise_lab_service as lab
 from services.prova_web_render_service import (
     LAB_PASTA_RENDER,
     ProvaWebRenderCancelled,
-    ensure_prova_web_pages,
     ensure_web_render_dir,
+    render_scale,
     resolve_web_render_dir,
 )
 
@@ -216,11 +216,6 @@ class _LabJobRuntime:
             folder = _get_os_folder_path(ano, os_id)
             if not folder or not os.path.isdir(folder):
                 raise FileNotFoundError("Pasta da OS não encontrada na rede.")
-            from services.analise_lab_sources_service import (
-                prepare_lab_render,
-                write_page_map,
-            )
-
             pasta = session.get("pastaRender") or LAB_PASTA_RENDER
             dirty_pages = _load_dirty_pages(folder, pasta)
 
@@ -257,52 +252,28 @@ class _LabJobRuntime:
                     "page_map": page_map,
                     "concatenated": False,
                 }
-                try:
-                    rerender_lab_pages(
-                        session=session,
-                        os_folder=folder,
-                        pasta_render=pasta,
-                        page_numbers=dirty_pages,
-                        prepared=prepared,
-                        progress_callback=_on_progress,
-                        should_abort=_abort,
-                    )
-                    _clear_dirty_pages(folder, pasta)
-                except ValueError as exc:
-                    if "REGEN_FULL_REQUIRED" not in str(exc):
-                        raise
-                    logger.info(
-                        "Análise Lab: regen parcial indisponível, full (%s/%s)",
-                        os_id,
-                        ano,
-                    )
-                    _clear_dirty_pages(folder, pasta)
-                    prepared = prepare_lab_render(session, folder)
-                    try:
-                        write_page_map(folder, pasta, prepared["page_map"])
-                    except Exception:
-                        logger.warning(
-                            "Análise Lab: falha ao gravar pageMap (%s/%s)",
-                            os_id,
-                            ano,
-                            exc_info=True,
-                        )
-                    ensure_prova_web_pages(
-                        ano,
-                        os_id,
-                        mode=prepared["mode"],
-                        source_paths=prepared["source_paths"],
-                        os_folder=folder,
-                        pasta_render=pasta,
-                        crop_json=prepared["crop_json"],
-                        progress_callback=_on_progress,
-                        should_abort=_abort,
-                        progressive_publish=True,
-                    )
+                rerender_lab_pages(
+                    session=session,
+                    os_folder=folder,
+                    pasta_render=pasta,
+                    page_numbers=dirty_pages,
+                    prepared=prepared,
+                    progress_callback=_on_progress,
+                    should_abort=_abort,
+                )
+                _clear_dirty_pages(folder, pasta)
             else:
-                prepared = prepare_lab_render(session, folder)
+                from services.analise_lab_sources_service import (
+                    build_lab_book_page_specs,
+                    build_source_page_map,
+                    fontes_from_session,
+                    render_lab_book_from_specs,
+                )
+
+                fontes = fontes_from_session(session)
+                page_map = build_source_page_map(fontes, folder)
                 try:
-                    write_page_map(folder, pasta, prepared["page_map"])
+                    write_page_map(folder, pasta, page_map)
                 except Exception:
                     logger.warning(
                         "Análise Lab: falha ao gravar pageMap (%s/%s)",
@@ -310,17 +281,17 @@ class _LabJobRuntime:
                         ano,
                         exc_info=True,
                     )
-                ensure_prova_web_pages(
-                    ano,
-                    os_id,
-                    mode=prepared["mode"],
-                    source_paths=prepared["source_paths"],
+                specs = build_lab_book_page_specs(session, folder)
+                scale = render_scale(len(specs) or None)
+                render_lab_book_from_specs(
                     os_folder=folder,
                     pasta_render=pasta,
-                    crop_json=prepared["crop_json"],
+                    specs=specs,
+                    scale=scale,
+                    mode=(session.get("modo") or "unico"),
                     progress_callback=_on_progress,
                     should_abort=_abort,
-                    progressive_publish=True,
+                    progressive=True,
                 )
 
             if _abort():

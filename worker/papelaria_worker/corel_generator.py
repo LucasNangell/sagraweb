@@ -206,8 +206,12 @@ def validar_acesso_export_cdr(caminho_cdr: str, output_dir: str) -> None:
 
 def encerrar_corel_forcadamente(*, matar_processo: bool = False) -> None:
     """Encerra sessão COM; opcionalmente finaliza CorelDRW.exe (job cancelado/timeout)."""
-    reset_corel_session()
     if not matar_processo:
+        reset_corel_session()
+        return
+    if _corel_session.tomada_pelo_usuario():
+        # Instância passou a ser do designer: nunca matar o Corel dele.
+        _corel_session.descartar()
         return
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     for image_name in COREL_PROCESS_IMAGE_NAMES:
@@ -220,6 +224,11 @@ def encerrar_corel_forcadamente(*, matar_processo: bool = False) -> None:
             )
         except Exception:
             pass
+    # Processo morto: a referência COM não vale mais. Se a chamada veio de fora
+    # da thread do Corel (timeout/cancelamento), ela pode estar presa: recria.
+    _corel_session.descartar()
+    if not _corel_thread.na_thread():
+        _corel_thread.reiniciar()
 
 
 @dataclass
@@ -1104,6 +1113,33 @@ def inspecionar_cdr(
     modelo_produto_path: Optional[str] = None,
     nomes: Optional[list[str]] = None,
     cache_dir: Optional[str] = None,
+    timeout_sec: float = 180.0,
+) -> dict[str, Any]:
+    """Leitura na thread do Corel (mesma instância da geração seguinte)."""
+    try:
+        return executar_no_corel(
+            _inspecionar_cdr_impl,
+            caminho_cdr,
+            corel_visible=corel_visible,
+            modelo_produto_path=modelo_produto_path,
+            nomes=nomes,
+            cache_dir=cache_dir,
+            timeout=timeout_sec,
+        )
+    except FuturesTimeoutError as exc:
+        encerrar_corel_forcadamente(matar_processo=True)
+        raise CorelGenerationError(
+            f"Leitura do Corel excedeu {int(timeout_sec)} s — CorelDRAW encerrado."
+        ) from exc
+
+
+def _inspecionar_cdr_impl(
+    caminho_cdr: str,
+    *,
+    corel_visible: bool = False,
+    modelo_produto_path: Optional[str] = None,
+    nomes: Optional[list[str]] = None,
+    cache_dir: Optional[str] = None,
 ) -> dict[str, Any]:
     """
     Abre o .cdr no CorelDRAW e retorna objetos nomeados com conteúdo textual.
@@ -1167,6 +1203,7 @@ def inspecionar_cdr(
             except Exception as exc:
                 logs.append(f"Aviso: faces das ocorrências não identificadas: {exc}")
 
+        _release_corel_after_job(logs, completed=True)
         return {
             "campos": campos,
             "ocorrencias": ocorrencias_faces or ocorrencias_texto,
@@ -2790,7 +2827,7 @@ def corel_em_uso_externamente() -> bool:
     """
     if not corel_processo_em_execucao():
         return False
-    return not _corel_session.has_application()
+    return not _corel_session.possui_instancia()
 
 
 def aguardar_corel_disponivel(
@@ -2811,12 +2848,82 @@ def aguardar_corel_disponivel(
     return True
 
 
+class CorelTomadoPeloUsuarioError(CorelGenerationError):
+    """O CorelDRAW mantido aberto pelo worker passou a ser usado por alguém."""
+
+
+class _CorelThread:
+    """
+    Thread única para todo trabalho COM com o CorelDRAW (leitura e gerações).
+
+    Objetos COM ficam presos à thread que os criou; com uma thread fixa o
+    Corel aberto numa leitura é reaproveitado na geração seguinte (sem os ~4 s
+    de abrir o CorelDRAW de novo).
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._executor: Optional[ThreadPoolExecutor] = None
+        self._ident: Optional[int] = None
+
+    def _marcar(self) -> None:
+        self._ident = threading.get_ident()
+
+    def _obter(self) -> ThreadPoolExecutor:
+        with self._lock:
+            if self._executor is None:
+                self._executor = ThreadPoolExecutor(
+                    max_workers=1, thread_name_prefix="corel-com"
+                )
+                self._executor.submit(self._marcar).result()
+            return self._executor
+
+    def submit(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        return self._obter().submit(fn, *args, **kwargs)
+
+    def executar(self, fn: Callable[..., Any], *args: Any, timeout: float = 60.0, **kwargs: Any) -> Any:
+        if self.na_thread():
+            return fn(*args, **kwargs)
+        return self.submit(fn, *args, **kwargs).result(timeout=timeout)
+
+    def na_thread(self) -> bool:
+        return self._ident is not None and threading.get_ident() == self._ident
+
+    def reiniciar(self) -> None:
+        """Abandona a thread atual (ex.: presa num COM que não volta) e cria outra."""
+        with self._lock:
+            antigo = self._executor
+            self._executor = None
+            self._ident = None
+        if antigo is not None:
+            try:
+                antigo.shutdown(wait=False, cancel_futures=True)
+            except TypeError:
+                antigo.shutdown(wait=False)
+
+
+_corel_thread = _CorelThread()
+
+
+def executar_no_corel(fn: Callable[..., Any], *args: Any, timeout: float = 60.0, **kwargs: Any) -> Any:
+    """Roda ``fn`` na thread do Corel (direto, se já estiver nela)."""
+    return _corel_thread.executar(fn, *args, timeout=timeout, **kwargs)
+
+
 class _CorelSession:
-    """Instância CorelDRAW COM durante um job (fechada após CDR/PDF)."""
+    """
+    Instância CorelDRAW COM do worker (sempre oculta).
+
+    Após uma leitura/geração bem-sucedida pode ficar aberta por alguns segundos
+    (``corel_keep_warm_sec``) para o próximo trabalho; se nesse intervalo o
+    Corel ficar visível ou ganhar documentos que não são do worker, alguém
+    passou a usá-lo: o worker solta a instância sem fechar.
+    """
 
     def __init__(self) -> None:
         self._corel: Any = None
         self._owner_thread: Optional[int] = None
+        self._ocioso_desde: Optional[float] = None
 
     def _ensure_com(self) -> None:
         _ensure_com_in_current_thread()
@@ -2844,15 +2951,46 @@ class _CorelSession:
         self._apply_perf_settings(corel)
         return corel
 
+    def possui_instancia(self) -> bool:
+        """O worker tem um CorelDRAW aberto (em qualquer thread)."""
+        return self._corel is not None
+
     def has_application(self) -> bool:
         if self._corel is None or self._owner_thread != threading.get_ident():
             return False
         self._ensure_com()
         return _ping_corel_application(self._corel)
 
+    def tomada_pelo_usuario(self) -> bool:
+        """Instância ociosa do worker ficou visível ou com documento aberto."""
+        corel = self._corel
+        if corel is None or self._ocioso_desde is None:
+            return False
+        if self._owner_thread != threading.get_ident():
+            return False
+        try:
+            if bool(corel.Visible):
+                return True
+            return int(corel.Documents.Count) > 0
+        except Exception:
+            return False
+
+    def marcar_ocioso(self) -> None:
+        self._ocioso_desde = time.monotonic() if self._corel is not None else None
+
+    def segundos_ocioso(self) -> Optional[float]:
+        if self._corel is None or self._ocioso_desde is None:
+            return None
+        return time.monotonic() - self._ocioso_desde
+
     def get_application(self, visible: bool, *, force_new: bool = False) -> Any:
         self._ensure_com()
         self._bind_current_thread()
+        if self._corel is not None and self.tomada_pelo_usuario():
+            self.descartar()
+            raise CorelTomadoPeloUsuarioError(
+                "CorelDRAW passou a ser usado nesta máquina — o job volta para a fila."
+            )
         if force_new or self._corel is None or not _ping_corel_application(self._corel):
             if self._corel is not None:
                 try:
@@ -2860,6 +2998,7 @@ class _CorelSession:
                 except Exception:
                     pass
             self._corel = self._create_application()
+        self._ocioso_desde = None
         # Frota de workers: Corel sempre oculto (visible ignorado em produção).
         try:
             self._corel.Visible = False
@@ -2869,6 +3008,12 @@ class _CorelSession:
                 self._corel.Visible = False
         return self._corel
 
+    def descartar(self) -> None:
+        """Esquece a instância sem fechá-la (ex.: o designer passou a usá-la)."""
+        self._corel = None
+        self._ocioso_desde = None
+        self._owner_thread = None
+
     def reset(self) -> None:
         if self._corel is not None:
             try:
@@ -2876,25 +3021,87 @@ class _CorelSession:
             except Exception:
                 pass
             self._corel = None
+        self._ocioso_desde = None
         self._owner_thread = None
 
 
 _corel_session = _CorelSession()
 
+# Segundos que o CorelDRAW fica aberto após um trabalho (0 = fecha na hora).
+_keep_warm_sec = 0.0
+
+
+def configurar_keep_warm(segundos: float) -> None:
+    global _keep_warm_sec
+    _keep_warm_sec = max(0.0, float(segundos or 0))
+
 
 def reset_corel_session() -> None:
-    """Encerra Corel COM (após cada job ou em falha)."""
-    _corel_session.reset()
+    """Encerra Corel COM (na thread do Corel — o COM é preso à thread que o criou)."""
+    if _corel_session._corel is None:
+        _corel_session.descartar()
+        return
+    if _corel_thread.na_thread() or _corel_session._owner_thread == threading.get_ident():
+        _corel_session.reset()
+        return
+    try:
+        executar_no_corel(_corel_session.reset, timeout=20)
+    except Exception:
+        _corel_session.descartar()
+
+
+def _verificar_corel_ocioso_impl() -> str:
+    if not _corel_session.possui_instancia():
+        return "sem_corel"
+    if _corel_session.tomada_pelo_usuario():
+        _corel_session.descartar()
+        return "tomado"
+    ocioso = _corel_session.segundos_ocioso()
+    if ocioso is None:
+        return "em_uso"
+    if ocioso >= _keep_warm_sec:
+        _corel_session.reset()
+        return "fechado"
+    if not _ping_corel_application(_corel_session._corel):
+        _corel_session.descartar()
+        return "perdido"
+    return "aberto"
+
+
+def verificar_corel_ocioso() -> str:
+    """
+    Chamado a cada volta do loop: fecha o Corel ocioso após o keep-warm ou o
+    solta (sem fechar) se alguém passou a usá-lo. Retorna o estado.
+    """
+    if not _corel_session.possui_instancia():
+        return "sem_corel"
+    try:
+        return executar_no_corel(_verificar_corel_ocioso_impl, timeout=15)
+    except Exception:
+        return "erro"
 
 
 def _release_corel_after_job(logs: list[str], *, completed: bool) -> None:
     if _corel_session._corel is None:
+        return
+    if completed and _keep_warm_sec > 0:
+        _corel_session.marcar_ocioso()
+        logs.append(
+            f"CorelDRAW mantido aberto por até {int(_keep_warm_sec)} s para o próximo trabalho."
+        )
         return
     reset_corel_session()
     if completed:
         logs.append("CorelDRAW encerrado após exportação.")
     else:
         logs.append("CorelDRAW encerrado.")
+
+
+def finalizar_trabalho_corel() -> None:
+    """Fim de job/leitura no loop: mantém o Corel ocioso (keep-warm) ou encerra."""
+    if _keep_warm_sec > 0 and _corel_session.segundos_ocioso() is not None:
+        return
+    reset_corel_session()
 
 
 def nome_saida(modelo: dict[str, Any], dados: dict[str, Any]) -> str:
@@ -3358,8 +3565,8 @@ def gerar_arquivo_corel(
         models_cache_dir=models_cache_dir,
     )
 
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(
+    if True:  # thread única do Corel (reaproveita a instância aberta)
+        future = _corel_thread.submit(
             _gerar_arquivo_corel_impl,
             modelo,
             dados_norm,
@@ -3663,8 +3870,8 @@ def exportar_prova_de_cdr_existente(
     if output_cdr_path:
         os.makedirs(os.path.dirname(output_cdr_path) or output_dir, exist_ok=True)
 
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(
+    if True:  # thread única do Corel (reaproveita a instância aberta)
+        future = _corel_thread.submit(
             _exportar_prova_cdr_existente_impl,
             caminho_cdr,
             temp_cdr_path,
@@ -4313,8 +4520,8 @@ def gerar_imposicao_de_cdr(
     output_dir = os.path.dirname(output_pdf_path) or output_pdf_path
     validar_acesso_export_cdr(caminho_cdr, output_dir)
 
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(
+    if True:  # thread única do Corel (reaproveita a instância aberta)
+        future = _corel_thread.submit(
             _gerar_imposicao_impl,
             caminho_cdr,
             temp_cdr_path,

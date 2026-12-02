@@ -1,10 +1,10 @@
 import { Loader2 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 
 interface ClienteProofDecisionModalProps {
   open: boolean;
   title: string;
-  description: string;
+  description: ReactNode;
   confirmLabel: string;
   cancelLabel?: string;
   variant?: "approve" | "reject";
@@ -52,7 +52,7 @@ export function ClienteProofDecisionModal({
         <h2 id="proof-decision-title" className="text-lg font-bold text-secondary-blue">
           {title}
         </h2>
-        <p className="mt-2 text-sm text-neutral-600">{description}</p>
+        <div className="mt-2 text-sm text-neutral-600">{description}</div>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <button
             type="button"

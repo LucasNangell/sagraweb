@@ -45,7 +45,6 @@ import {
 } from "../osFilterDefaults";
 import {
   applyOsHomeLocalView,
-  canUseOsHomeLocalView,
   osHomePatchTriggersFetch,
   toOsHomeDatasetFilters,
 } from "../osHomeViewFilters";
@@ -57,6 +56,7 @@ import {
 } from "../savedFilterApply";
 import { useOsFiltersStore } from "../osFiltersStore";
 import { useOsSelectionStore } from "../osSelectionStore";
+import { useOsHomeDebouncedChoices } from "../useOsHomeDebouncedChoices";
 import type { ProvaFichaCorOptions } from "../utils/requisicaoReportUrl";
 import type { OsSearchRow, SavedFilter } from "../types";
 import { OS_HOME_FAST_PAGE_SIZE } from "../types";
@@ -147,22 +147,11 @@ export function OsHomePage() {
   const debouncedAcabamento = useDebouncedValue(filters.acabamento, 450);
   const debouncedObservacao = useDebouncedValue(filters.observacao, 450);
 
-  const debouncedDatasetChoices = useDebouncedValue(
-    {
-      situacao: filters.situacao,
-      setor: filters.setor,
-      prioridade: filters.prioridade,
-      categorias: filters.categorias,
-      maquinas: filters.maquinas,
-      anos: filters.anos,
-    },
-    200,
-  );
-
-  const localViewPending = canUseOsHomeLocalView({
-    ...filters,
-    anos: debouncedDatasetChoices.anos,
-  });
+  const {
+    choices: debouncedDatasetChoices,
+    localViewPending,
+    isChoiceFilterPending,
+  } = useOsHomeDebouncedChoices(filters);
 
   const debouncedTextFilters = useMemo(
     () =>
@@ -283,18 +272,6 @@ export function OsHomePage() {
     localViewPending,
     textBelowMinLength,
   ]);
-
-  const isChoiceFilterPending = useMemo(
-    () =>
-      filters.categorias !== debouncedDatasetChoices.categorias ||
-      filters.maquinas !== debouncedDatasetChoices.maquinas ||
-      filters.anos !== debouncedDatasetChoices.anos ||
-      (!localViewPending &&
-        (filters.situacao !== debouncedDatasetChoices.situacao ||
-          filters.setor !== debouncedDatasetChoices.setor ||
-          filters.prioridade !== debouncedDatasetChoices.prioridade)),
-    [debouncedDatasetChoices, filters, localViewPending],
-  );
 
   const fullQuery = useOsSearch(datasetFilters, true);
   const fastQuery = useOsSearch(fastFilters, true);

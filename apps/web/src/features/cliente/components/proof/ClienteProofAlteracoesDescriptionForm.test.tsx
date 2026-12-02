@@ -1,7 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { ClienteProofAlteracoesDescriptionForm } from "./ClienteProofPortalExtras";
+import {
+  ClienteProofAlteracoesDescriptionForm,
+  primeirosDoisNomes,
+} from "./ClienteProofPortalExtras";
 
 const defaultProps = {
   value: "",
@@ -10,6 +13,14 @@ const defaultProps = {
   onCancel: vi.fn(),
   onExampleFile: vi.fn(),
 };
+
+describe("primeirosDoisNomes", () => {
+  it("mantém até dois nomes e descarta o restante", () => {
+    expect(primeirosDoisNomes("Maria Souza da Silva")).toBe("Maria Souza");
+    expect(primeirosDoisNomes("Ana")).toBe("Ana");
+    expect(primeirosDoisNomes("  João   Pedro  ")).toBe("João Pedro");
+  });
+});
 
 describe("ClienteProofAlteracoesDescriptionForm", () => {
   it("mostra o título do campo de descrição", () => {

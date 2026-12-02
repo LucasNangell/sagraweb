@@ -438,6 +438,8 @@ def list_imposicao_candidatas(
             "situacao": _ultima_situacao(ano, nro),
             "max_slots": max_slots(produto),
             "candidatas": [],
+            "sugestao": [],
+            "slots_sugeridos": [],
         }
 
     situacao = _ultima_situacao(ano, nro)
@@ -479,6 +481,8 @@ def list_imposicao_candidatas(
             "situacao": situacao,
             "max_slots": max_slots(ancora_produto),
             "candidatas": candidatas,
+            "sugestao": [],
+            "slots_sugeridos": [],
         }
 
     # Candidatas: mesmo andamento atual + produto da família.
@@ -556,6 +560,22 @@ def list_imposicao_candidatas(
             }
         )
 
+    from services import papelaria_imposicao_perfil_service as perfil_svc
+
+    cap = max_slots(ancora_produto)
+    perfil_lote = {
+        "slots": {"frente": [{"id": i + 1} for i in range(cap)]},
+        "juntada": {
+            "ativo": True,
+            "regra_tiragem": (
+                "proporcional_mdc" if is_timbrado_a4_offset(ancora_produto) else "iguais"
+            ),
+            "preencher_todos_slots": True,
+            "max_os": None,
+        },
+    }
+    lote = perfil_svc.sugerir_lote(perfil_lote, ancora_tiragem, candidatas)
+
     return {
         "ancora": {
             "ano": ano,
@@ -565,6 +585,8 @@ def list_imposicao_candidatas(
             "label": ancora_label,
         },
         "situacao": situacao,
-        "max_slots": max_slots(ancora_produto),
+        "max_slots": cap,
         "candidatas": candidatas,
+        "sugestao": lote["sugestao"],
+        "slots_sugeridos": lote["slots_sugeridos"],
     }

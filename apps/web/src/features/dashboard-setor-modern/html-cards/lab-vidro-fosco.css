@@ -346,7 +346,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .setor-modern .setor-modern-card[data-model="lab-vidro-fosco"] [data-cm-motion] {
+  .setor-modern:not([data-preview-motion]) .setor-modern-card[data-model="lab-vidro-fosco"] [data-cm-motion] {
     animation: none !important;
   }
 }

@@ -98,7 +98,7 @@ function CardThumb({
       title={label}
       onClick={(e) => onClick(e.currentTarget)}
     >
-      <span className="setor-modern">
+      <span className="setor-modern" data-preview-motion="1">
         <div className="setor-modern-card-motion" data-entry={entryId || undefined}>
           <article
             className="setor-modern-card"

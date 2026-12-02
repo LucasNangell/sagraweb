@@ -179,12 +179,27 @@ export async function fetchPreviaJuntada(
   payload: {
     modelo_id: number;
     variante: ImposicaoVariante;
-    juntada_os: Array<{ ano: number; nro: number }>;
+    juntada_os?: Array<{ ano: number; nro: number }>;
+    slot_os?: Array<{ slot: number; ano: number; nro: number }>;
   },
 ): Promise<PreviaJuntada> {
   return apiFetch<PreviaJuntada>(`/papelaria/os/${ano}/${nro}/imposicao/previa-juntada`, {
     method: "POST",
     headers: JSON_HEADERS,
     body: JSON.stringify(payload),
+  });
+}
+
+export async function refazerImposicaoOs(
+  ano: number,
+  nro: number,
+): Promise<{
+  afetadas: Array<{ ano: number; nro: number }>;
+  situacao: string;
+  job?: { id: number } | null;
+}> {
+  return apiFetch(`/papelaria/os/${ano}/${nro}/imposicao/refazer`, {
+    method: "POST",
+    headers: JSON_HEADERS,
   });
 }

@@ -24,6 +24,7 @@ a = Analysis(
         'numpy',
         'fpdf',
         'pdf_compare_engine',
+        'analise_lab_render_engine',
         'flask',
         'flask_cors',
     ],

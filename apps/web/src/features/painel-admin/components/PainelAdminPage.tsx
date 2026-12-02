@@ -3,6 +3,7 @@ import {
   Columns3,
   ExternalLink,
   KeyRound,
+  Keyboard,
   Monitor,
   Palette,
   RefreshCw,
@@ -58,7 +59,7 @@ import "@/features/configuracoes/components/configuracoesPage.css";
 
 const POLL_MS = 3000;
 
-type AdminTab = "geral" | "colunas" | "visual" | "animacao" | "fonte";
+type AdminTab = "geral" | "colunas" | "visual" | "animacao" | "fonte" | "terminal";
 
 const ADMIN_TABS: Array<{
   id: AdminTab;
@@ -70,6 +71,7 @@ const ADMIN_TABS: Array<{
   { id: "visual", label: "Visual", icon: <Palette className="size-3.5" /> },
   { id: "animacao", label: "Animação", icon: <Sparkles className="size-3.5" /> },
   { id: "fonte", label: "Fonte", icon: <Type className="size-3.5" /> },
+  { id: "terminal", label: "Terminal", icon: <Keyboard className="size-3.5" /> },
 ];
 
 const ROUTE_LABELS: Record<string, string> = {
@@ -312,7 +314,7 @@ export function PainelAdminPage() {
 
   return (
     <div className="configuracoes-page-shell flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="mx-auto flex min-h-0 w-full max-w-none flex-1 flex-col gap-4 px-4 py-4 xl:px-6">
+      <div className="configuracoes-page-scroll mx-auto flex min-h-0 w-full max-w-none flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4 xl:overflow-hidden xl:px-6 xl:[scrollbar-gutter:auto]">
         <header className="configuracoes-page-header shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h1 className="flex items-center gap-2 text-lg font-bold text-slate-800">
@@ -346,7 +348,7 @@ export function PainelAdminPage() {
           </p>
         )}
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_auto_minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(16rem,18rem)_minmax(0,3fr)_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-none grid-cols-1 grid-rows-[auto_auto_auto] gap-4 xl:flex-1 xl:grid-cols-[minmax(16rem,18rem)_minmax(0,3fr)_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)]">
           <aside className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white max-xl:max-h-48 xl:order-1">
             <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-3 py-2">
               <h2 className="text-sm font-semibold text-slate-800">
@@ -464,7 +466,25 @@ export function PainelAdminPage() {
                   </div>
                 </div>
 
-                <div className="configuracoes-page-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
+                <div className="configuracoes-page-scroll min-h-0 flex-none overflow-visible p-4 xl:flex-1 xl:overflow-y-auto xl:overscroll-contain">
+                  <div role="tabpanel" id="painel-admin-panel-terminal" aria-labelledby="painel-admin-tab-terminal" hidden={activeTab !== "terminal"} className="flex flex-col gap-4">
+                    <label className="flex items-center gap-2 text-sm text-slate-800">
+                      <input type="checkbox" checked={config.terminalConsulta?.enabled === true} onChange={(event) => handleConfigChange({ ...configRef.current, terminalConsulta: { titulo: "F1", solicitante: "F2", numero: "F3", ...configRef.current.terminalConsulta, enabled: event.target.checked } })} />
+                      Ativar terminal de consulta no painel setor moderno
+                    </label>
+                    <p className="text-xs text-slate-500">Pressione espaço no painel para abrir. Escolha teclas diferentes para cada filtro.</p>
+                    {([ ["titulo", "Título"], ["solicitante", "Solicitante"], ["numero", "Número da OS / ano"] ] as const).map(([field, label]) => {
+                      const terminal = config.terminalConsulta ?? { enabled: false, titulo: "F1", solicitante: "F2", numero: "F3" };
+                      return <label key={field} className="flex flex-col gap-1 text-xs font-semibold text-slate-700">{label}
+                        <select className="rounded border border-slate-300 px-2 py-1.5 text-sm font-normal" value={terminal[field]} onChange={(event) => {
+                          const value = event.target.value;
+                          const other = (["titulo", "solicitante", "numero"] as const).find((name) => name !== field && terminal[name] === value);
+                          handleConfigChange({ ...configRef.current, terminalConsulta: { ...terminal, ...(other ? { [other]: terminal[field] } : {}), [field]: value } });
+                        }}>{Array.from({ length: 12 }, (_, i) => <option key={i} value={`F${i + 1}`}>F{i + 1}</option>)}</select>
+                      </label>;
+                    })}
+                  </div>
+
                   <div
                     role="tabpanel"
                     id="painel-admin-panel-geral"
@@ -702,7 +722,7 @@ export function PainelAdminPage() {
             )}
           </section>
 
-          <aside className="order-first flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white max-xl:max-h-[40vh] xl:order-3 xl:max-h-none">
+          <aside className="order-first flex h-64 min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white max-xl:max-h-[40vh] xl:order-3 xl:h-auto xl:max-h-none">
             <PainelCardPreview config={config} />
           </aside>
         </div>

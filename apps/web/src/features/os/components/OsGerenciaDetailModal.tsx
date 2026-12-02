@@ -3,6 +3,9 @@ import { cn } from "@sagra/ui";
 import {
   Copy,
   FilePlus,
+  FileText,
+  FolderOpen,
+  FolderInput,
   Link2,
   Loader2,
   Pencil,
@@ -14,6 +17,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { fetchOsVinculos, type SaveOsResponse } from "@/api/os";
+import { useOsPathMutation } from "@/api/hooks/useOsPath";
 import { queryKeys } from "@/api/query-keys";
 import { useAccessControl } from "@/features/auth/useAccessControl";
 import { useAuthStore } from "@/features/auth/authStore";
@@ -38,7 +42,18 @@ import {
   type OsGerenciaModalMode,
 } from "../contextMenuActions";
 import { OsExcluirModal } from "./OsExcluirModal";
-import { OsImpressosMenuButton } from "./OsImpressosMenuButton";
+import { OsPrintModeModal } from "./OsPrintModeModal";
+import { OsPrintFichaModal } from "./OsPrintFichaModal";
+import { openNetworkFolder } from "../osFolderActions";
+import {
+  abrirImpresso,
+  impressoInfo,
+  type ImpressoTipo,
+} from "../utils/impressoReportUrl";
+import type {
+  ProvaFichaCorOptions,
+  RequisicaoPrintMode,
+} from "../utils/requisicaoReportUrl";
 import { OsGerenciaAuditHistoryPanel } from "./OsGerenciaAuditHistoryPanel";
 import { OsSequenciaProducaoTab } from "./OsSequenciaProducaoTab";
 import { OsVinculosEditor } from "./OsVinculosEditor";
@@ -100,6 +115,7 @@ export function OsGerenciaDetailModal({
   const canPrint = can("ctx_imprimir_ficha");
   const canHistorico = can("ctx_detalhes_os");
   const qc = useQueryClient();
+  const pathMutation = useOsPathMutation();
 
   const [editing, setEditing] = useState(false);
   const [mode, setMode] = useState<OsGerenciaModalMode>(EXISTING_MODE);
@@ -112,6 +128,11 @@ export function OsGerenciaDetailModal({
   } | null>(null);
   const [setorModalOpen, setSetorModalOpen] = useState(false);
   const [excluirOpen, setExcluirOpen] = useState(false);
+  const [provaPickerOpen, setProvaPickerOpen] = useState(false);
+  const [printRequest, setPrintRequest] = useState<{
+    mode: RequisicaoPrintMode;
+    provaCor?: ProvaFichaCorOptions;
+  } | null>(null);
 
   const composing = mode.kind !== "existing";
   const formEditable = composing || editing;
@@ -128,18 +149,14 @@ export function OsGerenciaDetailModal({
     queryFn: () => fetchOsVinculos(row!.ano, row!.nr_os),
     enabled: open && row != null && !composing,
   });
-  const showVinculosTab =
-    !composing && (vinculosQuery.data?.length ?? 0) > 0;
+  const showVinculosTab = !composing && (vinculosQuery.data?.length ?? 0) > 0;
   const lock = useOsEditLock({
     ano: row?.ano ?? null,
     id: row?.nr_os ?? null,
     origem: "os_edit",
   });
 
-  const search = useMemo(
-    () => gerenciaSearchForModal(row, mode),
-    [row, mode],
-  );
+  const search = useMemo(() => gerenciaSearchForModal(row, mode), [row, mode]);
 
   const {
     form,
@@ -178,6 +195,8 @@ export function OsGerenciaDetailModal({
       setSection("solicitante");
       setArquivosModal(null);
       setSetorModalOpen(false);
+      setProvaPickerOpen(false);
+      setPrintRequest(null);
     }
   }, [open, lock.release]);
 
@@ -226,7 +245,14 @@ export function OsGerenciaDetailModal({
     setMode(EXISTING_MODE);
     void lock.release();
     onClose();
-  }, [arquivosModal, dirty, formEditable, onClose, resetToSnapshot, lock.release]);
+  }, [
+    arquivosModal,
+    dirty,
+    formEditable,
+    onClose,
+    resetToSnapshot,
+    lock.release,
+  ]);
 
   const finishCompose = useCallback(() => {
     setEditing(false);
@@ -239,13 +265,22 @@ export function OsGerenciaDetailModal({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (provaPickerOpen) {
+          setProvaPickerOpen(false);
+          return;
+        }
+        if (printRequest) {
+          setPrintRequest(null);
+          return;
+        }
+        if (excluirOpen) return;
         e.preventDefault();
         requestClose();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, requestClose]);
+  }, [open, requestClose, provaPickerOpen, printRequest, excluirOpen]);
 
   const handleStartEdit = async () => {
     if (!canEdit) return;
@@ -284,11 +319,6 @@ export function OsGerenciaDetailModal({
     setMode({ kind: "duplicate" });
   };
 
-  const handlePrintFicha = () => {
-    if (!canPrint) return;
-    window.dispatchEvent(new CustomEvent("sagra:os-print-ficha"));
-  };
-
   const applySaveResult = (result: SaveOsResponse) => {
     if (result.status !== "ok") {
       toast.error(result.message || "Erro ao salvar OS.");
@@ -311,8 +341,7 @@ export function OsGerenciaDetailModal({
       const persistId =
         result.id ?? (search.id ? parseInt(search.id, 10) : null);
       const osNum = persistId ?? 0;
-      const showArquivosModal =
-        osNum > 0 && osNum < 5000 && persistAno != null;
+      const showArquivosModal = osNum > 0 && osNum < 5000 && persistAno != null;
       if (showArquivosModal) {
         setArquivosModal({
           ano: persistAno,
@@ -322,15 +351,19 @@ export function OsGerenciaDetailModal({
         });
         return;
       }
-      toast.success(result.message ||
-          `OS salva com sucesso! (OS: ${result.id}/${result.ano})`,);
+      toast.success(
+        result.message ||
+          `OS salva com sucesso! (OS: ${result.id}/${result.ano})`,
+      );
       finishCompose();
       return;
     }
 
     setEditing(false);
-    toast.success(result.message ||
-        `OS salva com sucesso! (OS: ${result.id}/${result.ano})`,);
+    toast.success(
+      result.message ||
+        `OS salva com sucesso! (OS: ${result.id}/${result.ano})`,
+    );
     void lock.release();
   };
 
@@ -388,22 +421,12 @@ export function OsGerenciaDetailModal({
     showFluxoProducao: showFluxoProducaoTab,
     showVinculos: showVinculosTab,
   });
-  const activeLabel =
-    navSections.find((s) => s.id === section)?.label ?? "";
   const title = gerenciaModalTitle(row, mode);
-  const showComposeActions = !composing && !editing;
-  const showExcluir =
-    showComposeActions && mode.kind === "existing" && can("ctx_excluir_os");
-  const badgeLabel = composing
-    ? mode.kind === "duplicate"
-      ? "Cópia"
-      : "Novo"
-    : editing
-      ? "Editando"
-      : "Somente leitura";
-  const badgeEditing = composing || editing;
-  const subtitle =
-    form.val_titulo || (mode.kind === "existing" ? row.titulo : null) || "—";
+  const showExcluir = can("ctx_excluir_os");
+  const solicitante =
+    form.req_solicitante ||
+    (mode.kind === "existing" ? row.solicitante : "") ||
+    "";
 
   return (
     <div
@@ -417,44 +440,24 @@ export function OsGerenciaDetailModal({
       }}
     >
       <div className="relative flex h-[min(84vh,720px)] w-full max-w-[76.8rem] min-w-0 flex-col overflow-hidden rounded-lg border-t-4 border-[#24344D] bg-white shadow-xl">
-        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-sagra-border px-4 py-2.5 sm:px-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3
-                id="os-gerencia-detail-title"
-                className="text-lg font-semibold text-secondary-blue"
-              >
-                {title}
-              </h3>
-              <span
-                className={cn(
-                  "rounded-full px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wide",
-                  badgeEditing
-                    ? "bg-amber-100 text-amber-900"
-                    : "bg-slate-100 text-slate-600",
-                )}
-              >
-                {badgeLabel}
-              </span>
-            </div>
-            <p className="mt-0.5 truncate text-sm text-neutral-600">
-              {subtitle}
+        <header className="flex shrink-0 items-center border-b border-sagra-border">
+          <div className="w-40 shrink-0 px-4 py-2 sm:w-48">
+            <h3
+              id="os-gerencia-detail-title"
+              className="truncate text-lg font-semibold text-secondary-blue"
+              title={title}
+            >
+              {title}
+            </h3>
+            <p
+              className="truncate text-xs text-neutral-600"
+              title={solicitante}
+            >
+              {solicitante || "—"}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={requestClose}
-            className="shrink-0 text-neutral-500 hover:text-neutral-800"
-            aria-label="Fechar"
-            data-testid={homeTestIds.osGerenciaClose}
-          >
-            <X className="size-5" />
-          </button>
-        </header>
-
-        <div className="flex min-h-0 min-w-0 flex-1">
           <nav
-            className="flex w-40 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-sagra-border bg-slate-50/90 p-1.5 sm:w-44"
+            className="flex min-w-0 flex-1 self-stretch gap-1 overflow-x-auto bg-slate-50 p-2"
             aria-label="Seções da OS"
           >
             {navSections.map((item) => {
@@ -466,7 +469,7 @@ export function OsGerenciaDetailModal({
                   onClick={() => setSection(item.id)}
                   data-testid={homeTestIds.osGerenciaSection(item.id)}
                   className={cn(
-                    "rounded-md px-2.5 py-2 text-left text-xs font-semibold transition sm:text-sm",
+                    "shrink-0 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm",
                     active
                       ? "bg-secondary-blue text-white shadow-sm"
                       : "text-slate-700 hover:bg-white hover:text-secondary-blue",
@@ -477,18 +480,184 @@ export function OsGerenciaDetailModal({
                 </button>
               );
             })}
-            {showExcluir ? (
+          </nav>
+          <button
+            type="button"
+            onClick={requestClose}
+            className="mx-2 shrink-0 text-neutral-500 hover:text-neutral-800"
+            aria-label="Fechar"
+            data-testid={homeTestIds.osGerenciaClose}
+          >
+            <X className="size-5" />
+          </button>
+        </header>
+
+        <div className="flex min-h-0 min-w-0 flex-1">
+          <aside
+            className="flex w-40 shrink-0 flex-col gap-3 overflow-y-auto border-r border-sagra-border bg-slate-50/90 p-2 sm:w-48"
+            aria-label="Ações da OS"
+          >
+            {canNovaOs && (
+              <button
+                type="button"
+                onClick={handleStartNovaOs}
+                disabled={formEditable || loading || !!loadError}
+                className="sagra-btn sagra-btn--outline sagra-btn--sm w-[calc(100%-1rem)] self-center !justify-start !whitespace-normal !text-left"
+                data-testid={homeTestIds.osGerenciaNew}
+              >
+                <FilePlus className="size-4 shrink-0" aria-hidden />
+                Nova OS
+              </button>
+            )}
+            {canDuplicarOs && (
+              <button
+                type="button"
+                onClick={handleStartDuplicarOs}
+                disabled={formEditable || loading || !!loadError}
+                className="sagra-btn sagra-btn--outline sagra-btn--sm w-[calc(100%-1rem)] self-center !justify-start !whitespace-normal !text-left"
+                data-testid={homeTestIds.osGerenciaDuplicate}
+              >
+                <Copy className="size-4 shrink-0" aria-hidden />
+                Duplicar OS
+              </button>
+            )}
+            {canVincularOs && (
+              <button
+                type="button"
+                onClick={() =>
+                  window.dispatchEvent(new CustomEvent("sagra:os-vincular"))
+                }
+                disabled={formEditable || loading || !!loadError}
+                className="sagra-btn sagra-btn--outline sagra-btn--sm w-[calc(100%-1rem)] self-center !justify-start !whitespace-normal !text-left"
+                data-testid={homeTestIds.osGerenciaVincular}
+              >
+                <Link2 className="size-4 shrink-0" aria-hidden />
+                Vincular OS
+              </button>
+            )}
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => void handleStartEdit()}
+                disabled={
+                  formEditable || loading || !!loadError || lock.acquiring
+                }
+                className="sagra-btn sagra-btn--secondary sagra-btn--sm w-[calc(100%-1rem)] self-center !justify-start !whitespace-normal !text-left"
+                data-testid={homeTestIds.osGerenciaEdit}
+              >
+                <Pencil className="size-4 shrink-0" aria-hidden />
+                Editar OS
+              </button>
+            )}
+            {showExcluir && (
               <button
                 type="button"
                 onClick={() => setExcluirOpen(true)}
+                disabled={formEditable || loading || !!loadError}
+                className="sagra-btn sagra-btn--danger sagra-btn--sm w-[calc(100%-1rem)] self-center !justify-start !whitespace-normal !text-left"
                 data-testid={homeTestIds.osExcluirOpen}
-                className="mt-auto inline-flex items-center gap-1.5 rounded-md border border-red-200 px-2.5 py-2 text-left text-xs font-semibold text-red-700 transition hover:bg-red-50 sm:text-sm"
               >
                 <Trash2 className="size-4 shrink-0" aria-hidden />
-                Excluir OP
+                Excluir OS
               </button>
-            ) : null}
-          </nav>
+            )}
+            {(can("ctx_abrir_pasta") || can("ctx_mover_pastas")) && (
+              <hr className="my-1 border-sagra-border" />
+            )}
+            {can("ctx_abrir_pasta") && (
+              <button
+                type="button"
+                onClick={() =>
+                  void openNetworkFolder(row, (input) =>
+                    pathMutation.mutateAsync(input),
+                  )
+                }
+                disabled={
+                  formEditable ||
+                  loading ||
+                  !!loadError ||
+                  pathMutation.isPending
+                }
+                className="sagra-btn sagra-btn--outline sagra-btn--sm w-[calc(100%-1rem)] self-center !justify-start !whitespace-normal !text-left"
+              >
+                <FolderOpen className="size-4 shrink-0" aria-hidden />
+                Abrir Pasta
+              </button>
+            )}
+            {can("ctx_mover_pastas") && (
+              <button
+                type="button"
+                onClick={() =>
+                  window.dispatchEvent(new CustomEvent("sagra:os-mover-pastas"))
+                }
+                disabled={formEditable || loading || !!loadError}
+                className="sagra-btn sagra-btn--outline sagra-btn--sm w-[calc(100%-1rem)] self-center !justify-start !whitespace-normal !text-left"
+              >
+                <FolderInput className="size-4 shrink-0" aria-hidden />
+                Mover Pasta
+              </button>
+            )}
+            {(canPrint ||
+              (["boneca_ficha", "boneca_rs", "guia"] as ImpressoTipo[]).some(
+                (tipo) => can(impressoInfo(tipo).permission),
+              )) && <hr className="my-1 border-sagra-border" />}
+            {canPrint && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setPrintRequest({ mode: "normal" })}
+                  disabled={formEditable || loading || !!loadError}
+                  className="sagra-btn sagra-btn--outline sagra-btn--sm w-[calc(100%-1rem)] self-center !justify-start !whitespace-normal !text-left"
+                  data-testid={homeTestIds.osGerenciaPrint}
+                >
+                  <FileText className="size-4 shrink-0" aria-hidden />
+                  Ficha OS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintRequest({ mode: "prova" })}
+                  disabled={formEditable || loading || !!loadError}
+                  className="sagra-btn sagra-btn--outline sagra-btn--sm w-[calc(100%-1rem)] self-center !justify-start !whitespace-normal !text-left"
+                >
+                  <Printer className="size-4 shrink-0" aria-hidden />
+                  Ficha de Prévia
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProvaPickerOpen(true)}
+                  disabled={formEditable || loading || !!loadError}
+                  className="sagra-btn sagra-btn--outline sagra-btn--sm w-[calc(100%-1rem)] self-center !justify-start !whitespace-normal !text-left"
+                >
+                  <Printer className="size-4 shrink-0" aria-hidden />
+                  Ficha de Prova
+                </button>
+              </>
+            )}
+            {(
+              [
+                ["boneca_ficha", "Ficha Boneca"],
+                ["boneca_rs", "RS Boneca"],
+                ["guia", "Guia SECOG/SEDIR"],
+              ] as [ImpressoTipo, string][]
+            ).map(
+              ([tipo, label]) =>
+                can(impressoInfo(tipo).permission) && (
+                  <button
+                    key={tipo}
+                    type="button"
+                    onClick={() =>
+                      abrirImpresso(tipo, [{ ano: row.ano, nro: row.nr_os }])
+                    }
+                    disabled={formEditable || loading || !!loadError}
+                    className="sagra-btn sagra-btn--outline sagra-btn--sm w-[calc(100%-1rem)] self-center !justify-start !whitespace-normal !text-left"
+                    data-testid={homeTestIds.osGerenciaImpresso(tipo)}
+                  >
+                    <FileText className="size-4 shrink-0" aria-hidden />
+                    {label}
+                  </button>
+                ),
+            )}
+          </aside>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <OrcamentoEditorProvider
@@ -501,14 +670,10 @@ export function OsGerenciaDetailModal({
                 mode.kind === "existing"
               }
             >
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 bg-white px-4 py-2">
-                <h4 className="text-sm font-bold text-secondary-blue">
-                  {activeLabel}
-                </h4>
-              </div>
               <div
                 className={cn(
                   "min-h-0 flex-1 overscroll-contain p-3.5 sm:p-4",
+                  formEditable && "pb-24 sm:pb-24",
                   section === "material" ||
                     section === "historico" ||
                     section === "sequencia-producao" ||
@@ -560,120 +725,66 @@ export function OsGerenciaDetailModal({
                     {loadError}
                   </p>
                 ) : (
-                  renderGerenciaSection(section as GerenciaSectionId, sectionProps)
+                  renderGerenciaSection(
+                    section as GerenciaSectionId,
+                    sectionProps,
+                  )
                 )}
               </div>
             </OrcamentoEditorProvider>
           </div>
         </div>
 
-        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-sagra-border bg-slate-50/80 px-4 py-3 sm:px-5">
-          <div className="flex flex-wrap gap-2">
-            {showComposeActions ? (
-              <>
-                {canNovaOs ? (
-                  <button
-                    type="button"
-                    onClick={handleStartNovaOs}
-                    disabled={loading || !!loadError}
-                    className="sagra-btn sagra-btn--outline sagra-btn--sm shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
-                    data-testid={homeTestIds.osGerenciaNew}
-                  >
-                    <FilePlus className="size-4" aria-hidden />
-                    Nova OS
-                  </button>
-                ) : null}
-                {canDuplicarOs ? (
-                  <button
-                    type="button"
-                    onClick={handleStartDuplicarOs}
-                    disabled={loading || !!loadError}
-                    className="sagra-btn sagra-btn--outline sagra-btn--sm shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
-                    data-testid={homeTestIds.osGerenciaDuplicate}
-                  >
-                    <Copy className="size-4" aria-hidden />
-                    Duplicar OS
-                  </button>
-                ) : null}
-                {canVincularOs ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      window.dispatchEvent(new CustomEvent("sagra:os-vincular"))
-                    }
-                    disabled={loading || !!loadError}
-                    className="sagra-btn sagra-btn--outline sagra-btn--sm shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
-                    data-testid={homeTestIds.osGerenciaVincular}
-                  >
-                    <Link2 className="size-4" aria-hidden />
-                    Vincular OS
-                  </button>
-                ) : null}
-                {canPrint ? (
-                  <button
-                    type="button"
-                    onClick={handlePrintFicha}
-                    disabled={loading || !!loadError}
-                    className="sagra-btn sagra-btn--outline sagra-btn--sm shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
-                    data-testid={homeTestIds.osGerenciaPrint}
-                  >
-                    <Printer className="size-4" aria-hidden />
-                    Imprimir Ficha
-                  </button>
-                ) : null}
-                <OsImpressosMenuButton
-                  itens={[{ ano: row.ano, nro: row.nr_os }]}
-                  disabled={loading || !!loadError}
-                />
-              </>
-            ) : null}
+        {formEditable ? (
+          <div
+            role="group"
+            aria-label="Ações de edição da OS"
+            className="absolute bottom-4 right-4 z-10 flex gap-2"
+          >
+            <button
+              type="button"
+              onClick={handleCancelEdit}
+              disabled={saving}
+              className="sagra-btn sagra-btn--danger sagra-btn--md"
+              data-testid={homeTestIds.osGerenciaCancel}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              disabled={saving || setorModalOpen}
+              className="sagra-btn sagra-btn--primary sagra-btn--md"
+              data-testid={homeTestIds.osGerenciaSave}
+            >
+              {saving ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+              ) : (
+                <Save className="size-4" aria-hidden />
+              )}
+              Salvar
+            </button>
           </div>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            {!formEditable ? (
-              <>
-                {canEdit ? (
-                  <button
-                    type="button"
-                    onClick={() => void handleStartEdit()}
-                    disabled={loading || !!loadError || lock.acquiring}
-                    className="sagra-btn sagra-btn--secondary sagra-btn--md shadow-sm transition hover:bg-secondary-blue/90 disabled:opacity-50"
-                    data-testid={homeTestIds.osGerenciaEdit}
-                  >
-                    <Pencil className="size-4" aria-hidden />
-                    Editar
-                  </button>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={handleCancelEdit}
-                  disabled={saving}
-                  className="sagra-btn sagra-btn--danger sagra-btn--md"
-                  data-testid={homeTestIds.osGerenciaCancel}
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSave()}
-                  disabled={saving || setorModalOpen}
-                  className="sagra-btn sagra-btn--primary sagra-btn--md shadow-sm transition hover:bg-primary-green/90 disabled:opacity-60"
-                  data-testid={homeTestIds.osGerenciaSave}
-                >
-                  {saving ? (
-                    <Loader2 className="size-4 animate-spin" aria-hidden />
-                  ) : (
-                    <Save className="size-4" aria-hidden />
-                  )}
-                  Salvar
-                </button>
-              </>
-            )}
-          </div>
-        </footer>
+        ) : null}
       </div>
+
+      <OsPrintModeModal
+        open={provaPickerOpen}
+        provaOnly
+        osLabel={`${row.nr_os}/${row.ano}`}
+        onClose={() => setProvaPickerOpen(false)}
+        onSelect={(printMode, provaCor) => {
+          setProvaPickerOpen(false);
+          setPrintRequest({ mode: printMode, provaCor });
+        }}
+      />
+      <OsPrintFichaModal
+        row={row}
+        open={printRequest != null}
+        mode={printRequest?.mode}
+        provaCor={printRequest?.provaCor}
+        onClose={() => setPrintRequest(null)}
+      />
 
       {excluirOpen ? (
         <OsExcluirModal

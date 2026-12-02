@@ -8,9 +8,42 @@ import {
   resolveDashboardHeading,
   showsAndamentoTime,
 } from "./normalizeConfig";
-import { buildDashboardConfigSignature } from "./utils";
+import { buildDashboardConfigSignature, hashDashboardBoard } from "./utils";
+
+it("preserva a configuração do terminal e assegura teclas distintas", () => {
+  const config = normalizeDashboardConfigFromRemote({ ...DEFAULT_DASHBOARD_CONFIG, terminalConsulta: { enabled: true, titulo: "F7", solicitante: "F7", numero: "inválida" } });
+  expect(config.terminalConsulta).toEqual({ enabled: true, titulo: "F7", solicitante: "F1", numero: "F2" });
+  expect(buildDashboardConfigSignature(config)).not.toBe(buildDashboardConfigSignature(DEFAULT_DASHBOARD_CONFIG));
+  expect(normalizeDashboardConfigFromRemote({ ...config, terminalConsulta: { ...config.terminalConsulta, enabled: false } }).terminalConsulta?.titulo).toBe("F7");
+});
 
 describe("normalizeDashboardColumns", () => {
+  it("preserva e limita a largura das colunas vazias", () => {
+    const columns = normalizeDashboardColumns([
+      { id: "a", spaceAfter: 120 },
+      { id: "b", spaceAfter: 5000 },
+      { id: "c", spaceAfter: -10 },
+      { id: "d", spaceAfter: Number.NaN },
+    ]);
+    expect(columns.map((col) => col.spaceAfter)).toEqual([120, 1000, undefined, undefined]);
+    const config = { ...DEFAULT_DASHBOARD_CONFIG, columns };
+    const changed = { ...config, columns: columns.map((col) => ({ ...col, spaceAfter: undefined })) };
+    expect(buildDashboardConfigSignature(config)).not.toBe(buildDashboardConfigSignature(changed));
+    expect(hashDashboardBoard(columns.map((col) => ({ ...col, items: [] })))).not.toBe(
+      hashDashboardBoard(changed.columns.map((col) => ({ ...col, items: [] }))),
+    );
+  });
+  it("preserva e limita as colunas visuais de cada etapa", () => {
+    const cols = normalizeDashboardColumns([
+      { id: "a", displayColumns: 3 },
+      { id: "b", displayColumns: 8 },
+      { id: "c", displayColumns: -1 },
+      { id: "d", displayColumns: Number.NaN },
+    ]);
+    expect(cols.map((col) => col.displayColumns)).toEqual([3, 5, undefined, undefined]);
+    expect(buildDashboardConfigSignature({ ...DEFAULT_DASHBOARD_CONFIG, columns: cols }))
+      .not.toBe(buildDashboardConfigSignature({ ...DEFAULT_DASHBOARD_CONFIG, columns: cols.map((col) => ({ ...col, displayColumns: undefined })) }));
+  });
   it("preserva fonte inbox e descarta setor da coluna", () => {
     const columns = normalizeDashboardColumns([
       {

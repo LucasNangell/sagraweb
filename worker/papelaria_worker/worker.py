@@ -733,11 +733,28 @@ def _process_job_body(api: PapelariaWorkerApiClient, cfg: WorkerConfig, job: dic
                     raise CorelGenerationError("gang_pdf_path ausente no job.")
                 os.makedirs(os.path.dirname(gang_path) or ".", exist_ok=True)
                 # Expande por slot (Pasta=2 pastas; Timbrado=4).
-                # 1 OS na Pasta → 2 slots → arte duplicada.
+                # Com juntada_slot_map, a ordem das páginas segue a grade da folha.
+                # Sem mapa: 1 OS na Pasta → 2 slots → arte duplicada em bloco.
                 art_by_slot: list[str] = []
-                for item, src in zip(lote, pre_pdfs):
-                    copies = max(1, int(item.get("slots") or 1))
-                    art_by_slot.extend([src] * copies)
+                slot_map = list(job.get("juntada_slot_map") or [])
+                if slot_map:
+                    by_key = {
+                        (int(item["ano"]), int(item["nro"])): src
+                        for item, src in zip(lote, pre_pdfs)
+                    }
+                    for entry in sorted(slot_map, key=lambda e: int(e.get("slot") or 0)):
+                        key = (int(entry["ano"]), int(entry["nro"]))
+                        src = by_key.get(key)
+                        if not src:
+                            raise CorelGenerationError(
+                                f"Slot {entry.get('slot')}: OS {key[1]:05d}/{key[0]} "
+                                "sem PDF pré-impresso no lote."
+                            )
+                        art_by_slot.append(src)
+                else:
+                    for item, src in zip(lote, pre_pdfs):
+                        copies = max(1, int(item.get("slots") or 1))
+                        art_by_slot.extend([src] * copies)
 
                 # Pasta/Timbrado: PDF multipágina com uma arte por slot.
                 # Posição na folha e marcas ficam no JDF Layout (API).

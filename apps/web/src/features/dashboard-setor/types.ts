@@ -10,6 +10,10 @@ export interface DashboardColumnConfig {
   sector?: string;
   /** Se true, coluna não aparece no board quando items.length === 0 */
   hideWhenEmpty?: boolean;
+  /** Quantidade de colunas visuais para esta etapa no painel moderno (1 a 5). */
+  displayColumns?: number;
+  /** Largura, em pixels, da coluna vazia após esta etapa no painel moderno. */
+  spaceAfter?: number;
   /** `inbox` = e-mails não lidos; omitido = andamentos da OS */
   source?: DashboardColumnSource;
   /** Fundo do head desta coluna. Omitido herda `theme.headerBg`. */
@@ -133,6 +137,14 @@ export interface DashboardConfig {
    * Só vale em terminal com chave ativa e permissão de painel tablet no IP.
    */
   cardLaunch?: DashboardCardLaunch;
+  terminalConsulta?: DashboardTerminalConsulta;
+}
+
+export interface DashboardTerminalConsulta {
+  enabled: boolean;
+  titulo: string;
+  solicitante: string;
+  numero: string;
 }
 
 export interface DashboardCardLaunch {

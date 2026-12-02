@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createEmptyGerenciaForm } from "@/features/gerencia/defaults";
@@ -17,6 +23,11 @@ const { allowed } = vi.hoisted(() => ({
 
 const fetchOsVinculos = vi.fn();
 const useDevFeature = vi.fn(() => false);
+const openNetworkFolder = vi.fn();
+
+vi.mock("../osFolderActions", () => ({
+  openNetworkFolder: (...args: unknown[]) => openNetworkFolder(...args),
+}));
 
 vi.mock("@/api/os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/os")>();
@@ -46,16 +57,27 @@ vi.mock("@/api/hooks/useAuxLookups", () => ({
   useSituacoesLookup: () => ({ data: [], isLoading: false }),
 }));
 
+const { acquireLock, releaseLock } = vi.hoisted(() => ({
+  acquireLock: vi.fn(async () => true),
+  releaseLock: vi.fn(async () => undefined),
+}));
+
+const editorState = vi.hoisted(() => ({
+  loading: false,
+  loadError: null as string | null,
+}));
+
 vi.mock("@/features/os/hooks/useOsEditLock", () => ({
   useOsEditLock: () => ({
-    acquire: vi.fn(async () => true),
-    release: vi.fn(async () => undefined),
+    acquire: acquireLock,
+    release: releaseLock,
     acquiring: false,
   }),
 }));
 
 vi.mock("@/features/orcamento/hooks/useOrcamentoEditor", () => ({
-  OrcamentoEditorProvider: ({ children }: { children: React.ReactNode }) => children,
+  OrcamentoEditorProvider: ({ children }: { children: React.ReactNode }) =>
+    children,
 }));
 
 vi.mock("@/features/gerencia/hooks/useGerenciaOsEditor", () => ({
@@ -64,7 +86,7 @@ vi.mock("@/features/gerencia/hooks/useGerenciaOsEditor", () => ({
     update: vi.fn(),
     techSpec: createEmptyTechSpec(),
     handleTechSpecChange: vi.fn(),
-    loading: false,
+    loading: editorState.loading,
     saving: false,
     save: vi.fn(),
     validateForSave: () => true,
@@ -74,7 +96,7 @@ vi.mock("@/features/gerencia/hooks/useGerenciaOsEditor", () => ({
     photoUploading: false,
     fetchDeputadoIfNeeded: vi.fn(),
     uploadSolicitantePhoto: vi.fn(),
-    loadError: null,
+    loadError: editorState.loadError,
     ponto: "1234",
     aux: {
       categorias: [],
@@ -90,17 +112,41 @@ vi.mock("@/features/gerencia/hooks/useGerenciaOsEditor", () => ({
   }),
 }));
 
-vi.mock("@/features/gerencia/components/GerenciaFormSections", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/features/gerencia/components/GerenciaFormSections")>();
-  return {
-    ...actual,
-    renderGerenciaSection: () => <div>seção gerência</div>,
-  };
-});
+vi.mock(
+  "@/features/gerencia/components/GerenciaFormSections",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("@/features/gerencia/components/GerenciaFormSections")
+      >();
+    return {
+      ...actual,
+      renderGerenciaSection: () => <div>seção gerência</div>,
+    };
+  },
+);
 
 vi.mock("./OsVinculosEditor", () => ({
-  OsVinculosEditor: () => <div data-testid="os-vinculos-editor-stub">editor</div>,
+  OsVinculosEditor: () => (
+    <div data-testid="os-vinculos-editor-stub">editor</div>
+  ),
+}));
+
+vi.mock("./OsPrintFichaModal", () => ({
+  OsPrintFichaModal: ({
+    open,
+    mode,
+    provaCor,
+  }: {
+    open: boolean;
+    mode: string;
+    provaCor?: { capa: string; miolo: string };
+  }) =>
+    open ? (
+      <div data-testid="ficha-resultado">
+        {mode}:{provaCor?.capa}:{provaCor?.miolo}
+      </div>
+    ) : null,
 }));
 
 vi.mock("./OsSequenciaProducaoTab", () => ({
@@ -115,7 +161,12 @@ import {
 } from "./OsGerenciaDetailModal";
 import type { OsSearchRow } from "../types";
 
-const row: OsSearchRow = { nr_os: 100, ano: 2026, titulo: "Teste" };
+const row: OsSearchRow = {
+  nr_os: 100,
+  ano: 2026,
+  titulo: "Teste",
+  solicitante: "Maria",
+};
 
 function renderModal() {
   const client = new QueryClient({
@@ -179,15 +230,17 @@ describe("OsGerenciaDetailModal vínculos", () => {
     renderModal();
     expect(screen.getByTestId("os-gerencia-duplicate")).toBeInTheDocument();
     expect(screen.getByTestId("os-gerencia-vincular")).toBeInTheDocument();
-    expect(screen.queryByTestId("os-gerencia-section-vinculos")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("os-gerencia-section-vinculos"),
+    ).not.toBeInTheDocument();
   });
 
   it("mostra a aba Vínculos da OS quando a OS tem vínculo", async () => {
     fetchOsVinculos.mockResolvedValue([{ numero: 200, ano: 2026 }]);
     renderModal();
-    expect(await screen.findByTestId("os-gerencia-section-vinculos")).toHaveTextContent(
-      "Vínculos da OS",
-    );
+    expect(
+      await screen.findByTestId("os-gerencia-section-vinculos"),
+    ).toHaveTextContent("Vínculos da OS");
   });
 });
 
@@ -209,9 +262,9 @@ describe("OsGerenciaDetailModal sequência de produção", () => {
   it("mostra a aba quando a flag de desenvolvimento está ligada", () => {
     useDevFeature.mockReturnValue(true);
     renderModal();
-    expect(screen.getByTestId("os-gerencia-section-sequencia-producao")).toHaveTextContent(
-      "Sequência de produção",
-    );
+    expect(
+      screen.getByTestId("os-gerencia-section-sequencia-producao"),
+    ).toHaveTextContent("Sequência de produção");
   });
 });
 
@@ -233,9 +286,9 @@ describe("OsGerenciaDetailModal fluxo de produção", () => {
   it("mostra a aba quando a flag fluxo_producao está ligada", () => {
     useDevFeature.mockImplementation((id: string) => id === "fluxo_producao");
     renderModal();
-    expect(screen.getByTestId("os-gerencia-section-fluxo-producao")).toHaveTextContent(
-      "Fluxo de Produção",
-    );
+    expect(
+      screen.getByTestId("os-gerencia-section-fluxo-producao"),
+    ).toHaveTextContent("Fluxo de Produção");
   });
 });
 
@@ -253,16 +306,182 @@ describe("OsGerenciaDetailModal Excluir OP", () => {
     expect(screen.queryByTestId("os-excluir-open")).not.toBeInTheDocument();
   });
 
-  it("mostra Excluir OP no fim da barra lateral com a permissão", () => {
+  it("mostra Excluir OS na barra lateral com a permissão", () => {
     allowed.add("ctx_excluir_os");
     try {
       renderModal();
       const botao = screen.getByTestId("os-excluir-open");
-      expect(botao).toHaveTextContent("Excluir OP");
-      const nav = screen.getByRole("navigation", { name: "Seções da OS" });
-      expect(nav.lastElementChild).toBe(botao);
+      expect(botao).toHaveTextContent("Excluir OS");
+      expect(
+        screen.getByRole("complementary", { name: "Ações da OS" }),
+      ).toContainElement(botao);
     } finally {
       allowed.delete("ctx_excluir_os");
     }
+  });
+});
+
+describe("ações da barra lateral", () => {
+  beforeEach(() => {
+    fetchOsVinculos.mockResolvedValue([]);
+    useDevFeature.mockReturnValue(false);
+  });
+
+  it.each([
+    { loading: true, loadError: null },
+    { loading: false, loadError: "Erro ao carregar OS" },
+  ])("desabilita todas as ações durante carregamento ou erro", (state) => {
+    const extra = [
+      "ctx_excluir_os",
+      "ctx_abrir_pasta",
+      "ctx_mover_pastas",
+      "ctx_imprimir_boneca_ficha",
+      "ctx_imprimir_boneca_rs",
+      "ctx_imprimir_guia",
+    ];
+    extra.forEach((permission) => allowed.add(permission));
+    Object.assign(editorState, state);
+    try {
+      renderModal();
+      const aside = screen.getByRole("complementary", { name: "Ações da OS" });
+      expect(within(aside).getAllByRole("button")).toHaveLength(13);
+      within(aside)
+        .getAllByRole("button")
+        .forEach((button) => expect(button).toBeDisabled());
+    } finally {
+      Object.assign(editorState, { loading: false, loadError: null });
+      extra.forEach((permission) => allowed.delete(permission));
+    }
+  });
+
+  it("organiza ações e abas, respeitando permissões e sem checklist", () => {
+    const extra = [
+      "ctx_excluir_os",
+      "ctx_abrir_pasta",
+      "ctx_mover_pastas",
+      "ctx_imprimir_boneca_ficha",
+      "ctx_imprimir_boneca_rs",
+      "ctx_imprimir_guia",
+    ];
+    extra.forEach((permission) => allowed.add(permission));
+    try {
+      renderModal();
+      const aside = screen.getByRole("complementary", { name: "Ações da OS" });
+      expect(
+        within(aside)
+          .getAllByRole("button")
+          .map((button) => button.textContent),
+      ).toEqual([
+        "Nova OS",
+        "Duplicar OS",
+        "Vincular OS",
+        "Editar OS",
+        "Excluir OS",
+        "Abrir Pasta",
+        "Mover Pasta",
+        "Ficha OS",
+        "Ficha de Prévia",
+        "Ficha de Prova",
+        "Ficha Boneca",
+        "RS Boneca",
+        "Guia SECOG/SEDIR",
+      ]);
+      expect(aside.querySelectorAll("hr")).toHaveLength(2);
+      expect(
+        screen.getByRole("navigation", { name: "Seções da OS" }),
+      ).toContainElement(screen.getByTestId("os-gerencia-section-solicitante"));
+      const header = screen
+        .getByTestId("os-gerencia-root")
+        .querySelector("header");
+      expect(header).toContainElement(
+        screen.getByRole("navigation", { name: "Seções da OS" }),
+      );
+      expect(screen.queryByText("Somente leitura")).not.toBeInTheDocument();
+      expect(header).toHaveTextContent("OS 100/2026");
+      expect(header).toHaveTextContent("Maria");
+    } finally {
+      extra.forEach((permission) => allowed.delete(permission));
+    }
+  });
+
+  it("mantém todas as ações visíveis e desabilitadas durante a edição", async () => {
+    const extra = [
+      "ctx_excluir_os",
+      "ctx_abrir_pasta",
+      "ctx_mover_pastas",
+      "ctx_imprimir_boneca_ficha",
+      "ctx_imprimir_boneca_rs",
+      "ctx_imprimir_guia",
+    ];
+    extra.forEach((permission) => allowed.add(permission));
+    try {
+      renderModal();
+      const aside = screen.getByRole("complementary", { name: "Ações da OS" });
+      const buttons = within(aside).getAllByRole("button");
+      fireEvent.click(screen.getByRole("button", { name: "Editar OS" }));
+      await waitFor(() =>
+        expect(screen.getByTestId("os-gerencia-save")).toBeInTheDocument(),
+      );
+      expect(within(aside).getAllByRole("button")).toEqual(buttons);
+      buttons.forEach((button) => expect(button).toBeDisabled());
+      expect(screen.queryByText("Editando")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("os-gerencia-cancel"));
+      buttons.forEach((button) => expect(button).toBeEnabled());
+    } finally {
+      extra.forEach((permission) => allowed.delete(permission));
+    }
+  });
+
+  it("envia as ações de pasta e impressos para os fluxos existentes", () => {
+    const extra = [
+      "ctx_abrir_pasta",
+      "ctx_mover_pastas",
+      "ctx_imprimir_boneca_ficha",
+      "ctx_imprimir_boneca_rs",
+      "ctx_imprimir_guia",
+    ];
+    extra.forEach((permission) => allowed.add(permission));
+    const move = vi.fn();
+    const impressos = vi.fn();
+    window.addEventListener("sagra:os-mover-pastas", move);
+    window.addEventListener("sagra:os-impresso", impressos);
+    try {
+      renderModal();
+      fireEvent.click(screen.getByRole("button", { name: "Abrir Pasta" }));
+      expect(openNetworkFolder).toHaveBeenCalledWith(row, expect.any(Function));
+      fireEvent.click(screen.getByRole("button", { name: "Mover Pasta" }));
+      expect(move).toHaveBeenCalledOnce();
+      for (const [label, tipo] of [
+        ["Ficha Boneca", "boneca_ficha"],
+        ["RS Boneca", "boneca_rs"],
+        ["Guia SECOG/SEDIR", "guia"],
+      ]) {
+        fireEvent.click(screen.getByRole("button", { name: label }));
+        expect(impressos.mock.lastCall?.[0].detail).toEqual({
+          tipo,
+          itens: [{ ano: 2026, nro: 100 }],
+        });
+      }
+    } finally {
+      window.removeEventListener("sagra:os-mover-pastas", move);
+      window.removeEventListener("sagra:os-impresso", impressos);
+      extra.forEach((permission) => allowed.delete(permission));
+    }
+  });
+
+  it("abre a ficha, a prévia e a prova com as cores selecionadas", () => {
+    renderModal();
+    fireEvent.click(screen.getByRole("button", { name: "Ficha OS" }));
+    expect(screen.getByTestId("ficha-resultado")).toHaveTextContent("normal");
+    fireEvent.click(screen.getByRole("button", { name: "Ficha de Prévia" }));
+    expect(screen.getByTestId("ficha-resultado")).toHaveTextContent("prova");
+    fireEvent.click(screen.getByRole("button", { name: "Ficha de Prova" }));
+    const picker = screen.getByTestId("os-print-root");
+    const pb = within(picker).getAllByLabelText("PB");
+    fireEvent.click(pb[0]!);
+    fireEvent.click(within(picker).getByRole("button", { name: "OK" }));
+    expect(screen.getByTestId("ficha-resultado")).toHaveTextContent(
+      "prova_ficha:pb:",
+    );
   });
 });

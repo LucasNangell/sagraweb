@@ -245,7 +245,7 @@ function localPreviewMock(): Connect.NextHandleFunction {
         });
         return;
       }
-      return sendJson(res, { groups: stationGroups });
+      return sendJson(res, { groups: stationGroups, identityGroups: true });
     }
     const groupMatch = url.match(/^\/api\/letreiro\/groups\/(\d+)$/);
     if (groupMatch) {

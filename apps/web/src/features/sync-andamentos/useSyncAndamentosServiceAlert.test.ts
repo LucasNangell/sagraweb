@@ -1,9 +1,19 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 
-import { useSyncAndamentosServiceAlert } from "./useSyncAndamentosServiceAlert";
+import {
+  SYNC_ANDAMENTOS_STATUS_POLL_MS,
+  useSyncAndamentosServiceAlert,
+} from "./useSyncAndamentosServiceAlert";
 
 const fetchMock = vi.fn();
+const THREE_MINUTES_MS = 180_000;
+
+async function advance(ms = 0) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
 
 vi.mock("./api", () => ({
   fetchSyncAndamentosServiceStatus: () => fetchMock(),
@@ -12,7 +22,7 @@ vi.mock("./api", () => ({
 describe("useSyncAndamentosServiceAlert", () => {
   beforeEach(() => {
     fetchMock.mockReset();
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   });
 
   afterEach(() => {
@@ -31,9 +41,58 @@ describe("useSyncAndamentosServiceAlert", () => {
 
     const { result } = renderHook(() => useSyncAndamentosServiceAlert());
 
-    await waitFor(() => {
-      expect(result.current).toBe(true);
-    });
+    await advance();
+    expect(result.current).toBe(true);
+  });
+
+  it("aguarda mais de três minutos de alertas consecutivos e limpa ao normalizar", async () => {
+    fetchMock.mockResolvedValue({ alert: true });
+    const { result } = renderHook(() =>
+      useSyncAndamentosServiceAlert(true, THREE_MINUTES_MS),
+    );
+
+    await advance();
+    expect(result.current).toBe(false);
+
+    await advance(THREE_MINUTES_MS);
+    expect(result.current).toBe(false);
+
+    await advance(SYNC_ANDAMENTOS_STATUS_POLL_MS);
+    expect(result.current).toBe(true);
+
+    fetchMock.mockResolvedValue({ alert: false });
+    await advance(SYNC_ANDAMENTOS_STATUS_POLL_MS);
+    expect(result.current).toBe(false);
+  });
+
+  it("reinicia a contagem quando a sincronização normaliza entre falhas", async () => {
+    fetchMock.mockResolvedValue({ alert: true });
+    const { result } = renderHook(() =>
+      useSyncAndamentosServiceAlert(true, THREE_MINUTES_MS),
+    );
+
+    await advance(THREE_MINUTES_MS - SYNC_ANDAMENTOS_STATUS_POLL_MS);
+    fetchMock.mockResolvedValueOnce({ alert: false });
+    await advance(SYNC_ANDAMENTOS_STATUS_POLL_MS);
+
+    await advance(THREE_MINUTES_MS + SYNC_ANDAMENTOS_STATUS_POLL_MS);
+    expect(result.current).toBe(false);
+
+    await advance(SYNC_ANDAMENTOS_STATUS_POLL_MS);
+    expect(result.current).toBe(true);
+  });
+
+  it("reinicia a contagem quando uma consulta fica sem resposta", async () => {
+    fetchMock.mockResolvedValue({ alert: true });
+    const { result } = renderHook(() =>
+      useSyncAndamentosServiceAlert(true, THREE_MINUTES_MS),
+    );
+
+    await advance(THREE_MINUTES_MS - SYNC_ANDAMENTOS_STATUS_POLL_MS);
+    fetchMock.mockRejectedValueOnce(new Error("network"));
+    await advance(2 * SYNC_ANDAMENTOS_STATUS_POLL_MS);
+
+    expect(result.current).toBe(false);
   });
 
   it("não liga alerta quando a API falha", async () => {
@@ -41,9 +100,8 @@ describe("useSyncAndamentosServiceAlert", () => {
 
     const { result } = renderHook(() => useSyncAndamentosServiceAlert());
 
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalled();
-    });
+    await advance();
+    expect(fetchMock).toHaveBeenCalled();
     expect(result.current).toBe(false);
   });
 

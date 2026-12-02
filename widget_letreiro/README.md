@@ -43,6 +43,10 @@ Config local: `%APPDATA%\SagraLetreiro\config.json`. Log: `%LOCALAPPDATA%\SagraL
 
 ## Administração: ações do client
 
+Na aba Computadores, alterne entre as listas de computadores e de usuários. Cada computador aparece uma vez pelo nome da máquina, e cada usuário aparece uma vez pelo username do Windows (sem diferenciar maiúsculas ou o prefixo de domínio). Nome e setor acompanham o usuário. As sessões existentes continuam disponíveis para selecionar uma combinação específica.
+
+Ao criar ou salvar um grupo, a lista escolhida determina seus membros: computadores acompanham as sessões online da máquina, e usuários acompanham as sessões online da conta em qualquer máquina. Grupos antigos continuam apontando para as combinações salvas até serem alterados. Na linha do terminal, quatro cliques rápidos no marcador `C:\>` (ou `PS>`) exibem as ações do client. A API do servidor deve ser atualizada antes do painel para permitir salvar esses grupos e dados de usuário.
+
 Na aba Computadores, selecione uma única estação online. A coluna ao lado da lista consulta as janelas dessa sessão e permite maximizar, minimizar, alternar tela cheia sem bordas, trazer ao topo e solicitar fechamento. O fechamento usa a solicitação normal do aplicativo, que pode pedir para salvar documentos; não encerra o processo à força. HWND, PID, início do processo e sessão são conferidos antes de cada ação. O Windows pode impedir alterações em aplicativos com privilégio maior ou negar a mudança de foco.
 
 Print de tela captura a área de trabalho no instante solicitado, com horário e ampliação no painel. O canal admite até 650 KB por imagem: é priorizado PNG sem perdas na resolução original; se não couber, usa JPEG na resolução original e reduz a resolução quando necessário para manter uma qualidade mínima. A captura é manual; trocar de estação limpa os dados exibidos. Os resultados seguem o histórico administrativo de jobs existente, inclusive sua persistência no servidor; não são gravados no armazenamento do navegador. A captura em maior qualidade exige a atualização da API e do aplicativo da estação capturada.

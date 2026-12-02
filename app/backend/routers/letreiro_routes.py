@@ -187,6 +187,7 @@ class InstanceProfilePut(BaseModel):
     target_user: str = Field(alias="targetUser")
     nome: str = ""
     setor: str = ""
+    by_user: bool = Field(default=False, alias="byUser")
 
 
 class LetreiroSettingsPut(BaseModel):
@@ -464,9 +465,11 @@ def _normalize_members(members: list[JobTarget] | None) -> list[tuple[str, str]]
     for item in members or []:
         host_name = _clip(item.host_name, 128)
         windows_user = _clip(item.windows_user, 128)
-        if not host_name or not windows_user:
+        if not host_name and not windows_user:
             continue
-        key = (host_name.lower(), windows_user.lower())
+        if windows_user and not normalize_windows_sam(windows_user):
+            raise HTTPException(status_code=400, detail="Usuário do grupo inválido.")
+        key = (host_name.lower(), normalize_windows_sam(windows_user))
         if key in seen:
             continue
         seen.add(key)
@@ -544,7 +547,7 @@ def _collect_run_targets(body: CommandRunBody) -> list[tuple[str, str]]:
         windows_user = _clip(user, 128)
         if not host_name or not windows_user:
             return
-        key = (host_name.lower(), windows_user.lower())
+        key = (host_name.lower(), normalize_windows_sam(windows_user))
         if key in seen:
             return
         seen.add(key)
@@ -565,10 +568,32 @@ def _collect_run_targets(body: CommandRunBody) -> list[tuple[str, str]]:
         seen_groups.add(group_id)
         group_ids.append(group_id)
 
+    dynamic_members: list[tuple[str, str]] = []
     for group_id in group_ids:
         _load_group(group_id)
         for member in _list_group_members(group_id):
-            add(member.get("hostName"), member.get("windowsUser"))
+            host = member.get("hostName") or ""
+            user = member.get("windowsUser") or ""
+            if host and user:
+                add(host, user)
+            elif host or user:
+                dynamic_members.append((host, user))
+
+    if dynamic_members:
+        rows = db.execute_query("SELECT HostName, WindowsUser, LastSeen FROM tabLetreiroInstancia")
+        now = datetime.now()
+        for row in rows or []:
+            seen_at = _as_datetime(row.get("LastSeen"))
+            if not seen_at or (now - seen_at) > timedelta(seconds=ONLINE_SECONDS):
+                continue
+            host = row.get("HostName") or ""
+            user = row.get("WindowsUser") or ""
+            if any(
+                (member_host and member_host.lower() == host.strip().lower())
+                or (member_user and normalize_windows_sam(member_user) == normalize_windows_sam(user))
+                for member_host, member_user in dynamic_members
+            ):
+                add(host, user)
 
     if body.all_online:
         rows = db.execute_query(
@@ -716,15 +741,23 @@ def list_instances(
     )
     now = datetime.now()
     items = []
+    user_profiles: dict[str, tuple[str, str]] = {}
+    for row in rows or []:
+        sam = normalize_windows_sam(row.get("WindowsUser"))
+        nome = row.get("Nome") or ""
+        setor = row.get("Setor") or ""
+        if sam and sam not in user_profiles and (nome or setor):
+            user_profiles[sam] = (nome, setor)
     for row in rows or []:
         seen = _as_datetime(row.get("LastSeen"))
         online = bool(seen and (now - seen) <= timedelta(seconds=ONLINE_SECONDS))
+        nome, setor = user_profiles.get(normalize_windows_sam(row.get("WindowsUser")), ("", ""))
         items.append(
             {
                 "hostName": row.get("HostName") or "",
                 "windowsUser": row.get("WindowsUser") or "",
-                "nome": row.get("Nome") or "",
-                "setor": row.get("Setor") or "",
+                "nome": nome,
+                "setor": setor,
                 "version": row.get("Version") or "",
                 "ponto": row.get("Ponto") or "",
                 "lastSeen": row.get("LastSeen"),
@@ -755,6 +788,26 @@ def put_instance_profile(
     )
     if not rows:
         raise HTTPException(status_code=404, detail="Instância não encontrada.")
+    if body.by_user:
+        sam = normalize_windows_sam(target)
+        if not sam:
+            raise HTTPException(status_code=400, detail="Usuário inválido.")
+        instances = db.execute_query("SELECT HostName, WindowsUser FROM tabLetreiroInstancia")
+        targets = [
+            (row.get("HostName"), row.get("WindowsUser"))
+            for row in instances or []
+            if normalize_windows_sam(row.get("WindowsUser")) == sam
+        ]
+
+        def update_user_profiles(cursor):
+            for target_host, target_user in targets:
+                cursor.execute(
+                    "UPDATE tabLetreiroInstancia SET Nome = %s, Setor = %s WHERE HostName = %s AND WindowsUser = %s",
+                    (_clip(body.nome, 128), _clip(body.setor, 128), target_host, target_user),
+                )
+
+        db.execute_transaction([update_user_profiles])
+        return {"status": "ok"}
     db.execute_query(
         """
         UPDATE tabLetreiroInstancia
@@ -829,7 +882,7 @@ def list_groups(
         _serialize_group(row, _list_group_members(_row_int(row, "Id") or 0))
         for row in rows or []
     ]
-    return {"groups": groups}
+    return {"groups": groups, "identityGroups": True}
 
 
 @router.post("/groups")

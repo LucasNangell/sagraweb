@@ -44,15 +44,18 @@ describe("layout do admin de painéis", () => {
     expect(cardsCss).toContain("min-height: 95px");
   });
 
-  it("rola só a coluna central de configurações", () => {
+  it("permite rolar a página em telas menores e a coluna central no desktop", () => {
     expect(page).toContain('variant="admin"');
     expect(page).not.toContain("dashboard-setor-page");
     expect(page).toMatch(
       /aside className="flex min-h-0 flex-col overflow-hidden[\s\S]*Exibindo agora/,
     );
     expect(page).toContain(
-      "configuracoes-page-scroll min-h-0 flex-1 overflow-y-auto",
+      "configuracoes-page-scroll mx-auto flex min-h-0 w-full max-w-none flex-1 flex-col gap-4 overflow-y-auto",
     );
+    expect(page).toContain("xl:overflow-hidden");
+    expect(page).toContain("grid min-h-0 flex-none grid-cols-1 grid-rows-[auto_auto_auto]");
+    expect(page).toContain("configuracoes-page-scroll min-h-0 flex-none overflow-visible p-4 xl:flex-1 xl:overflow-y-auto");
   });
 
   it("abre cada painel listado em janela espelhada", () => {

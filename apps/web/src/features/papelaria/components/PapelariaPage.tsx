@@ -1,8 +1,16 @@
 import { useEffect, useState } from "react";
 import { cn } from "@sagra/ui";
 
+import { toast } from "@/components/ui/toastStore";
 import { OsFolderBrowserModal } from "@/features/os/components/OsFolderBrowserModal";
+import { OsPrintFichaModal } from "@/features/os/components/OsPrintFichaModal";
+import { OsPrintModeModal } from "@/features/os/components/OsPrintModeModal";
+import { useOsSelectionStore } from "@/features/os/osSelectionStore";
 import type { OsSearchRow } from "@/features/os/types";
+import type {
+  ProvaFichaCorOptions,
+  RequisicaoPrintMode,
+} from "@/features/os/utils/requisicaoReportUrl";
 
 import { sameOsRow } from "../papelariaSelection";
 import { setPapelariaNavigationContext } from "../papelariaSession";
@@ -16,9 +24,14 @@ export function PapelariaPage() {
   /** Só preenche o formulário/visualização após clique na lista de SPs. */
   const [selected, setSelected] = useState<OsSearchRow | null>(null);
   const [formHost, setFormHost] = useState<HTMLDivElement | null>(null);
-  const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>("lista");
   const [folderBrowserOpen, setFolderBrowserOpen] = useState(false);
+  const [printModePickerOpen, setPrintModePickerOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [printMode, setPrintMode] = useState<RequisicaoPrintMode>("normal");
+  const [provaCorOptions, setProvaCorOptions] = useState<
+    ProvaFichaCorOptions | undefined
+  >(undefined);
 
   useEffect(() => {
     const onFolder = () => {
@@ -28,6 +41,26 @@ export function PapelariaPage() {
     window.addEventListener("sagra:os-folder-browser", onFolder);
     return () =>
       window.removeEventListener("sagra:os-folder-browser", onFolder);
+  }, [selected]);
+
+  useEffect(() => {
+    const onPrintPicker = () => {
+      const fromStore = useOsSelectionStore.getState().selected;
+      const row = selected ?? fromStore;
+      if (!row) {
+        toast.warning("Selecione uma SP.");
+        return;
+      }
+      if (!sameOsRow(selected, row)) {
+        setPapelariaNavigationContext({ nr_os: row.nr_os, ano: row.ano });
+        setSelected(row as OsSearchRow);
+        setMobilePane("trabalho");
+      }
+      setPrintModePickerOpen(true);
+    };
+    window.addEventListener("sagra:os-print-ficha", onPrintPicker);
+    return () =>
+      window.removeEventListener("sagra:os-print-ficha", onPrintPicker);
   }, [selected]);
 
   const osId = selected ? String(selected.nr_os) : null;
@@ -93,7 +126,6 @@ export function PapelariaPage() {
             mobilePane !== "lista" && "max-md:hidden",
           )}
         >
-          {/* Lista no topo; andamentos + formulário no meio; ações na base. */}
           <PapelariaSpList
             selected={selected}
             onSelect={handleSelectFromList}
@@ -110,11 +142,6 @@ export function PapelariaPage() {
               data-testid="papelaria-form-host"
             />
           </div>
-          <div
-            ref={setActionsHost}
-            className="flex shrink-0 empty:hidden"
-            data-testid="papelaria-actions-host"
-          />
         </div>
         <div
           className={cn(
@@ -127,7 +154,6 @@ export function PapelariaPage() {
             osId={osId}
             osAno={osAno}
             formHost={formHost}
-            actionsHost={actionsHost}
             dockForm
           />
         </div>
@@ -137,6 +163,29 @@ export function PapelariaPage() {
         row={selected}
         open={folderBrowserOpen}
         onClose={() => setFolderBrowserOpen(false)}
+      />
+
+      <OsPrintModeModal
+        open={printModePickerOpen}
+        osLabel={selected ? `${selected.nr_os}/${selected.ano}` : undefined}
+        onClose={() => setPrintModePickerOpen(false)}
+        onSelect={(mode, provaCor) => {
+          setPrintMode(mode);
+          setProvaCorOptions(mode === "prova_ficha" ? provaCor : undefined);
+          setPrintModePickerOpen(false);
+          setPrintOpen(true);
+        }}
+      />
+
+      <OsPrintFichaModal
+        row={selected}
+        open={printOpen}
+        mode={printMode}
+        provaCor={provaCorOptions}
+        onClose={() => {
+          setPrintOpen(false);
+          setProvaCorOptions(undefined);
+        }}
       />
     </div>
   );

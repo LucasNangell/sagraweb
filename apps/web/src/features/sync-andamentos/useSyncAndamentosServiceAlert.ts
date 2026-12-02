@@ -8,7 +8,10 @@ import {
 /** Intervalo de poll do status SCM do sync andamentos. */
 export const SYNC_ANDAMENTOS_STATUS_POLL_MS = 10_000;
 
-export function useSyncAndamentosServiceAlert(enabled = true): boolean {
+export function useSyncAndamentosServiceAlert(
+  enabled = true,
+  alertDelayMs = 0,
+): boolean {
   const [alert, setAlert] = useState(false);
 
   useEffect(() => {
@@ -19,19 +22,35 @@ export function useSyncAndamentosServiceAlert(enabled = true): boolean {
 
     let cancelled = false;
     let timer: number | null = null;
+    let polling = false;
+    let firstAlertAt: number | null = null;
 
     const poll = async () => {
-      if (cancelled || document.hidden) {
+      if (cancelled || document.hidden || polling) {
         return;
       }
+      polling = true;
       try {
         const status: SyncAndamentosServiceStatus =
           await fetchSyncAndamentosServiceStatus();
-        if (!cancelled) {
-          setAlert(Boolean(status.alert));
+        if (cancelled || document.hidden) {
+          return;
+        }
+        if (!status.alert) {
+          firstAlertAt = null;
+          setAlert(false);
+          return;
+        }
+
+        const now = performance.now();
+        firstAlertAt ??= now;
+        if (alertDelayMs === 0 || now - firstAlertAt > alertDelayMs) {
+          setAlert(true);
         }
       } catch {
-        /* Falha de rede não força alerta — só alert:true da API. */
+        firstAlertAt = null;
+      } finally {
+        polling = false;
       }
     };
 
@@ -51,9 +70,11 @@ export function useSyncAndamentosServiceAlert(enabled = true): boolean {
     });
 
     const onVisibility = () => {
-      if (!document.hidden) {
-        void poll();
+      if (document.hidden) {
+        firstAlertAt = null;
+        return;
       }
+      void poll();
     };
     document.addEventListener("visibilitychange", onVisibility);
 
@@ -64,7 +85,7 @@ export function useSyncAndamentosServiceAlert(enabled = true): boolean {
       }
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [enabled]);
+  }, [enabled, alertDelayMs]);
 
   return alert;
 }

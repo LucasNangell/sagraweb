@@ -226,6 +226,7 @@ export async function criarPapelariaImposicaoJob(payload: {
   variante?: "digital" | "offset";
   imposicao_config?: Record<string, unknown>;
   juntada_os?: Array<{ ano: number; nro: number }>;
+  slot_os?: Array<{ slot: number; ano: number; nro: number }>;
 }): Promise<PapelariaJob> {
   return apiFetch<PapelariaJob>(
     `/papelaria/os/${payload.ano}/${payload.nro}/imposicao`,

@@ -441,6 +441,7 @@
 .setor-modern-lane-content {
   flex: 1;
   min-height: 0;
+  container-type: inline-size;
   overflow-y: auto;
   overflow-x: clip;
   display: flex;
@@ -453,6 +454,43 @@
 .setor-modern-lane-content:focus-visible {
   outline-offset: -3px;
   border-radius: 8px;
+}
+.setor-modern-lane-single,
+.setor-modern-lane-columns {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.setor-modern-lane-single {
+  display: flex;
+  flex-direction: column;
+}
+.setor-modern-lane-columns {
+  display: grid;
+  gap: var(--sm-board-gap, clamp(0.5rem, 1vw, 1.5rem));
+}
+.setor-modern-lane-columns > .setor-modern-lane-content {
+  min-width: 0;
+}
+.setor-modern-lane-columns > .setor-modern-lane-content:last-child {
+  margin-bottom: var(--sm-group-footer-height, 80px);
+}
+.setor-modern-lane-footer-grouped {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: calc((100% - (var(--sm-lane-columns) - 1) * var(--sm-board-gap, clamp(0.5rem, 1vw, 1.5rem))) / var(--sm-lane-columns));
+}
+.setor-modern-board[data-columns][data-grouped="1"] {
+  grid-template-columns: repeat(var(--sm-board-columns), minmax(130px, 1fr)) !important;
+  overflow-x: auto !important;
+  overflow-y: hidden;
+}
+.setor-modern-board[data-columns][data-spaced="1"] {
+  grid-template-columns: var(--sm-board-tracks) !important;
+  column-gap: 0 !important;
+  overflow-x: auto !important;
+  overflow-y: hidden;
 }
 .setor-modern-card {
   position: relative;
@@ -1122,6 +1160,7 @@
   }
 
   .setor-modern-board[data-columns] {
+    --sm-board-gap: 0.2rem;
     display: grid !important;
     grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)) !important;
     grid-auto-rows: minmax(0, 1fr) !important;
@@ -1131,6 +1170,7 @@
   }
 
   .setor-modern-lane {
+    --sm-group-footer-height: 25px;
     flex: none;
     min-width: 0;
     max-width: none;
@@ -1241,6 +1281,10 @@
     display: none !important;
   }
 
+  .setor-modern-lane-footer.setor-modern-lane-footer-grouped {
+    display: block !important;
+  }
+
   .setor-modern-lane-header > div:first-child {
     display: flex !important;
     justify-content: center;
@@ -1263,9 +1307,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .setor-modern *,
-  .setor-modern *::before,
-  .setor-modern *::after {
+  .setor-modern:not([data-preview-motion]) *,
+  .setor-modern:not([data-preview-motion]) *::before,
+  .setor-modern:not([data-preview-motion]) *::after {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;

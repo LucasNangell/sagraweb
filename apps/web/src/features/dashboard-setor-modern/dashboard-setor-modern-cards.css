@@ -27,6 +27,12 @@
   gap: 0;
 }
 
+.painel-card-preview .setor-modern-board[data-grouped="1"],
+.painel-card-preview .setor-modern-board[data-spaced="1"] {
+  display: grid;
+  overflow-x: auto;
+}
+
 .painel-card-preview .setor-modern-lane {
   flex: 1;
   min-height: 0;
@@ -43,7 +49,7 @@
   font-size: calc(1.05rem * var(--sm-column-font-scale, 1));
 }
 
-.painel-card-preview .setor-modern-board .setor-modern-card-top h3 {
+.painel-card-preview.setor-modern .setor-modern-board .setor-modern-card .setor-modern-card-top h3 {
   font-size: calc(
     clamp(1rem, 12cqi, 2.2rem) * var(--sm-title-scale, var(--sm-font-scale, 1))
   );
@@ -100,7 +106,7 @@
   border-radius: 14px;
 }
 
-.painel-card-model-thumb .setor-modern-card:not([data-model]) {
+.painel-card-model-thumb .setor-modern-card:not([data-model]):not([data-highlight]) {
   animation: none;
   background: #f8fafc;
   border-color: #e2e8f0;
@@ -109,6 +115,15 @@
 
 .painel-card-model-thumb .setor-modern-card:not([data-model]) h3 {
   color: #334155;
+}
+
+/* As prévias exibem continuamente uma entrada que no painel real ocorre uma vez. */
+.painel-live-preview .setor-modern-card-motion[data-entry],
+.painel-live-preview .setor-modern-card-motion[data-entry]::after,
+.painel-live-preview .setor-modern-card-motion[data-entry="fx-stagger"] .setor-modern-card-top h3,
+.painel-live-preview .setor-modern-card-motion[data-entry="fx-stagger"] .setor-modern-situation,
+.painel-live-preview .setor-modern-card[data-model="lab-vidro-fosco"] [data-cm-motion="entry"] {
+  animation-iteration-count: infinite;
 }
 
 /* Miniaturas de animação usam card escuro (realce fica visível) e repetem. */
@@ -181,7 +196,7 @@
   }
 }
 
-.painel-card-preview .setor-modern-board .setor-modern-situation {
+.painel-card-preview.setor-modern .setor-modern-board .setor-modern-card .setor-modern-situation {
   font-size: calc(
     clamp(14px, 8cqi, 28px) * var(--sm-situation-scale, var(--sm-font-scale, 1))
   );
@@ -193,36 +208,50 @@
   font-family: var(--sm-font-family, Inter, ui-sans-serif, system-ui, sans-serif);
 }
 
-.setor-modern-board .setor-modern-card-top h3 {
-  font-family: inherit;
+/* A tipografia escolhida no painel prevalece sobre a fonte nativa dos efeitos. */
+.setor-modern .setor-modern-board .setor-modern-card,
+.setor-modern .setor-modern-board .setor-modern-card .setor-modern-card-top h3,
+.setor-modern .setor-modern-board .setor-modern-card .setor-modern-situation,
+.setor-modern .setor-modern-board .setor-modern-card .setor-modern-card-author,
+.setor-modern .setor-modern-board .setor-modern-card .setor-modern-timer-value,
+.setor-modern .setor-modern-board .setor-modern-card .setor-modern-timer-label {
+  font-family: var(--sm-font-family, Inter, ui-sans-serif, system-ui, sans-serif);
+}
+
+.setor-modern .setor-modern-board .setor-modern-card .setor-modern-card-top h3 {
   letter-spacing: var(--sm-letter-spacing, -0.045em);
   font-size: calc(
     clamp(1rem, 2.5vw, 5rem) * var(--sm-title-scale, var(--sm-font-scale, 1))
   );
 }
 
-.setor-modern-board .setor-modern-situation {
+.setor-modern .setor-modern-board .setor-modern-card .setor-modern-situation {
   font-size: calc(
     clamp(18px, 5.4cqi, 50px) * var(--sm-situation-scale, var(--sm-font-scale, 1))
   );
 }
 
-.setor-modern-board .setor-modern-card-author {
+.setor-modern .setor-modern-board .setor-modern-card .setor-modern-card-author {
   font-size: calc(
     clamp(13px, 3.7cqi, 32px) * var(--sm-author-scale, var(--sm-font-scale, 1))
   );
 }
 
-.setor-modern-board .setor-modern-timer-value {
+.setor-modern .setor-modern-board .setor-modern-card .setor-modern-timer-value {
   font-size: calc(
     clamp(18px, 4.8cqi, 44px) * var(--sm-timer-scale, var(--sm-font-scale, 1))
   );
 }
 
-.setor-modern-board .setor-modern-timer-label {
+.setor-modern .setor-modern-board .setor-modern-card .setor-modern-timer-label {
   font-size: calc(
     clamp(11px, 3.2cqi, 27px) * var(--sm-timer-scale, var(--sm-font-scale, 1))
   );
+}
+
+/* O modelo especial também usa a largura da coluna para as fontes do card. */
+.setor-modern .setor-modern-board .setor-modern-card[data-model="lab-vidro-fosco"] .mx-card {
+  container-type: normal;
 }
 
 .setor-modern .setor-modern-card[data-title-color="1"] .setor-modern-card-top h3 {
@@ -759,7 +788,7 @@
 /* --- Seção 5: entradas 1x no wrapper --- */
 
 .setor-modern-card-motion[data-entry]:not([data-entry="none"])
-  > .setor-modern-card:not([data-model]) {
+  > .setor-modern-card:not([data-model]):not([data-highlight]) {
   animation: none;
 }
 
@@ -1020,21 +1049,21 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .setor-modern-card-motion[data-entry] {
+  .setor-modern:not([data-preview-motion]) .setor-modern-card-motion[data-entry] {
     animation: none !important;
   }
-  .setor-modern-card-motion[data-entry]::after,
-  .setor-modern-card-motion[data-entry] h3,
-  .setor-modern-card-motion[data-entry] .setor-modern-situation {
+  .setor-modern:not([data-preview-motion]) .setor-modern-card-motion[data-entry]::after,
+  .setor-modern:not([data-preview-motion]) .setor-modern-card-motion[data-entry] h3,
+  .setor-modern:not([data-preview-motion]) .setor-modern-card-motion[data-entry] .setor-modern-situation {
     animation: none !important;
   }
-  .setor-modern .setor-modern-card[data-model],
-  .setor-modern .setor-modern-card[data-highlight] {
+  .setor-modern:not([data-preview-motion]) .setor-modern-card[data-model],
+  .setor-modern:not([data-preview-motion]) .setor-modern-card[data-highlight] {
     animation: none !important;
   }
-  .setor-modern .setor-modern-card[data-model]::before,
-  .setor-modern .setor-modern-card[data-highlight]::after,
-  .setor-modern .setor-modern-card[data-highlight] .setor-modern-card-top h3 {
+  .setor-modern:not([data-preview-motion]) .setor-modern-card[data-model]::before,
+  .setor-modern:not([data-preview-motion]) .setor-modern-card[data-highlight]::after,
+  .setor-modern:not([data-preview-motion]) .setor-modern-card[data-highlight] .setor-modern-card-top h3 {
     animation: none !important;
   }
 }

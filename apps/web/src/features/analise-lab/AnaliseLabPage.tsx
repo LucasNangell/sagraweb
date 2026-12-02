@@ -11,7 +11,14 @@ import {
   RefreshCw,
   ScanSearch,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { fetchOsVersions } from "@/api/analise";
 import {
@@ -48,6 +55,7 @@ import type {
 } from "@/api/provaWeb";
 import { countPdfPagesInFolder } from "@/features/analise/pdfPageCount";
 import type { ProblemaPadrao } from "@/features/analise/types";
+import { startAnaliseLabRender } from "./analiseLabLocalRender";
 import { versionNeedsCapaMioloPrompt } from "@/features/analise/versionPdfClassify";
 import { ProvaWebViewerShell } from "@/features/prova-web/ProvaWebViewerShell";
 import logoUrl from "@/logo.png";
@@ -390,6 +398,29 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
 
   const pages = manifestQuery.data?.pages ?? [];
   const labWarnings = manifestQuery.data?.labWarnings ?? [];
+  const resolveLabPageUrl = useCallback(
+    (page: number) => {
+      const meta = pages.find((p) => p.page === page);
+      return analiseLabPageUrl(
+        ano,
+        osId,
+        page,
+        manifestQuery.data?.cacheKey,
+        {
+          rev: meta?.rev ?? null,
+          view: viewPrefs.pageImageMode,
+        },
+      );
+    },
+    [ano, manifestQuery.data?.cacheKey, osId, pages, viewPrefs.pageImageMode],
+  );
+  const browsePrefs = useMemo(
+    () => ({
+      ...BROWSE_VIEW_PREFS,
+      pageImageMode: viewPrefs.pageImageMode,
+    }),
+    [viewPrefs.pageImageMode],
+  );
   const pageIndex = pageNumberToIndex(pages, currentPage);
   const activeInspectPage = pages.find((p) => p.page === currentPage) ?? pages[0];
   const cropJson = (session?.cropJson as ProvaWebCropJson | null | undefined) ?? null;
@@ -439,6 +470,15 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     queryClient.removeQueries({ queryKey: ["analise-lab-manifest", ano, osId] });
   };
 
+  const kickoffClientRender = async () => {
+    setOptimisticGenerating(true);
+    try {
+      await startAnaliseLabRender(ano, osId);
+    } finally {
+      invalidate();
+    }
+  };
+
   const handleGenerate = async (payload: SaveAnaliseLabPayload) => {
     setActionBusy(true);
     setActionError(null);
@@ -455,6 +495,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       });
       setOptimisticGenerating(true);
       invalidate();
+      await kickoffClientRender();
     } catch (err) {
       setOptimisticGenerating(false);
       setPickerOpen(true);
@@ -478,7 +519,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     setActionBusy(true);
     setActionError(null);
     try {
-      const res = await patchAnaliseLabCrop(ano, osId, {
+      await patchAnaliseLabCrop(ano, osId, {
         crop: payload.crop,
         scope: payload.scope,
         path: payload.path,
@@ -489,14 +530,13 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       });
       setCropOpen(false);
       setOptimisticGenerating(true);
-      if (!res.partial) {
-        queryClient.removeQueries({ queryKey: ["analise-lab-manifest", ano, osId] });
-      } else {
-        void queryClient.invalidateQueries({
-          queryKey: ["analise-lab-manifest", ano, osId],
-        });
-      }
+      // Mantém o manifesto: páginas intocadas continuam visíveis; dirty
+      // atualizam via rev por página após o job.
+      void queryClient.invalidateQueries({
+        queryKey: ["analise-lab-manifest", ano, osId],
+      });
       invalidate();
+      await kickoffClientRender();
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Erro ao aplicar o crop.",
@@ -1588,13 +1628,14 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                 <button
                   type="button"
                   disabled={actionBusy}
-                  onClick={() => {
+                      onClick={() => {
                     void (async () => {
                       setActionBusy(true);
                       try {
                         await reprocessAnaliseLab(ano, osId);
                         setOptimisticGenerating(true);
                         invalidate();
+                        await kickoffClientRender();
                       } catch (err) {
                         setActionError(
                           err instanceof Error
@@ -1806,14 +1847,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                         pages={pages}
                         pageTarget={{ page: currentPage, nonce: pageNonce }}
                         onPageChange={(page) => setCurrentPage(page)}
-                        resolveUrl={(page) =>
-                          analiseLabPageUrl(
-                            ano,
-                            osId,
-                            page,
-                            manifestQuery.data.cacheKey,
-                          )
-                        }
+                        resolveUrl={resolveLabPageUrl}
                         marks={marks}
                         tool={tool}
                         edge={edge}
@@ -1951,14 +1985,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                           pages={pages}
                           pageTarget={{ page: currentPage, nonce: pageNonce }}
                           onPageChange={(page) => setCurrentPage(page)}
-                          resolveUrl={(page) =>
-                            analiseLabPageUrl(
-                              ano,
-                              osId,
-                              page,
-                              manifestQuery.data.cacheKey,
-                            )
-                          }
+                          resolveUrl={resolveLabPageUrl}
                           marks={folhearMarks}
                           tool="select"
                           edge={edge}
@@ -1971,8 +1998,13 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                           markTools={markToolsProps}
                           hideMarkOptions
                           hideViewAids
-                          prefs={BROWSE_VIEW_PREFS}
-                          onPrefsChange={() => undefined}
+                          prefs={browsePrefs}
+                          onPrefsChange={(next) =>
+                            setViewPrefs((prev) => ({
+                              ...prev,
+                              pageImageMode: next.pageImageMode,
+                            }))
+                          }
                           stageGutterRight={balloonGutter}
                           renderStageOverlay={(ctx) => (
                             <AnaliseLabBalloonLayer
@@ -2011,14 +2043,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                         ano={ano}
                         osId={osId}
                         manifest={manifestQuery.data}
-                        buildPageUrl={(page) =>
-                          analiseLabPageUrl(
-                            ano,
-                            osId,
-                            page,
-                            manifestQuery.data.cacheKey,
-                          )
-                        }
+                        buildPageUrl={resolveLabPageUrl}
                         stageGutterRight={balloonGutter}
                         pageBleedFraction={bleedFraction}
                         renderPageOverlay={renderPageOverlay}

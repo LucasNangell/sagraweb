@@ -5,9 +5,10 @@ import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional
 
 import asyncio
-from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from database import db
+from services.printq_monitor_store import database_snapshot
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -637,3 +638,11 @@ async def websocket_jobs(websocket: WebSocket):
         logger.info("WebSocket disconnected")
     except Exception as e:
         logger.error(f"WebSocket fatal error: {e}")
+
+
+@router.get("/gravacao/printq")
+def gravacao_printq(request: Request):
+    permissions = getattr(request.state, "sagra_permissions", None) or {}
+    if not permissions.get("sb_gravacao"):
+        raise HTTPException(status_code=403, detail="Permissão de gravação necessária.")
+    return database_snapshot()

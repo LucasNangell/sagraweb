@@ -12,13 +12,18 @@ import { NotificationCenter } from "@/features/support/components/NotificationCe
 import { homeTestIds } from "@/lib/testId";
 import logoUrl from "@/logo.png";
 
+const SYNC_ALERT_DELAY_MS = 3 * 60_000;
+
 export function Header() {
   const navigate = useNavigate();
   const confirm = useConfirm();
   const { can } = useAccessControl();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
-  const syncAndamentosAlert = useSyncAndamentosServiceAlert();
+  const syncAndamentosAlert = useSyncAndamentosServiceAlert(
+    true,
+    SYNC_ALERT_DELAY_MS,
+  );
   const [restarting, setRestarting] = useState(false);
   const canRestartSystem = can("sb_reiniciar_sistema");
 

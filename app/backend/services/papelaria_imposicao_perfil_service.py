@@ -18,6 +18,7 @@ e finalização usem exatamente o mesmo caminho de código que já funciona.
 from __future__ import annotations
 
 import copy
+import itertools
 import math
 from typing import Any, Optional
 
@@ -848,6 +849,28 @@ def capacidade_juntada(perfil: dict[str, Any]) -> int:
     return max(1, cap)
 
 
+def _base_slots_proporcional(
+    tiragens: list[int],
+    *,
+    regra: str,
+) -> tuple[list[int], int, int]:
+    """Retorna (base_slots, unit, folhas) sem preencher a capacidade."""
+    if regra == "iguais":
+        if len(set(tiragens)) != 1:
+            raise ValueError("As tiragens das OSs juntadas devem ser iguais.")
+        base = [1] * len(tiragens)
+        return base, tiragens[0], tiragens[0]
+    if regra == "proporcional_mdc":
+        unit = tiragens[0]
+        for n in tiragens[1:]:
+            unit = math.gcd(unit, n)
+        base = [n // unit for n in tiragens]
+        return base, unit, unit
+    # livre
+    folhas = max(tiragens)
+    return [1] * len(tiragens), folhas, folhas
+
+
 def alocar_slots(perfil: dict[str, Any], tiragens: list[Any]) -> dict[str, Any]:
     """Distribui os slots da frente entre as OSs do lote (âncora primeiro)."""
     if not tiragens:
@@ -863,22 +886,7 @@ def alocar_slots(perfil: dict[str, Any], tiragens: list[Any]) -> dict[str, Any]:
     regra = junt.get("regra_tiragem") or "iguais"
     preencher = bool(junt.get("preencher_todos_slots"))
 
-    if regra == "iguais":
-        if len(set(nums)) != 1:
-            raise ValueError("As tiragens das OSs juntadas devem ser iguais.")
-        base = [1] * len(nums)
-        folhas = nums[0]
-        unit = nums[0]
-    elif regra == "proporcional_mdc":
-        unit = nums[0]
-        for n in nums[1:]:
-            unit = math.gcd(unit, n)
-        base = [n // unit for n in nums]
-        folhas = unit
-    else:  # livre
-        base = [1] * len(nums)
-        folhas = max(nums)
-        unit = folhas
+    base, unit, folhas = _base_slots_proporcional(nums, regra=regra)
 
     if sum(base) > capacidade:
         raise ValueError(
@@ -894,6 +902,85 @@ def alocar_slots(perfil: dict[str, Any], tiragens: list[Any]) -> dict[str, Any]:
         "max_slots": capacidade,
         "max_os": max_os,
         "regra": regra,
+    }
+
+
+def sugerir_lote(
+    perfil: dict[str, Any],
+    tiragem_ancora: Any,
+    candidatas: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """
+    Escolhe o subconjunto de candidatas que melhor fecha a folha.
+
+    Prioriza a sobra da base proporcional (antes de duplicar slots na âncora):
+    sobra 0 vence sobra 1; em empate, prefere mais OSs aguardando juntada.
+    """
+    ancora = _positive_int(tiragem_ancora)
+    capacidade = len((perfil.get("slots") or {}).get("frente") or [])
+    if capacidade < 1:
+        return {"sugestao": [], "slots_sugeridos": [], "tiragens": [ancora]}
+    junt = perfil.get("juntada") or {}
+    if not junt.get("ativo"):
+        alloc = alocar_slots(perfil, [ancora])
+        return {"sugestao": [], "slots_sugeridos": alloc["slots"], "tiragens": [ancora]}
+
+    max_os = capacidade_juntada(perfil)
+    regra = junt.get("regra_tiragem") or "iguais"
+    max_companheiras = max(0, min(max_os - 1, capacidade - 1, len(candidatas)))
+
+    indexed: list[tuple[int, dict[str, Any], int]] = []
+    for i, cand in enumerate(candidatas):
+        try:
+            indexed.append((i, cand, _positive_int(cand.get("tiragem"))))
+        except ValueError:
+            continue
+
+    if regra == "iguais":
+        escolhidas: list[tuple[int, dict[str, Any], int]] = []
+        for item in indexed:
+            if item[2] != ancora:
+                continue
+            escolhidas.append(item)
+            if len(escolhidas) >= max_companheiras:
+                break
+        tiragens = [ancora] + [t for _, _, t in escolhidas]
+        alloc = alocar_slots(perfil, tiragens)
+        return {
+            "sugestao": [{"ano": int(c["ano"]), "nro": int(c["nro"])} for _, c, _ in escolhidas],
+            "slots_sugeridos": alloc["slots"],
+            "tiragens": tiragens,
+        }
+
+    melhor: Optional[tuple[tuple[int, int, tuple[int, ...]], list[tuple[int, dict[str, Any], int]]]] = None
+    for k in range(0, max_companheiras + 1):
+        for combo in itertools.combinations(indexed, k):
+            tiragens = [ancora] + [t for _, _, t in combo]
+            try:
+                base, _unit, _folhas = _base_slots_proporcional(tiragens, regra=regra)
+            except ValueError:
+                continue
+            soma = sum(base)
+            if soma > capacidade:
+                continue
+            sobra = capacidade - soma
+            # Menor sobra; depois mais OSs (menos repetição da âncora); depois ordem estável.
+            chave = (sobra, -len(tiragens), tuple(i for i, _, _ in combo))
+            if melhor is None or chave < melhor[0]:
+                melhor = (chave, list(combo))
+
+    escolhidas = melhor[1] if melhor else []
+    tiragens = [ancora] + [t for _, _, t in escolhidas]
+    try:
+        alloc = alocar_slots(perfil, tiragens)
+    except ValueError:
+        alloc = alocar_slots(perfil, [ancora])
+        escolhidas = []
+        tiragens = [ancora]
+    return {
+        "sugestao": [{"ano": int(c["ano"]), "nro": int(c["nro"])} for _, c, _ in escolhidas],
+        "slots_sugeridos": alloc["slots"],
+        "tiragens": tiragens,
     }
 
 
@@ -1142,6 +1229,133 @@ def slots_para_lote(perfil: dict[str, Any], n_slots: int) -> list[dict[str, Any]
         item["pagina"] = i + 1
         out.append(item)
     return out
+
+
+def layout_grade_juntada(perfil: dict[str, Any]) -> dict[str, Any]:
+    """Geometria da folha/grade para a prévia operacional (sem editor admin)."""
+    grade = perfil.get("grade") or {}
+    cols = max(1, int(grade.get("colunas") or 1))
+    rows = max(1, int(grade.get("linhas") or 1))
+    frente = sorted((perfil.get("slots") or {}).get("frente") or [], key=lambda s: int(s.get("id") or 0))
+    capacidade = len(frente) if frente else cols * rows
+    celulas: list[dict[str, Any]] = []
+    for i, slot in enumerate(frente[:capacidade] if frente else []):
+        col = slot.get("col")
+        row = slot.get("row")
+        if col is None or row is None:
+            col = i % cols
+            row = i // cols
+        celulas.append(
+            {
+                "index": i,
+                "id": int(slot.get("id") or i + 1),
+                "col": int(col),
+                "row": int(row),
+            }
+        )
+    if not celulas:
+        for i in range(capacidade):
+            celulas.append({"index": i, "id": i + 1, "col": i % cols, "row": i // cols})
+    folha = folha_mm(perfil) or (0.0, 0.0)
+    return {
+        "capacidade": capacidade,
+        "colunas": cols,
+        "linhas": rows,
+        "folha_mm": {"largura": float(folha[0]), "altura": float(folha[1])},
+        "celulas": celulas,
+    }
+
+
+def validar_slot_os(
+    perfil: dict[str, Any],
+    *,
+    ancora_ano: int,
+    ancora_nro: int,
+    slot_os: list[dict[str, Any]],
+    tiragens_por_os: dict[tuple[int, int], int],
+) -> dict[str, Any]:
+    """
+    Valida o mapa slot→OS e devolve lote + alocação.
+
+    Contagens por OS devem coincidir com ``alocar_slots`` do conjunto
+    (âncora primeiro, demais na ordem da primeira aparição na folha).
+    """
+    capacidade = len((perfil.get("slots") or {}).get("frente") or [])
+    if capacidade < 1:
+        raise ValueError("Perfil sem slots na frente.")
+    junt = perfil.get("juntada") or {}
+    preencher = bool(junt.get("preencher_todos_slots"))
+    if not slot_os:
+        raise ValueError("Informe o mapa de slots (slot_os).")
+
+    by_slot: dict[int, tuple[int, int]] = {}
+    for item in slot_os:
+        try:
+            idx = int(item.get("slot"))
+            oa = int(item.get("ano"))
+            on = int(item.get("nro"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Entrada de slot_os inválida.") from exc
+        if idx < 0 or idx >= capacidade:
+            raise ValueError(f"Slot {idx} fora da capacidade ({capacidade}).")
+        if idx in by_slot:
+            raise ValueError(f"Slot {idx} repetido no mapa.")
+        by_slot[idx] = (oa, on)
+
+    if preencher and len(by_slot) != capacidade:
+        raise ValueError(f"Preencha todos os {capacidade} slots da folha.")
+    if not by_slot:
+        raise ValueError("Nenhum slot preenchido.")
+
+    ancora_key = (int(ancora_ano), int(ancora_nro))
+    if ancora_key not in by_slot.values():
+        raise ValueError("A OS âncora deve ocupar ao menos um slot.")
+
+    ordered_slots = sorted(by_slot.keys())
+    slot_map = [
+        {"slot": idx, "ano": by_slot[idx][0], "nro": by_slot[idx][1]}
+        for idx in ordered_slots
+    ]
+
+    seen: list[tuple[int, int]] = []
+    for idx in ordered_slots:
+        key = by_slot[idx]
+        if key not in seen:
+            seen.append(key)
+    if seen[0] != ancora_key:
+        seen = [ancora_key] + [k for k in seen if k != ancora_key]
+
+    max_os = capacidade_juntada(perfil) if junt.get("ativo") else 1
+    if len(seen) > max_os:
+        raise ValueError(f"Máximo de {max_os} OS(s) na juntada deste produto.")
+
+    counts = {k: 0 for k in seen}
+    for idx in ordered_slots:
+        counts[by_slot[idx]] += 1
+
+    tiragens: list[int] = []
+    for key in seen:
+        if key not in tiragens_por_os:
+            raise ValueError(f"Tiragem ausente para OS {key[1]:05d}/{key[0]}.")
+        tiragens.append(int(tiragens_por_os[key]))
+
+    slots_info = alocar_slots(perfil, tiragens)
+    expected = [int(s) for s in slots_info["slots"]]
+    actual = [counts[k] for k in seen]
+    if actual != expected:
+        raise ValueError(
+            "Distribuição de slots incompatível com as tiragens: "
+            f"esperado {expected} para {[f'{k[1]:05d}' for k in seen]}, "
+            f"recebido {actual}."
+        )
+
+    return {
+        "slot_map": slot_map,
+        "lote": [{"ano": a, "nro": n} for a, n in seen],
+        "tiragens": tiragens,
+        "slots_info": slots_info,
+        "counts": {f"{a}-{n}": counts[(a, n)] for a, n in seen},
+    }
 
 
 def pipeline_para(perfil: dict[str, Any]) -> str:

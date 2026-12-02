@@ -12,6 +12,13 @@ import type {
   DashboardTheme,
 } from "./types";
 
+export const DASHBOARD_SPACE_AFTER_MAX = 1000;
+
+export function normalizeDashboardSpaceAfter(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 0;
+  return Math.min(DASHBOARD_SPACE_AFTER_MAX, Math.max(0, Math.round(value)));
+}
+
 function normalizeColumn(
   col: Partial<DashboardColumnConfig>,
   index: number,
@@ -20,12 +27,18 @@ function normalizeColumn(
   const isInbox = col.source === INBOX_COLUMN_SOURCE;
   const headerBg = asThemeColor(col.headerBg);
   const headerBg2 = asThemeColor(col.headerBg2);
+  const count = typeof col.displayColumns === "number" && Number.isFinite(col.displayColumns)
+    ? Math.min(5, Math.max(1, Math.floor(col.displayColumns)))
+    : 1;
+  const spaceAfter = normalizeDashboardSpaceAfter(col.spaceAfter);
   return {
     id: col.id || `col_${index + 1}`,
     title: col.title || `Coluna ${index + 1}`,
     statuses: Array.isArray(col.statuses) ? col.statuses : [],
     ...(sector && !isInbox ? { sector } : {}),
     ...(col.hideWhenEmpty === true ? { hideWhenEmpty: true } : {}),
+    ...(count > 1 ? { displayColumns: count } : {}),
+    ...(spaceAfter > 0 ? { spaceAfter } : {}),
     ...(isInbox ? { source: INBOX_COLUMN_SOURCE } : {}),
     ...(headerBg ? { headerBg } : {}),
     ...(headerBg && headerBg2 ? { headerBg2 } : {}),
@@ -134,6 +147,19 @@ export function normalizeDashboardConfigFromRemote(
   );
   const headerTitle = normalizeDashboardHeaderTitle(parsed.headerTitle);
   const cardLaunch = normalizeDashboardCardLaunch(parsed.cardLaunch);
+  const rawTerminal = parsed.terminalConsulta;
+  const defaults = ["F1", "F2", "F3"];
+  const used = new Set<string>();
+  const keys = [rawTerminal?.titulo, rawTerminal?.solicitante, rawTerminal?.numero].map((key) => {
+    const value = typeof key === "string" && /^F(?:[1-9]|1[0-2])$/.test(key) && !used.has(key)
+      ? key : defaults.find((candidate) => !used.has(candidate)) ?? "F1";
+    used.add(value);
+    return value;
+  });
+  const terminalConsulta = rawTerminal ? {
+    enabled: rawTerminal.enabled === true,
+    titulo: keys[0]!, solicitante: keys[1]!, numero: keys[2]!,
+  } : undefined;
   return {
     sector:
       parsed.sector ||
@@ -148,5 +174,6 @@ export function normalizeDashboardConfigFromRemote(
     ...(notificationSound ? { notificationSound } : {}),
     ...(notificationSounds ? { notificationSounds } : {}),
     ...(cardLaunch ? { cardLaunch } : {}),
+    ...(terminalConsulta ? { terminalConsulta } : {}),
   };
 }

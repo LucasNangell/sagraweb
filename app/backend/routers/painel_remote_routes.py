@@ -216,6 +216,7 @@ def list_instances(_session: SessionData = Depends(_require_admin)):
 
 
 @router.put("/api/admin/painel/instances/{client_id}")
+@router.post("/api/admin/painel/instances/{client_id}/atualizar")
 def put_instance(
     client_id: str,
     body: PainelInstancePut,
@@ -244,6 +245,7 @@ def put_instance(
 
 
 @router.put("/api/admin/painel/config/{client_id}")
+@router.post("/api/admin/painel/config/{client_id}/atualizar")
 def put_config(
     client_id: str,
     body: PainelConfigPut,

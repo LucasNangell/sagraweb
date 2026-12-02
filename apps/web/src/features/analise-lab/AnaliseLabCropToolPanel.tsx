@@ -228,8 +228,8 @@ export function AnaliseLabCropToolPanel({
               isCapaContext && showCover
                 ? (capa.crop ?? emptyCropSides())
                 : crop;
-            const applyScope: AnaliseLabCropScope =
-              isCapaContext && showCover ? "component" : scope;
+            // Respeita o escopo escolhido pelo usuário (não força component na capa).
+            const applyScope: AnaliseLabCropScope = scope;
             // Só envia capa no contexto capa, ou se layout/lombada/crop da capa
             // mudaram de fato (normalizado). Enviar capa em todo apply do miolo
             // fazia o backend cair em regen completa.

@@ -31,6 +31,10 @@ corel_visible: false
 job_timeout_sec: 300
 max_retries: 3
 kill_corel_on_timeout: false
+# CorelDRAW fica aberto (oculto) por N s após leitura/geração para o próximo
+# trabalho (economiza ~4 s). Se alguém abrir o Corel nesse intervalo, o worker
+# solta a instância sem fechá-la. 0 = fecha logo após cada trabalho.
+corel_keep_warm_sec: 90
 
 load_balance_enabled: true
 max_cpu_percent: 75

@@ -203,6 +203,21 @@ export type SlotResolvido = {
 
 /* ---- Diálogo da página Papelaria ---- */
 
+export type ImposicaoGradeCelula = {
+  index: number;
+  id: number;
+  col: number;
+  row: number;
+};
+
+export type ImposicaoGradeLayout = {
+  capacidade: number;
+  colunas: number;
+  linhas: number;
+  folha_mm?: { largura: number; altura: number };
+  celulas: ImposicaoGradeCelula[];
+};
+
 export type VarianteOpcao = {
   disponivel: boolean;
   fonte: "perfil" | "configuracao_antiga" | null;
@@ -213,6 +228,7 @@ export type VarianteOpcao = {
   erros: string[];
   /** Ex.: PDF da OS só com a frente → "será gerado só frente". */
   aviso?: string | null;
+  layout?: ImposicaoGradeLayout;
 };
 
 export type JuntadaCandidata = {
@@ -225,13 +241,21 @@ export type JuntadaCandidata = {
   total_slots_com_ancora?: number;
 };
 
+export type JuntadaSugestao = { ano: number; nro: number };
+
+export type SlotOsRef = { slot: number; ano: number; nro: number };
+
 export type JuntadaOpcoes = {
   ancora?: { ano: number; nro: number; produto?: string; tiragem?: number; label?: string };
   situacao?: string;
   max_slots?: number;
   max_os?: number;
   regra?: RegraTiragem | null;
+  layout?: ImposicaoGradeLayout;
   candidatas: JuntadaCandidata[];
+  /** OSs companheiras sugeridas para fechar a folha (sem a âncora). */
+  sugestao?: JuntadaSugestao[];
+  slots_sugeridos?: number[];
 };
 
 export type ImposicaoVariantesResponse = {
@@ -242,5 +266,12 @@ export type ImposicaoVariantesResponse = {
 };
 
 export type PreviaJuntada =
-  | { ok: true; slots: number[]; total_slots: number; folhas: number; max_slots: number }
+  | {
+      ok: true;
+      slots: number[];
+      total_slots: number;
+      folhas: number;
+      max_slots: number;
+      slot_map?: SlotOsRef[];
+    }
   | { ok: false; mensagem: string };

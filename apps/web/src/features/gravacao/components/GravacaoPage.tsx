@@ -1,145 +1,48 @@
 import { cn } from "@sagra/ui";
-import { Disc3, Wifi, WifiOff } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Disc3 } from "lucide-react";
 
-import { useSagraWebSocket } from "@/hooks/useSagraWebSocket";
-import type { GravacaoLogEntry, GravacaoWsPayload } from "../types";
+import { apiFetch } from "@/lib/api";
+import type { PrintqSnapshot } from "../types";
 import { GravacaoJobsTable } from "./GravacaoJobsTable";
-import { GravacaoLogPanel } from "./GravacaoLogPanel";
-
-let logSeq = 0;
-
-function pushLog(
-  entries: GravacaoLogEntry[],
-  level: GravacaoLogEntry["level"],
-  message: string,
-  max = 200,
-): GravacaoLogEntry[] {
-  const next: GravacaoLogEntry = {
-    id: String(++logSeq),
-    at: new Date().toLocaleTimeString("pt-BR"),
-    level,
-    message,
-  };
-  return [...entries, next].slice(-max);
-}
 
 export function GravacaoPage() {
-  const [tickets, setTickets] = useState<GravacaoWsPayload["tickets"]>([]);
-  const [paths, setPaths] = useState<GravacaoWsPayload["paths"]>([]);
-  const [meta, setMeta] = useState<GravacaoWsPayload["meta"]>();
-  const [logs, setLogs] = useState<GravacaoLogEntry[]>([]);
-  const [lastUpdated, setLastUpdated] = useState("—");
-
-  const onMessage = useCallback((data: GravacaoWsPayload) => {
-    if (data.tickets || data.paths) {
-      setTickets(data.tickets ?? []);
-      setPaths(data.paths ?? []);
-      setMeta(data.meta);
-      setLastUpdated(new Date().toLocaleTimeString("pt-BR"));
-      const errCount = data.meta?.errors?.length ?? 0;
-      setLogs((prev) =>
-        pushLog(
-          prev,
-          errCount ? "warn" : "info",
-          `Xpose: ${data.tickets?.length ?? 0} jobs, ${data.paths?.length ?? 0} paths` +
-            (errCount ? ` (${errCount} avisos)` : ""),
-        ),
-      );
-      return;
-    }
-    if (data.jobs || data.printed_jobs) {
-      const q = Array.isArray(data.jobs) ? data.jobs.length : 0;
-      const p = Array.isArray(data.printed_jobs) ? data.printed_jobs.length : 0;
-      setLogs((prev) =>
-        pushLog(prev, "info", `Payload legado PrintQ: ${q} na fila, ${p} impressos`),
-      );
-    }
-  }, []);
-
-  const { status, lastError, reconnectAttempt, reconnect } =
-    useSagraWebSocket<GravacaoWsPayload>({
-      path: "/api/ws/jobs",
-      onMessage,
-    });
-
-  useEffect(() => {
-    if (status === "connected") {
-      setLogs((prev) => pushLog(prev, "info", "WebSocket conectado a /api/ws/jobs"));
-    } else if (status === "error" && lastError) {
-      setLogs((prev) => pushLog(prev, "error", lastError));
-    }
-  }, [lastError, status]);
-
-  const wsConnected = status === "connected";
-
-  const statusLabel = useMemo(() => {
-    switch (status) {
-      case "connected":
-        return "Conectado";
-      case "connecting":
-        return "Conectando…";
-      case "error":
-        return lastError ?? "Erro";
-      default:
-        return reconnectAttempt > 0
-          ? `Reconectando (tentativa ${reconnectAttempt})…`
-          : "Desconectado";
-    }
-  }, [lastError, reconnectAttempt, status]);
+  const { data: snapshot, isError, isPending, refetch } = useQuery({
+    queryKey: ["gravacao", "printq"],
+    queryFn: () => apiFetch<PrintqSnapshot>("/gravacao/printq"),
+    refetchInterval: 2000,
+    retry: false,
+  });
+  const available = !isError && !!snapshot && !snapshot.meta.error;
+  const readAt = snapshot?.meta.read_at;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-sagra-border bg-white px-4 py-3 shadow-sm">
         <div className="flex items-center gap-3">
           <Disc3 className="size-8 text-primary-green" />
-          <div>
-            <h1 className="text-xl font-semibold text-secondary-blue">
-              Gravação — Monitor Xpose
-            </h1>
-            <p className="text-sm text-neutral-600">
-              Tempo real via WebSocket <code className="text-xs">/api/ws/jobs</code>
-            </p>
+          <div><h1 className="text-xl font-semibold text-secondary-blue">Gravação — Fila PrintQ</h1>
+            <p className="text-sm text-neutral-600">Acompanhe os trabalhos e chapas da fila de gravação.</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <span
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1",
-              wsConnected
-                ? "bg-green-100 text-green-800"
-                : "bg-amber-100 text-amber-800",
-            )}
-          >
-            {wsConnected ? (
-              <Wifi className="size-4" />
-            ) : (
-              <WifiOff className="size-4" />
-            )}
-            {statusLabel}
+          <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1", available ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-800")}>
+            {available ? "Fila disponível" : isPending ? "Consultando…" : "Fila indisponível"}
           </span>
-          <span className="text-neutral-500">Atualizado: {lastUpdated}</span>
-          {status !== "connected" && (
-            <button
-              type="button"
-              onClick={reconnect}
-              className="rounded border border-sagra-border px-3 py-1 hover:bg-slate-50"
-            >
-              Reconectar
-            </button>
-          )}
+          {readAt && <span className="text-neutral-500">Última leitura: {new Date(readAt).toLocaleTimeString("pt-BR")}</span>}
+          {(isError || snapshot?.meta.error) && <button type="button" onClick={() => void refetch()} className="rounded border border-sagra-border px-3 py-1 hover:bg-slate-50">Tentar novamente</button>}
         </div>
       </header>
 
-      {meta?.errors && meta.errors.length > 0 && (
-        <div className="sagra-btn sagra-btn--warning sagra-btn--sm">
-          {meta.errors.join(" · ")}
-        </div>
+      {isError ? (
+        <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Não foi possível consultar a fila PrintQ. Verifique a conexão e tente novamente.</p>
+      ) : snapshot?.meta.error ? (
+        <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{snapshot.meta.error}</p>
+      ) : snapshot ? (
+        <GravacaoJobsTable tickets={snapshot.tickets} history={snapshot.history} readAt={snapshot.meta.read_at} />
+      ) : (
+        <p role="status" className="rounded-lg bg-white p-4 text-sm text-neutral-500">Aguardando leitura da fila PrintQ…</p>
       )}
-
-      <GravacaoJobsTable tickets={tickets ?? []} paths={paths ?? []} />
-
-      <GravacaoLogPanel entries={logs} />
     </div>
   );
 }

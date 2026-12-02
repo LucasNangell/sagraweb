@@ -157,7 +157,8 @@ def test_instances_lists_live_hello_connections(monkeypatch):
     assert rows[0]["online"] is True
 
 
-def test_put_config_broadcasts_target_client(monkeypatch):
+@pytest.mark.parametrize("method,suffix", [("PUT", ""), ("POST", "/atualizar")])
+def test_save_config_broadcasts_target_client(monkeypatch, method, suffix):
     pushed = []
 
     monkeypatch.setattr(
@@ -177,8 +178,9 @@ def test_put_config_broadcasts_target_client(monkeypatch):
             {"clientId": cid, "payload": payload, "sector": sector}
         ),
     )
-    response = _client().put(
-        "/api/admin/painel/config/client-abc-1234",
+    response = _client().request(
+        method,
+        "/api/admin/painel/config/client-abc-1234" + suffix,
         cookies=_cookies(),
         json={"payload": {"sector": "SEFOC", "columnCount": 1, "columns": []}},
     )
@@ -205,7 +207,8 @@ def test_push_config_update_emits_target_client_id(monkeypatch):
     assert sent[0]["payload"]["sector"] == "SEFOC"
 
 
-def test_put_instance_sector_pushes_update(monkeypatch):
+@pytest.mark.parametrize("method,suffix", [("PUT", ""), ("POST", "/atualizar")])
+def test_save_instance_sector_pushes_update(monkeypatch, method, suffix):
     pushed = []
     monkeypatch.setattr(
         painel_remote_routes.svc,
@@ -229,8 +232,9 @@ def test_put_instance_sector_pushes_update(monkeypatch):
             {"clientId": cid, "payload": payload, "sector": sector}
         ),
     )
-    response = _client().put(
-        "/api/admin/painel/instances/client-abc-1234",
+    response = _client().request(
+        method,
+        "/api/admin/painel/instances/client-abc-1234" + suffix,
         cookies=_cookies(),
         json={"nome": "TV SEPAC", "setor": "SEPAC", "descricao": "Corredor"},
     )
@@ -247,6 +251,68 @@ def test_put_config_forbidden_for_other_ponto():
         json={"payload": {"sector": "SEFOC"}},
     )
     assert response.status_code == 403
+
+
+@pytest.mark.parametrize("kind,body", [
+    ("config", {"payload": {"sector": "SEFOC"}}),
+    ("instances", {"nome": "TV", "setor": "SEFOC"}),
+])
+@pytest.mark.parametrize("ponto", [None, 222222])
+def test_post_update_requires_authorized_session(kind, body, ponto, monkeypatch):
+    def reject_write(*args, **kwargs):
+        pytest.fail("Sessão não autorizada não pode gravar")
+
+    monkeypatch.setattr(painel_remote_routes.svc, "upsert_config", reject_write)
+    monkeypatch.setattr(painel_remote_routes.svc, "update_instance_profile", reject_write)
+    response = _client().post(
+        f"/api/admin/painel/{kind}/client-abc-1234/atualizar",
+        cookies=_cookies(ponto) if ponto is not None else {},
+        json=body,
+    )
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("kind", ["config", "instances"])
+def test_post_update_rejects_form_content(kind):
+    response = _client().post(
+        f"/api/admin/painel/{kind}/client-abc-1234/atualizar",
+        cookies=_cookies(),
+        content="sector=SEFOC",
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("kind,body", [
+    ("config", {"payload": {"sector": "SEFOC"}}),
+    ("instances", {"nome": "TV"}),
+])
+def test_post_update_keeps_api_middleware_and_admin_guard(kind, body, monkeypatch):
+    from security.api_auth import APIAccessMiddleware
+
+    app = FastAPI()
+    app.include_router(painel_remote_routes.router)
+    app.add_middleware(APIAccessMiddleware)
+    monkeypatch.setattr(
+        "security.user_permissions.resolve_effective_permissions",
+        lambda *args, **kwargs: {},
+    )
+    monkeypatch.setattr(
+        painel_remote_routes.svc, "upsert_config",
+        lambda cid, payload, actor: {"payload": payload, "updatedBy": actor},
+    )
+    monkeypatch.setattr(painel_remote_routes.svc, "upsert_instance", lambda *args, **kwargs: None)
+    monkeypatch.setattr(painel_remote_routes.svc, "update_instance_profile", lambda cid, **kwargs: {"clientId": cid})
+    monkeypatch.setattr(painel_remote_routes.svc, "push_config_update", lambda *args, **kwargs: None)
+    client = TestClient(app)
+    path = f"/api/admin/painel/{kind}/client-abc-1234/atualizar"
+
+    assert client.post(path, json=body).status_code == 403
+    assert client.post(path, json=body, cookies=_cookies(222222)).status_code == 403
+    response = client.post(path, json=body, cookies=_cookies())
+    assert response.status_code == 200
+    if kind == "config":
+        assert response.json()["updatedBy"] == "918713"
 
 
 def test_admin_painel_path_is_not_master_only():

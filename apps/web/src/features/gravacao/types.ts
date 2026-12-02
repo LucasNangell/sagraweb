@@ -1,43 +1,32 @@
-export interface XposeTicket {
-  id?: number;
-  name?: string;
-  nros?: string | number;
-  anoos?: string | number;
-  nr_os?: string | number;
-  ano?: string | number;
-  status?: string;
-  created?: string | null;
-  created_at?: string | null;
-  priority?: string | number;
-  machine?: string;
-  source_file?: string;
-  inicio?: string | null;
-  fim?: string | null;
-  last_updated?: string | null;
+export interface PrintqPath {
+  name: string | null;
+  status: string | null;
+  colour: string | null;
+  printed_at: string | null;
+  hold: string | null;
+  print: string | null;
 }
 
-export interface XposePath {
-  id?: number;
-  ticket_name?: string;
-  path_name?: string;
-  status?: string;
-  colour?: string;
-  inicio?: string | null;
-  fim?: string | null;
-  printed_at?: string | null;
-  last_updated?: string | null;
+export interface PrintqTicket {
+  name: string | null;
+  status: string | null;
+  priority: string | null;
+  template: string | null;
+  media: string | null;
+  machine: string | null;
+  created_at: string | null;
+  nr_os: string | null;
+  ano: string | null;
+  paths: PrintqPath[];
+  started_at?: string | null;
+  finished_at?: string | null;
+  time_source?: string | null;
 }
 
-export interface GravacaoWsPayload {
-  tickets?: XposeTicket[];
-  paths?: XposePath[];
-  meta?: {
-    generated_at?: string | null;
-    errors?: string[];
-    source_paths?: Record<string, string>;
-  };
-  jobs?: unknown[];
-  printed_jobs?: unknown[];
+export interface PrintqSnapshot {
+  tickets: PrintqTicket[];
+  history: PrintqTicket[];
+  meta: { read_at: string | null; error: string | null };
 }
 
 export interface GravacaoLogEntry {

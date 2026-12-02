@@ -502,10 +502,12 @@ def finalize_render(
 
 def update_render_progress(ano: int, os_id: int, *, done: int, total: int) -> bool:
     applied = {"ok": False}
-    payload = json.dumps(
-        {"done": max(0, int(done)), "total": max(0, int(total))},
-        ensure_ascii=False,
-    )
+    existing = get_session(ano, os_id)
+    prev = existing.get("renderProgress") if existing else None
+    meta = dict(prev) if isinstance(prev, dict) else {}
+    meta["done"] = max(0, int(done))
+    meta["total"] = max(0, int(total))
+    payload = json.dumps(meta, ensure_ascii=False)
 
     def _op(cursor) -> None:
         cursor.execute(
@@ -521,6 +523,43 @@ def update_render_progress(ano: int, os_id: int, *, done: int, total: int) -> bo
 
     db.execute_transaction([_op])
     return bool(applied["ok"])
+
+
+def set_render_client_meta(
+    ano: int,
+    os_id: int,
+    *,
+    token: str,
+    engine: str,
+    kind: str,
+    partial: bool = False,
+    mark_running: bool = True,
+) -> None:
+    """Metadados do render orquestrado pelo browser (local ou fallback)."""
+    payload = json.dumps(
+        {
+            "token": token,
+            "engine": engine,
+            "kind": kind,
+            "partial": bool(partial),
+            "done": 0,
+            "total": 0,
+        },
+        ensure_ascii=False,
+    )
+    status = RENDER_RUNNING if mark_running else RENDER_PENDING
+    db.execute_query(
+        """
+        UPDATE tabAnaliseLabSessao
+        SET RenderStatus = %s,
+            RenderProgress = %s,
+            RenderError = NULL,
+            RenderStartedAt = CASE WHEN %s = %s THEN NOW() ELSE RenderStartedAt END,
+            RenderFinishedAt = NULL
+        WHERE NroProtocolo = %s AND AnoProtocolo = %s
+        """,
+        (status, payload, status, RENDER_RUNNING, os_id, ano),
+    )
 
 
 def list_pending_or_running_jobs() -> list[dict[str, Any]]:

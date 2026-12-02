@@ -409,6 +409,8 @@ export function hashDashboardBoard(columns: DashboardDisplayColumn[]): string {
         col.title,
         (col.sector ?? "").trim(),
         col.hideWhenEmpty === true ? "1" : "0",
+        String(col.displayColumns ?? 1),
+        String(col.spaceAfter ?? 0),
         isInboxColumn(col) ? INBOX_COLUMN_SOURCE : "",
         col.headerBg ?? "",
         col.headerBg2 ?? "",
@@ -693,6 +695,7 @@ export function buildDashboardConfigSignature(config: DashboardConfig): string {
     cardLaunch: config.cardLaunch?.enabled
       ? config.cardLaunch.identityMode
       : null,
+    terminalConsulta: config.terminalConsulta ?? null,
     cardStyle: config.cardStyle ?? null,
     theme: config.theme ?? null,
     notificationSound: config.notificationSound ?? null,
@@ -703,6 +706,8 @@ export function buildDashboardConfigSignature(config: DashboardConfig): string {
       statuses: col.statuses,
       sector: (col.sector ?? "").trim() || undefined,
       hideWhenEmpty: col.hideWhenEmpty === true ? true : undefined,
+      displayColumns: col.displayColumns ?? 1,
+      spaceAfter: col.spaceAfter ?? 0,
       source: isInboxColumn(col) ? INBOX_COLUMN_SOURCE : undefined,
       headerBg: col.headerBg || undefined,
       headerBg2: col.headerBg2 || undefined,

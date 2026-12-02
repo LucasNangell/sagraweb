@@ -95,6 +95,14 @@ if ($LASTEXITCODE -ne 0) { throw "Junctions falharam" }
 # Conta da API: sem SAGRA-Api a publicacao herda a conta do publicador (risco -1032).
 Write-DeployStep "Gate conta da API (SAGRA-Api)"
 $apiServicePresent = Assert-SagraApiServiceForPublish -AllowNoApiService:$AllowNoApiService
+$prodPython = Resolve-SagraApiPythonExe
+
+# Valida conta e runtime do monitor antes de alterar current ou interromper a API.
+$printqInstaller = Join-Path $targetRelease "instalar-servico-printq.ps1"
+if (Test-Path -LiteralPath $printqInstaller -PathType Leaf) {
+    Write-DeployStep "Preflight do monitor PrintQ"
+    & $printqInstaller -Root $ProdPath -RuntimeRoot $targetRelease -PythonExe $prodPython -CheckOnly
+}
 
 # Validacao funcional no MESMO python do servico / Python 3.10 de producao.
 # Deve falhar antes de parar a API atual ou alterar current.
@@ -114,7 +122,6 @@ if (-not (Test-Path -LiteralPath $runtimeCheck)) {
         throw "Release sem check_release_runtime.py. Gere novamente pelo deploy-release-dev.bat."
     }
 }
-$prodPython = Resolve-SagraApiPythonExe
 Write-Host "Python de producao: $prodPython"
 $previousPythonPath = $env:PYTHONPATH
 $previousNoUserSite = $env:PYTHONNOUSERSITE
@@ -421,6 +428,10 @@ try {
     if ($selectedServices -contains 'sync') { $syncRestarted = Restart-SagraBackgroundServiceForDeploy -Name "SAGRA-SyncAndamentos" }
     if ($selectedServices -contains 'monitor') { $null = Restart-SagraBackgroundServiceForDeploy -Name "SAGRA-MonitorSyncAndamentos" }
     if ($selectedServices -contains 'email') { $null = Restart-SagraBackgroundServiceForDeploy -Name "SAGRA-OrganizadorEmailSepim" }
+    if (Test-Path -LiteralPath (Join-Path $currentRoot "instalar-servico-printq.ps1") -PathType Leaf) {
+        Write-DeployStep "Instalar e iniciar monitor PrintQ"
+        & (Join-Path $currentRoot "instalar-servico-printq.ps1") -Root $ProdPath -PythonExe $prodPython -Start
+    }
     if ($syncRestarted) {
         $syncHeartbeat = Join-Path $currentRoot "logs\sync\sync_heartbeat.json"
         if (Wait-SyncHeartbeatRenewed -HeartbeatPath $syncHeartbeat -StartedAfterUtc $syncRestartedAfter) {

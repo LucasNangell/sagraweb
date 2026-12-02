@@ -235,6 +235,9 @@ export async function saveAnaliseLab(
   ok: boolean;
   session: AnaliseLabSession;
   renderStatus?: AnaliseLabRenderStatus;
+  needsClientRender?: boolean;
+  partial?: boolean;
+  dirtyPages?: number[];
 }> {
   return apiFetch(`/os/${ano}/${osId}/analise-lab`, {
     method: "PUT",
@@ -253,6 +256,7 @@ export async function patchAnaliseLabCrop(
   renderStatus?: AnaliseLabRenderStatus;
   partial?: boolean;
   dirtyPages?: number[];
+  needsClientRender?: boolean;
 }> {
   return apiFetch(`/os/${ano}/${osId}/analise-lab/crop/atualizar`, {
     method: "POST",
@@ -264,8 +268,75 @@ export async function patchAnaliseLabCrop(
 export async function reprocessAnaliseLab(
   ano: number,
   osId: number,
-): Promise<{ ok: boolean; session: AnaliseLabSession | null }> {
+): Promise<{
+  ok: boolean;
+  session: AnaliseLabSession | null;
+  needsClientRender?: boolean;
+}> {
   return apiFetch(`/os/${ano}/${osId}/analise-lab/reprocessar`, {
+    method: "POST",
+  });
+}
+
+export interface AnaliseLabRenderPlan {
+  token: string;
+  kind: "image-crop" | "pdf-raster" | string;
+  partial?: boolean;
+  mode?: string;
+  scale?: number;
+  cacheDir: string;
+  pages: Array<Record<string, unknown>>;
+  total?: number;
+  ano?: number;
+  osId?: number;
+}
+
+export async function prepareAnaliseLabRender(
+  ano: number,
+  osId: number,
+): Promise<{
+  ok: boolean;
+  plan: AnaliseLabRenderPlan;
+  session: AnaliseLabSession | null;
+}> {
+  return apiFetch(`/os/${ano}/${osId}/analise-lab/render/prepare`, {
+    method: "POST",
+  });
+}
+
+export async function reportAnaliseLabRenderProgress(
+  ano: number,
+  osId: number,
+  payload: { token: string; done: number; total: number },
+): Promise<{ ok: boolean }> {
+  return apiFetch(`/os/${ano}/${osId}/analise-lab/render/progress`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function commitAnaliseLabRender(
+  ano: number,
+  osId: number,
+  payload: { token: string; engine: "local" | "server" },
+): Promise<{ ok: boolean; session: AnaliseLabSession | null }> {
+  return apiFetch(`/os/${ano}/${osId}/analise-lab/render/commit`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fallbackAnaliseLabRender(
+  ano: number,
+  osId: number,
+): Promise<{
+  ok: boolean;
+  session: AnaliseLabSession | null;
+  execution: "server";
+}> {
+  return apiFetch(`/os/${ano}/${osId}/analise-lab/render/fallback`, {
     method: "POST",
   });
 }
@@ -277,14 +348,29 @@ export async function fetchAnaliseLabManifest(
   return apiFetch(`/os/${ano}/${osId}/analise-lab/manifest`);
 }
 
+export type AnaliseLabPageView = "cropped" | "original";
+
 export function analiseLabPageUrl(
   ano: number,
   osId: number,
   page: number,
   cacheKey?: string,
+  opts?: { rev?: number | string | null; view?: AnaliseLabPageView },
 ): string {
-  const q = cacheKey ? `?v=${encodeURIComponent(cacheKey)}` : "";
-  return apiUrl(`/os/${ano}/${osId}/analise-lab/pages/${page}.png${q}`);
+  const params = new URLSearchParams();
+  const rev = opts?.rev;
+  if (rev != null && String(rev).length > 0) {
+    params.set("v", String(rev));
+  } else if (cacheKey) {
+    params.set("v", cacheKey);
+  }
+  if (opts?.view && opts.view !== "cropped") {
+    params.set("view", opts.view);
+  }
+  const q = params.toString();
+  return apiUrl(
+    `/os/${ano}/${osId}/analise-lab/pages/${page}.png${q ? `?${q}` : ""}`,
+  );
 }
 
 export function analiseLabSourcePdfUrl(

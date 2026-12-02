@@ -360,6 +360,21 @@ def test_merge_capa_config_persists_crop() -> None:
     assert out["capa"]["crop"]["right"] == 4
 
 
+def test_capa_layout_vs_mm_geometry() -> None:
+    before = {
+        "layout": "pages",
+        "lombadaMm": 0,
+        "orelhaEsquerdaMm": 0,
+        "orelhaDireitaMm": 0,
+        "crop": {"top": 0, "right": 0, "bottom": 0, "left": 0},
+    }
+    mm_only = {**before, "lombadaMm": 4.0}
+    layout = {**before, "layout": "spread"}
+    assert src.capa_layout_changed(before, mm_only) is False
+    assert src.capa_mm_geometry_changed(before, mm_only) is True
+    assert src.capa_layout_changed(before, layout) is True
+
+
 def test_capa_structural_changed_ignores_crop_only() -> None:
     before = {
         "layout": "pages",

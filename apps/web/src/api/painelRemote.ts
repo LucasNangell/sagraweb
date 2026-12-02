@@ -83,8 +83,8 @@ export function savePainelAdminInstance(
   clientId: string,
   body: { nome?: string; setor?: string; descricao?: string },
 ): Promise<{ status: string; instance: PainelRemoteInstance }> {
-  return apiFetch(`/admin/painel/instances/${encodeURIComponent(clientId)}`, {
-    method: "PUT",
+  return apiFetch(`/admin/painel/instances/${encodeURIComponent(clientId)}/atualizar`, {
+    method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -94,8 +94,8 @@ export function savePainelAdminConfig(
   clientId: string,
   payload: DashboardConfig,
 ): Promise<PainelRemoteConfigResponse & { status: string }> {
-  return apiFetch(`/admin/painel/config/${encodeURIComponent(clientId)}`, {
-    method: "PUT",
+  return apiFetch(`/admin/painel/config/${encodeURIComponent(clientId)}/atualizar`, {
+    method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ payload }),
   });

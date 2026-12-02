@@ -315,3 +315,95 @@ export async function printPdfLocally(input: {
     };
   }
 }
+
+export type LocalAnaliseLabProbe =
+  | { ok: true; version: string }
+  | { ok: false; error: string };
+
+export async function probeLocalAnaliseLab(): Promise<LocalAnaliseLabProbe> {
+  try {
+    const res = await fetch(`${LOCAL_OPENER_BASE}/health`, {
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) {
+      return { ok: false, error: `Folder Opener health HTTP ${res.status}` };
+    }
+    const data = (await res.json()) as {
+      version?: string;
+      analise_lab?: boolean;
+    };
+    if (data.analise_lab !== true) {
+      return {
+        ok: false,
+        error:
+          "Folder Opener sem suporte ao Análise Lab (atualize para 1.4+).",
+      };
+    }
+    return { ok: true, version: String(data.version || "1.4") };
+  } catch {
+    return {
+      ok: false,
+      error: "Folder Opener não está em execução neste computador.",
+    };
+  }
+}
+
+export async function startLocalAnaliseLabRender(
+  plan: Record<string, unknown>,
+): Promise<{ session_id: string; message: string }> {
+  const res = await fetch(`${LOCAL_OPENER_BASE}/analise-lab/render`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ plan }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    success?: boolean;
+    session_id?: string;
+    message?: string;
+    error?: string;
+  };
+  if (!res.ok || data.success !== true || !data.session_id) {
+    throw new Error(data.error || `Falha ao iniciar render local (${res.status}).`);
+  }
+  return {
+    session_id: data.session_id,
+    message: data.message || "Render local iniciado.",
+  };
+}
+
+export async function fetchLocalAnaliseLabProgress(
+  sessionId: string,
+): Promise<{
+  finished: boolean;
+  error?: string | null;
+  cancelled?: boolean;
+  done: number;
+  total: number;
+  message?: string;
+}> {
+  const res = await fetch(
+    `${LOCAL_OPENER_BASE}/analise-lab/render/${encodeURIComponent(sessionId)}/progress`,
+    { signal: AbortSignal.timeout(8000) },
+  );
+  const data = (await res.json().catch(() => ({}))) as {
+    success?: boolean;
+    finished?: boolean;
+    error?: string | null;
+    cancelled?: boolean;
+    done?: number;
+    total?: number;
+    message?: string;
+  };
+  if (!res.ok || data.success !== true) {
+    throw new Error("Falha ao consultar progresso local.");
+  }
+  return {
+    finished: Boolean(data.finished),
+    error: data.error,
+    cancelled: Boolean(data.cancelled),
+    done: Number(data.done || 0),
+    total: Number(data.total || 0),
+    message: data.message,
+  };
+}

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   escolherPresetPorPaginas,
   getPapelariaMockupConfig,
+  mockupConfigMatchesRequest,
 } from "./getPapelariaMockupConfig";
 import { PAPELARIA_MOCKUP_CONFIGS } from "./papelariaMockupConfigs";
 
@@ -107,6 +108,24 @@ describe("getPapelariaMockupConfig", () => {
     expect(r.config.id).toBe("custom");
     expect(r.source).toBe("db");
     expect(r.isFallback).toBe(false);
+  });
+
+  it("JSON de folha A4 nao corresponde ao Bloco A5", () => {
+    expect(
+      mockupConfigMatchesRequest(PAPELARIA_MOCKUP_CONFIGS.folha_a4_simples, {
+        produto: "Bloco A5",
+        arquivoModelo: "BlocoA5.cdr",
+      }),
+    ).toBe(false);
+  });
+
+  it("JSON de folha A4 corresponde ao Timbrado A4", () => {
+    expect(
+      mockupConfigMatchesRequest(PAPELARIA_MOCKUP_CONFIGS.folha_a4_simples, {
+        produto: "Timbrado A4",
+        arquivoModelo: "TimbradoA4.cdr",
+      }),
+    ).toBe(true);
   });
 
   it("json invalido do banco usa fallback generico", () => {

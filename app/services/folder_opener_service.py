@@ -30,7 +30,7 @@ Para gerar executável (a partir de app/services):
 
 Autor: Sistema SAGRA
 Data: 22/01/2026
-Versão: 1.3.1
+Versão: 1.4.0
 """
  
 import os
@@ -47,7 +47,7 @@ from flask_cors import CORS
 # Configuração
 PORT = 5566
 HOST = '127.0.0.1'
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 LOCAL_COMPARE_BASE = f"http://{HOST}:{PORT}"
 PRINT_MAX_PDF_BYTES = 12 * 1024 * 1024
 PRINT_MAX_PAGES = 99
@@ -94,6 +94,11 @@ CORS(app, resources={
         "methods": ["GET", "POST", "OPTIONS"],
         "allow_headers": ["Content-Type"]
     },
+    r"/analise-lab*": {
+        "origins": "*",
+        "methods": ["GET", "POST", "OPTIONS"],
+        "allow_headers": ["Content-Type"]
+    },
 })
 
 def log(message):
@@ -113,8 +118,10 @@ def normalize_text_custom(text, is_product=False):
     """
     Normaliza texto para nome de pasta.
 
+    Cada palavra fica com inicial maiúscula antes de remover separadores.
     Solicitante: sem acentos, espacos ou pontos.
-    Produto: sem acentos, espacos, pontos ou caracteres especiais.
+    Produto: nome cadastrado, sem acentos nem caracteres que não entram no nome
+    (Ct Visita → CtVisita).
     """
     if not text:
         return ""
@@ -124,14 +131,13 @@ def normalize_text_custom(text, is_product=False):
     # Remover acentos
     s = unicodedata.normalize("NFD", s)
     s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+    s = " ".join(part.title() for part in re.split(r"\s+", s) if part)
 
     if is_product:
         s = re.sub(r"[^A-Za-z0-9]", "", s)
     else:
         s = s.replace(".", "")
         s = re.sub(r"\s+", "", s)
-
-    s = s.title()
 
     return s
 
@@ -1014,6 +1020,76 @@ def pdf_compare_report(session_id: str):
     )
 
 
+def _analise_lab_capabilities() -> bool:
+    try:
+        import analise_lab_render_engine as lab_engine
+
+        return bool(lab_engine.capabilities().get("analise_lab"))
+    except Exception:
+        return False
+
+
+@app.route('/analise-lab/render', methods=['POST'])
+def analise_lab_render_start():
+    """Inicia render/crop do Análise Lab no PC local."""
+    try:
+        import analise_lab_render_engine as lab_engine
+    except Exception as exc:
+        return jsonify({
+            "success": False,
+            "error": f"Motor Análise Lab indisponível: {exc}",
+        }), 503
+    if not lab_engine.capabilities().get("analise_lab"):
+        return jsonify({
+            "success": False,
+            "error": "PyMuPDF/Pillow indisponíveis no Folder Opener.",
+        }), 503
+    data = request.get_json(silent=True) or {}
+    plan = data.get("plan") if isinstance(data.get("plan"), dict) else data
+    if not isinstance(plan, dict) or not plan.get("cacheDir") or not plan.get("pages"):
+        return jsonify({"success": False, "error": "Plano inválido."}), 400
+    try:
+        lab_engine.assert_analise_lab_writable(str(plan.get("cacheDir")))
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    try:
+        job = lab_engine.start_lab_render_job(plan, max_active_jobs=1)
+    except lab_engine.LabRenderBusyError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 503
+    except Exception as exc:
+        log(f"Erro em /analise-lab/render: {exc}")
+        return jsonify({"success": False, "error": str(exc)}), 500
+    return jsonify({
+        "success": True,
+        "session_id": job.session_id,
+        "message": "Render local iniciado.",
+    }), 200
+
+
+@app.route('/analise-lab/render/<session_id>/progress', methods=['GET'])
+def analise_lab_render_progress(session_id: str):
+    try:
+        import analise_lab_render_engine as lab_engine
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 503
+    job = lab_engine.get_lab_job(session_id)
+    if not job:
+        return jsonify({"success": False, "error": "Sessão não encontrada."}), 404
+    return jsonify({"success": True, **lab_engine.job_progress_dict(job)}), 200
+
+
+@app.route('/analise-lab/render/<session_id>/cancel', methods=['POST'])
+def analise_lab_render_cancel(session_id: str):
+    try:
+        import analise_lab_render_engine as lab_engine
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 503
+    ok = lab_engine.cancel_lab_job(session_id)
+    if not ok:
+        return jsonify({"success": False, "error": "Sessão não encontrada."}), 404
+    return jsonify({"success": True}), 200
+
+
 @app.route('/health', methods=['GET'])
 def health():
     """Endpoint de verificação de saúde do serviço"""
@@ -1025,6 +1101,7 @@ def health():
         "port": PORT,
         "print": bool(win32print and fitz and Image),
         "pdf_compare": _pdf_compare_capabilities(),
+        "analise_lab": _analise_lab_capabilities(),
     }), 200
 
 @app.route('/ping', methods=['GET'])

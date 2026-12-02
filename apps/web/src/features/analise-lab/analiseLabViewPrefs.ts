@@ -6,6 +6,8 @@ export interface GuideLine {
   color: string;
 }
 
+export type LabPageImageMode = "cropped" | "original";
+
 export interface InspectorViewPrefs {
   rulers: boolean;
   grid: boolean;
@@ -20,6 +22,8 @@ export interface InspectorViewPrefs {
   offset: boolean;
   offsetMm: number;
   offsetColor: string;
+  /** Crop aplicado vs página-fonte original (só troca a imagem). */
+  pageImageMode: LabPageImageMode;
 }
 
 export const DEFAULT_VIEW_PREFS: InspectorViewPrefs = {
@@ -34,6 +38,7 @@ export const DEFAULT_VIEW_PREFS: InspectorViewPrefs = {
   offset: false,
   offsetMm: 7,
   offsetColor: "#dc2626",
+  pageImageMode: "cropped",
 };
 
 /** Folhear / browse: sem auxiliares da Inspeção (réguas, grade, guias, offset). */
@@ -177,6 +182,8 @@ export function normalizeViewPrefs(
       partial.offsetColor,
       DEFAULT_VIEW_PREFS.offsetColor,
     ),
+    pageImageMode:
+      partial.pageImageMode === "original" ? "original" : "cropped",
   };
 }
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from typing import Any, Optional
 
 from services.prova_web_crop_service import empty_crop, normalize_crop_sides
@@ -371,30 +372,47 @@ def merge_capa_config(
     return out
 
 
-def capa_structural_changed(
+def _capa_num(val: Any) -> float:
+    try:
+        return float(val or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def capa_layout_changed(
     before: Optional[dict[str, Any]], after: Optional[dict[str, Any]]
 ) -> bool:
-    """True se layout/lombada/orelhas/sheets mudaram (exige regen completa)."""
+    """True se layout ou sheets mudaram (montagem do livro muda)."""
     b = before if isinstance(before, dict) else {}
     a = after if isinstance(after, dict) else {}
-
-    def _num(val: Any) -> float:
-        try:
-            return float(val or 0)
-        except (TypeError, ValueError):
-            return 0.0
-
     if (b.get("layout") or "pages") != (a.get("layout") or "pages"):
         return True
-    for key in ("lombadaMm", "orelhaEsquerdaMm", "orelhaDireitaMm"):
-        if abs(_num(b.get(key)) - _num(a.get(key))) > 1e-6:
-            return True
-    # sheets: comparar forma canônica (ignora [] vs ausente quando layout pages)
     b_sheets = b.get("sheets") if isinstance(b.get("sheets"), list) else []
     a_sheets = a.get("sheets") if isinstance(a.get("sheets"), list) else []
     if (b.get("layout") or "pages") == "pages" and not b_sheets and not a_sheets:
         return False
     return b_sheets != a_sheets
+
+
+def capa_mm_geometry_changed(
+    before: Optional[dict[str, Any]], after: Optional[dict[str, Any]]
+) -> bool:
+    """True se lombada/orelhas mudaram (recorte de imagem nas faces da capa)."""
+    b = before if isinstance(before, dict) else {}
+    a = after if isinstance(after, dict) else {}
+    for key in ("lombadaMm", "orelhaEsquerdaMm", "orelhaDireitaMm"):
+        if abs(_capa_num(b.get(key)) - _capa_num(a.get(key))) > 1e-6:
+            return True
+    return False
+
+
+def capa_structural_changed(
+    before: Optional[dict[str, Any]], after: Optional[dict[str, Any]]
+) -> bool:
+    """True se layout/sheets ou lombada/orelhas mudaram."""
+    return capa_layout_changed(before, after) or capa_mm_geometry_changed(
+        before, after
+    )
 
 
 def resolve_dirty_lab_pages(
@@ -487,6 +505,79 @@ def resolve_dirty_lab_pages(
     return dirty if dirty else None
 
 
+def _spread_side_for_role(role: str) -> Optional[str]:
+    """Meia-página esquerda/direita na capa aberta."""
+    r = str(role or "")
+    if r in ("cover-back", "cover-front-inside"):
+        return "left"
+    if r in ("cover-front", "cover-back-inside"):
+        return "right"
+    return None
+
+
+def _capa_mm_fields(crop_json: Optional[dict[str, Any]]) -> dict[str, float]:
+    capa = crop_json.get("capa") if isinstance(crop_json, dict) else None
+    if not isinstance(capa, dict):
+        return {"lombadaMm": 0.0, "orelhaEsquerdaMm": 0.0, "orelhaDireitaMm": 0.0}
+    return {
+        "lombadaMm": _capa_num(capa.get("lombadaMm")),
+        "orelhaEsquerdaMm": _capa_num(capa.get("orelhaEsquerdaMm")),
+        "orelhaDireitaMm": _capa_num(capa.get("orelhaDireitaMm")),
+    }
+
+
+def ensure_lab_masters_for_pages(
+    *,
+    os_folder: str,
+    pasta_render: str,
+    pages: list[dict[str, Any]],
+    scale: float,
+    progress_callback: Optional[Any] = None,
+    should_abort: Optional[Any] = None,
+) -> int:
+    """Garante mestras para as páginas do manifesto (fonte PDF → masters/)."""
+    from services.analise_lab_render_engine_facade import ensure_master
+    from services.prova_web_render_service import ProvaWebRenderCancelled
+
+    cache_dir = ensure_web_render_dir(os_folder, pasta_render)
+    targets = [
+        p
+        for p in pages
+        if not p.get("blank") and p.get("sourcePath") and p.get("sourcePage")
+    ]
+    total = len(targets)
+    done = 0
+    seen: set[str] = set()
+    for info in targets:
+        if should_abort and should_abort():
+            raise ProvaWebRenderCancelled("Render cancelado.")
+        key = f"{normalize_rel_path(str(info.get('sourcePath')))}#{int(info['sourcePage'])}"
+        if key in seen:
+            done += 1
+            if progress_callback:
+                try:
+                    progress_callback(done, total)
+                except Exception:
+                    pass
+            continue
+        seen.add(key)
+        abs_pdf = resolve_os_relative_pdf(os_folder, str(info["sourcePath"]))
+        ensure_master(
+            cache_dir=cache_dir,
+            abs_pdf=abs_pdf,
+            rel_path=str(info["sourcePath"]),
+            source_page=int(info["sourcePage"]),
+            scale=float(scale),
+        )
+        done += 1
+        if progress_callback:
+            try:
+                progress_callback(done, total)
+            except Exception:
+                pass
+    return len(seen)
+
+
 def rerender_lab_pages(
     *,
     session: dict[str, Any],
@@ -498,15 +589,16 @@ def rerender_lab_pages(
     should_abort: Optional[Any] = None,
 ) -> dict[str, Any]:
     """
-    Regenera apenas as páginas indicadas a partir dos PDFs de origem + crop
-    resolvido (sem re-rasterizar o livro inteiro).
+    Regenera páginas sujas a partir das mestras (recorte de imagem).
+    Só abre o PDF quando a mestra daquela página-fonte ainda não existe.
     """
-    import fitz
-
+    from services.analise_lab_render_engine_facade import (
+        crop_image_to_png,
+        ensure_master,
+        master_path,
+    )
     from services.prova_web_render_service import (
         ProvaWebRenderCancelled,
-        _materialize_page_file,
-        _render_page_png,
         _write_manifest_json,
         render_scale,
     )
@@ -553,66 +645,15 @@ def rerender_lab_pages(
         except (TypeError, ValueError):
             page_count = None
         scale = render_scale(page_count)
-    matrix = fitz.Matrix(scale, scale)
+
+    capa_mm = _capa_mm_fields(crop_json)
+    is_spread = _capa_is_spread(crop_json)
     total = len(targets)
     _progress(0, total)
-
-    # Páginas de capa com layout complexo: se alguma dirty for cover, regenera
-    # faces via PDF de origem (spread exige full regen).
-    cover_dirty = [
-        n
-        for n in targets
-        if str(by_number[n].get("role") or "").startswith("cover")
-    ]
-    body_dirty = [n for n in targets if n not in cover_dirty]
-
     done = 0
-    if cover_dirty:
-        if _capa_is_spread(crop_json):
-            raise ValueError("REGEN_FULL_REQUIRED")
-        for number in cover_dirty:
-            _check_abort()
-            info = by_number[number]
-            if info.get("blank"):
-                done += 1
-                _progress(done, total)
-                continue
-            src_path = info.get("sourcePath")
-            src_page = info.get("sourcePage")
-            comp = info.get("componente") or COMP_CAPA
-            if not src_path or not src_page:
-                raise ValueError(f"Página {number} sem mapeamento de origem.")
-            crop = resolve_page_crop(
-                crop_json,
-                path=str(src_path),
-                source_page=int(src_page),
-                componente=str(comp),
-                sequence_page=info.get("sourceSequence"),
-            )
-            full = resolve_os_relative_pdf(os_folder, str(src_path))
-            with fitz.open(full) as doc:
-                idx = int(src_page) - 1
-                if idx < 0 or idx >= len(doc):
-                    raise ValueError(f"Página de origem inválida para {number}.")
-                page = doc.load_page(idx)
-                _apply_mm_crop(page, crop)
-                tmp = os.path.join(cache_dir, f"_rerender_{number}.png")
-                meta = _render_page_png(page, matrix, tmp)
-                entry = {
-                    **meta,
-                    "role": info.get("role") or "page",
-                    "path": tmp,
-                    "blank": False,
-                }
-                page_meta = _materialize_page_file(cache_dir, number, entry)
-                for i, p in enumerate(pages):
-                    if int(p.get("page") or 0) == number:
-                        pages[i] = {**p, **page_meta}
-                        break
-            done += 1
-            _progress(done, total)
+    rev_stamp = int(time.time())
 
-    for number in body_dirty:
+    for number in targets:
         _check_abort()
         info = by_number[number]
         if info.get("blank"):
@@ -621,8 +662,11 @@ def rerender_lab_pages(
             continue
         src_path = info.get("sourcePath")
         src_page = info.get("sourcePage")
+        role = str(info.get("role") or "page")
         comp = info.get("componente") or (
-            COMP_MIOLO if modo == MODE_CAPA_MIOLO else COMP_UNICO
+            COMP_CAPA
+            if role.startswith("cover")
+            else (COMP_MIOLO if modo == MODE_CAPA_MIOLO else COMP_UNICO)
         )
         if not src_path or not src_page:
             raise ValueError(f"Página {number} sem mapeamento de origem.")
@@ -633,26 +677,62 @@ def rerender_lab_pages(
             componente=str(comp),
             sequence_page=info.get("sourceSequence"),
         )
-        full = resolve_os_relative_pdf(os_folder, str(src_path))
-        with fitz.open(full) as doc:
-            idx = int(src_page) - 1
-            if idx < 0 or idx >= len(doc):
-                raise ValueError(f"Página de origem inválida para {number}.")
-            page = doc.load_page(idx)
-            _apply_mm_crop(page, crop)
-            tmp = os.path.join(cache_dir, f"_rerender_{number}.png")
-            meta = _render_page_png(page, matrix, tmp)
-            entry = {
-                **meta,
-                "role": info.get("role") or "page",
-                "path": tmp,
-                "blank": False,
-            }
-            page_meta = _materialize_page_file(cache_dir, number, entry)
-            for i, p in enumerate(pages):
-                if int(p.get("page") or 0) == number:
-                    pages[i] = {**p, **page_meta}
-                    break
+        abs_pdf = resolve_os_relative_pdf(os_folder, str(src_path))
+        master_meta = ensure_master(
+            cache_dir=cache_dir,
+            abs_pdf=abs_pdf,
+            rel_path=str(src_path),
+            source_page=int(src_page),
+            scale=float(scale),
+        )
+        dest = os.path.join(cache_dir, f"page_{number}.png")
+        spread_side = _spread_side_for_role(role) if is_spread else None
+        orelha = 0.0
+        lombada = 0.0
+        if spread_side == "left":
+            orelha = capa_mm["orelhaEsquerdaMm"]
+            lombada = capa_mm["lombadaMm"]
+        elif spread_side == "right":
+            orelha = capa_mm["orelhaDireitaMm"]
+            lombada = capa_mm["lombadaMm"]
+        dims = crop_image_to_png(
+            master_png=master_path(cache_dir, master_meta),
+            dest_png=dest,
+            width_pt=float(master_meta["widthPt"]),
+            height_pt=float(master_meta["heightPt"]),
+            crop_mm=crop,
+            spread_side=spread_side,
+            lombada_mm=lombada,
+            orelha_mm=orelha,
+        )
+        page_meta = {
+            "page": number,
+            "file": f"page_{number}.png",
+            "width": dims["width"],
+            "height": dims["height"],
+            "widthPt": dims["widthPt"],
+            "heightPt": dims["heightPt"],
+            "role": role,
+            "blank": False,
+            "rev": rev_stamp,
+            "crop": {
+                "top": float(crop.get("top") or 0),
+                "right": float(crop.get("right") or 0),
+                "bottom": float(crop.get("bottom") or 0),
+                "left": float(crop.get("left") or 0),
+            },
+            "masterWidthPt": float(master_meta["widthPt"]),
+            "masterHeightPt": float(master_meta["heightPt"]),
+            "masterKey": master_meta.get("key"),
+            "sourcePath": normalize_rel_path(str(src_path)),
+            "sourcePage": int(src_page),
+            "sourceSequence": info.get("sourceSequence"),
+            "componente": comp,
+        }
+        for i, p in enumerate(pages):
+            if int(p.get("page") or 0) == number:
+                pages[i] = {**p, **page_meta}
+                break
         done += 1
         _progress(done, total)
 
@@ -660,11 +740,371 @@ def rerender_lab_pages(
     manifest["pages"] = pages
     manifest["pageCount"] = len(pages)
     manifest["partial"] = False
-    # Bust cache visual
-    manifest["cacheKey"] = f"{manifest.get('cacheKey') or 'lab'}-p{'-'.join(map(str, targets))}"
+    manifest["renderScale"] = float(scale)
+    # Mantém cacheKey estável; bust por página via rev
     path = os.path.join(cache_dir, "manifest.json")
     _write_manifest_json(path, manifest)
     _progress(total, total)
+    return manifest
+
+
+_DEFAULT_SPREAD_SHEETS = [
+    {"pageIndex": 0, "leftRole": "cover-back", "rightRole": "cover-front"},
+    {
+        "pageIndex": 1,
+        "leftRole": "cover-front-inside",
+        "rightRole": "cover-back-inside",
+    },
+]
+
+
+def build_lab_book_page_specs(
+    session: dict[str, Any],
+    os_folder: str,
+) -> list[dict[str, Any]]:
+    """
+    Monta a lista ordenada de páginas do livro (role + origem + crop)
+    sem rasterizar. Usada pelo job do servidor e pelo plano local.
+    """
+    modo = (session.get("modo") or MODE_UNICO).strip()
+    fontes = fontes_from_session(session)
+    validate_fontes_for_modo(fontes, modo)
+    crop_json = (
+        session.get("cropJson") if isinstance(session.get("cropJson"), dict) else None
+    )
+    page_map = build_source_page_map(fontes, os_folder)
+    by_comp = page_map.get("byComponent") or {}
+    specs: list[dict[str, Any]] = []
+
+    def _spec(
+        *,
+        role: str,
+        src: dict[str, Any],
+        spread_side: Optional[str] = None,
+        blank: bool = False,
+    ) -> dict[str, Any]:
+        if blank:
+            return {"role": role, "blank": True}
+        path = str(src.get("path") or "")
+        source_page = int(src.get("sourcePage") or 0)
+        comp = str(src.get("componente") or COMP_UNICO)
+        seq = int(src.get("mergedIndex") or 0) + 1
+        crop = resolve_page_crop(
+            crop_json,
+            path=path,
+            source_page=source_page,
+            componente=comp,
+            sequence_page=seq,
+        )
+        abs_pdf = resolve_os_relative_pdf(os_folder, path)
+        return {
+            "role": role,
+            "blank": False,
+            "path": normalize_rel_path(path),
+            "absPath": abs_pdf,
+            "sourcePage": source_page,
+            "sourceSequence": seq,
+            "componente": comp,
+            "crop": crop,
+            "spreadSide": spread_side,
+        }
+
+    if modo != MODE_CAPA_MIOLO:
+        for src in list(by_comp.get(COMP_UNICO) or []):
+            specs.append(_spec(role="page", src=src))
+        if len(specs) >= 2:
+            specs[0]["role"] = "cover-front"
+            specs[-1]["role"] = "cover-back"
+        return specs
+
+    capa_list = list(by_comp.get(COMP_CAPA) or [])
+    miolo_list = list(by_comp.get(COMP_MIOLO) or [])
+    capa_mm = _capa_mm_fields(crop_json)
+    is_spread = _capa_is_spread(crop_json)
+
+    cover_entries: list[dict[str, Any]] = []
+    if is_spread:
+        capa_cfg = crop_json.get("capa") if isinstance(crop_json, dict) else {}
+        sheets = (
+            capa_cfg.get("sheets")
+            if isinstance(capa_cfg, dict) and isinstance(capa_cfg.get("sheets"), list)
+            else None
+        ) or list(_DEFAULT_SPREAD_SHEETS)
+        for sheet in sheets:
+            try:
+                page_index = int(sheet.get("pageIndex", 0))
+            except (TypeError, ValueError):
+                continue
+            if page_index < 0 or page_index >= len(capa_list):
+                continue
+            src = capa_list[page_index]
+            left_role = str(sheet.get("leftRole") or "cover-back")
+            right_role = str(sheet.get("rightRole") or "cover-front")
+            cover_entries.append(
+                _spec(role=left_role, src=src, spread_side="left")
+            )
+            cover_entries.append(
+                _spec(role=right_role, src=src, spread_side="right")
+            )
+    else:
+        roles = [
+            "cover-front",
+            "cover-front-inside",
+            "cover-back-inside",
+            "cover-back",
+        ]
+        for idx, role in enumerate(roles):
+            if idx < len(capa_list):
+                cover_entries.append(_spec(role=role, src=capa_list[idx]))
+
+    # Montagem clássica: cover-front, cover-front-inside, miolo..., cover-back-inside, cover-back
+    ordered_covers = {e["role"]: e for e in cover_entries}
+    if "cover-front" in ordered_covers:
+        specs.append(ordered_covers["cover-front"])
+    if "cover-front-inside" in ordered_covers:
+        specs.append(ordered_covers["cover-front-inside"])
+    for src in miolo_list:
+        specs.append(_spec(role="page", src=src))
+    if len(miolo_list) % 2 == 1:
+        specs.append({"role": "page", "blank": True})
+    if "cover-back-inside" in ordered_covers:
+        specs.append(ordered_covers["cover-back-inside"])
+    if "cover-back" in ordered_covers:
+        specs.append(ordered_covers["cover-back"])
+
+    # Anexa mm de capa para o recorte spread
+    for spec in specs:
+        if spec.get("spreadSide"):
+            spec["lombadaMm"] = capa_mm["lombadaMm"]
+            if spec["spreadSide"] == "left":
+                spec["orelhaMm"] = capa_mm["orelhaEsquerdaMm"]
+            else:
+                spec["orelhaMm"] = capa_mm["orelhaDireitaMm"]
+    return specs
+
+
+def render_lab_book_from_specs(
+    *,
+    os_folder: str,
+    pasta_render: str,
+    specs: list[dict[str, Any]],
+    scale: float,
+    mode: str,
+    progress_callback: Optional[Any] = None,
+    should_abort: Optional[Any] = None,
+    progressive: bool = True,
+) -> dict[str, Any]:
+    """Rasteriza mestras (se preciso) e grava page_N.png a partir dos specs."""
+    from services.analise_lab_render_engine_facade import (
+        crop_image_to_png,
+        ensure_master,
+        master_path,
+    )
+    from services.prova_web_render_service import (
+        ProvaWebRenderCancelled,
+        _write_manifest_json,
+    )
+
+    def _check_abort() -> None:
+        if should_abort and should_abort():
+            raise ProvaWebRenderCancelled("Render cancelado.")
+
+    cache_dir = ensure_web_render_dir(os_folder, pasta_render)
+    total = max(1, len(specs))
+    pages: list[dict[str, Any]] = []
+    rev_stamp = int(time.time())
+    last_publish = 0.0
+
+    for index, spec in enumerate(specs):
+        _check_abort()
+        number = index + 1
+        if spec.get("blank"):
+            # Página em branco: PNG 1x1 transparente não — usa placeholder branco mínimo
+            from PIL import Image
+
+            dest = os.path.join(cache_dir, f"page_{number}.png")
+            Image.new("RGB", (8, 8), (255, 255, 255)).save(dest)
+            pages.append(
+                {
+                    "page": number,
+                    "file": f"page_{number}.png",
+                    "width": 8,
+                    "height": 8,
+                    "widthPt": 1.0,
+                    "heightPt": 1.0,
+                    "role": spec.get("role") or "page",
+                    "blank": True,
+                    "rev": rev_stamp,
+                }
+            )
+        else:
+            master_meta = ensure_master(
+                cache_dir=cache_dir,
+                abs_pdf=str(spec["absPath"]),
+                rel_path=str(spec["path"]),
+                source_page=int(spec["sourcePage"]),
+                scale=float(scale),
+            )
+            dest = os.path.join(cache_dir, f"page_{number}.png")
+            dims = crop_image_to_png(
+                master_png=master_path(cache_dir, master_meta),
+                dest_png=dest,
+                width_pt=float(master_meta["widthPt"]),
+                height_pt=float(master_meta["heightPt"]),
+                crop_mm=spec.get("crop") or identity_crop_sides(),
+                spread_side=spec.get("spreadSide"),
+                lombada_mm=float(spec.get("lombadaMm") or 0),
+                orelha_mm=float(spec.get("orelhaMm") or 0),
+            )
+            crop = normalize_crop_sides(spec.get("crop")) or identity_crop_sides()
+            pages.append(
+                {
+                    "page": number,
+                    "file": f"page_{number}.png",
+                    "width": dims["width"],
+                    "height": dims["height"],
+                    "widthPt": dims["widthPt"],
+                    "heightPt": dims["heightPt"],
+                    "role": spec.get("role") or "page",
+                    "blank": False,
+                    "rev": rev_stamp,
+                    "crop": {
+                        "top": float(crop["top"]),
+                        "right": float(crop["right"]),
+                        "bottom": float(crop["bottom"]),
+                        "left": float(crop["left"]),
+                    },
+                    "masterWidthPt": float(master_meta["widthPt"]),
+                    "masterHeightPt": float(master_meta["heightPt"]),
+                    "masterKey": master_meta.get("key"),
+                    "sourcePath": normalize_rel_path(str(spec["path"])),
+                    "sourcePage": int(spec["sourcePage"]),
+                    "sourceSequence": spec.get("sourceSequence"),
+                    "componente": spec.get("componente"),
+                }
+            )
+        if progress_callback:
+            try:
+                progress_callback(number, total)
+            except Exception:
+                pass
+        if progressive and (number == 1 or number % 5 == 0 or time.time() - last_publish > 1.0):
+            partial = {
+                "mode": mode,
+                "pageCount": len(pages),
+                "expectedPageCount": total,
+                "pages": list(pages),
+                "partial": True,
+                "cacheKey": f"lab-{rev_stamp}",
+                "renderScale": float(scale),
+            }
+            _write_manifest_json(
+                os.path.join(cache_dir, "manifest.json"),
+                partial,
+                required=False,
+            )
+            last_publish = time.time()
+
+    manifest = {
+        "mode": mode,
+        "pageCount": len(pages),
+        "expectedPageCount": len(pages),
+        "pages": pages,
+        "partial": False,
+        "cacheKey": f"lab-{rev_stamp}",
+        "renderScale": float(scale),
+    }
+    _write_manifest_json(os.path.join(cache_dir, "manifest.json"), manifest)
+    if progress_callback:
+        try:
+            progress_callback(total, total)
+        except Exception:
+            pass
+    return manifest
+
+
+def enrich_lab_manifest_after_full_render(
+    *,
+    session: dict[str, Any],
+    os_folder: str,
+    pasta_render: str,
+    page_map: Optional[dict[str, Any]] = None,
+    should_abort: Optional[Any] = None,
+) -> Optional[dict[str, Any]]:
+    """
+    Após o raster completo: grava mestras e anexa crop/master dims no manifesto.
+    """
+    from services.analise_lab_render_engine_facade import get_master_meta
+    from services.prova_web_render_service import _write_manifest_json, render_scale
+
+    manifest = load_ready_lab_manifest(os_folder, pasta_render)
+    if not manifest or not isinstance(manifest.get("pages"), list):
+        return None
+    modo = (session.get("modo") or MODE_UNICO).strip()
+    crop_json = (
+        session.get("cropJson") if isinstance(session.get("cropJson"), dict) else None
+    )
+    page_map = page_map or load_page_map(os_folder, pasta_render)
+    enriched = enrich_manifest_pages(
+        list(manifest["pages"]), page_map, modo=modo, crop_json=crop_json
+    )
+    stored = manifest.get("renderScale")
+    try:
+        scale = float(stored) if stored is not None else 0.0
+    except (TypeError, ValueError):
+        scale = 0.0
+    if scale <= 0:
+        scale = render_scale(len(enriched) or None)
+    try:
+        ensure_lab_masters_for_pages(
+            os_folder=os_folder,
+            pasta_render=pasta_render,
+            pages=enriched,
+            scale=scale,
+            should_abort=should_abort,
+        )
+    except Exception:
+        logger.warning(
+            "Análise Lab: falha ao materializar mestras após full render",
+            exc_info=True,
+        )
+    cache_dir = ensure_web_render_dir(os_folder, pasta_render)
+    rev_stamp = int(time.time())
+    out_pages: list[dict[str, Any]] = []
+    for page in enriched:
+        if page.get("blank") or not page.get("sourcePath") or not page.get("sourcePage"):
+            out_pages.append(page)
+            continue
+        crop = resolve_page_crop(
+            crop_json,
+            path=str(page["sourcePath"]),
+            source_page=int(page["sourcePage"]),
+            componente=str(page.get("componente") or COMP_UNICO),
+            sequence_page=page.get("sourceSequence"),
+        )
+        master = get_master_meta(
+            cache_dir, str(page["sourcePath"]), int(page["sourcePage"])
+        )
+        extra: dict[str, Any] = {
+            "rev": int(page.get("rev") or rev_stamp),
+            "crop": {
+                "top": float(crop.get("top") or 0),
+                "right": float(crop.get("right") or 0),
+                "bottom": float(crop.get("bottom") or 0),
+                "left": float(crop.get("left") or 0),
+            },
+            "sourcePath": normalize_rel_path(str(page["sourcePath"])),
+            "sourcePage": int(page["sourcePage"]),
+        }
+        if master:
+            extra["masterWidthPt"] = float(master["widthPt"])
+            extra["masterHeightPt"] = float(master["heightPt"])
+            extra["masterKey"] = master.get("key")
+        out_pages.append({**page, **extra})
+    manifest = dict(manifest)
+    manifest["pages"] = out_pages
+    manifest["renderScale"] = float(scale)
+    _write_manifest_json(os.path.join(cache_dir, "manifest.json"), manifest)
     return manifest
 
 

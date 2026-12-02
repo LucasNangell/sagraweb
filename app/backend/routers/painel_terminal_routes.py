@@ -148,7 +148,7 @@ TERMINAL_DESKTOP_ONLY_SITUACOES = frozenset({
 })
 
 _RATE_WINDOW_SEC = 60.0
-_RATE_LIMITS = {"ponto": 10, "face": 30, "andamento": 20, "resumo": 60}
+_RATE_LIMITS = {"ponto": 10, "face": 30, "andamento": 20, "resumo": 60, "consulta": 60}
 _rate_hits: dict[tuple[str, int], list[float]] = {}
 _rate_lock = threading.Lock()
 
@@ -291,6 +291,33 @@ def terminal_os_resumo(ano: int, id: int, request: Request):
     raw = details.model_dump() if hasattr(details, "model_dump") else dict(details)
     body = {field: raw.get(field) for field in TERMINAL_RESUMO_FIELDS}
     return _no_store(jsonable_encoder(body))
+
+
+@router.post("/api/painel-terminal/os/{ano}/{id}/consulta")
+def terminal_os_consulta(ano: int, id: int, request: Request):
+    """Detalhes para o terminal de consulta autorizado neste dispositivo."""
+    from fastapi.encoders import jsonable_encoder
+    from routers import os_routes
+    from routers.ip_admin_routes import get_client_permissions
+    from security.painel_access import has_painel_setor_access
+
+    ip = resolve_client_ip(request)
+    try:
+        terminal = svc.resolve_terminal_for_launch(
+            key_secret=request.cookies.get(svc.KEY_COOKIE_NAME), ip=ip, require_tablet=False,
+        )
+    except svc.TerminalAccessError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    if not has_painel_setor_access(get_client_permissions(ip) or {}):
+        raise HTTPException(status_code=403, detail="Painel de setor não autorizado.")
+    saved = remote_svc.fetch_config(terminal.client_id) or {}
+    payload = saved.get("payload")
+    config = payload.get("terminalConsulta") if isinstance(payload, dict) else None
+    if not isinstance(config, dict) or config.get("enabled") is not True:
+        raise HTTPException(status_code=403, detail="Terminal de consulta desativado.")
+    _check_terminal_rate("consulta", terminal.key_id)
+    details = os_routes.get_os_details(ano, id)
+    return _no_store(jsonable_encoder(details.model_dump()))
 
 
 class TerminalAndamentoBody(BaseModel):

@@ -47,10 +47,17 @@ class JuntadaOsRef(BaseModel):
     nro: int
 
 
+class SlotOsRef(BaseModel):
+    slot: int = Field(..., ge=0)
+    ano: int
+    nro: int
+
+
 class PreviaJuntadaPayload(BaseModel):
     modelo_id: int
     variante: str = Field(..., min_length=1, max_length=16)
     juntada_os: list[JuntadaOsRef] = Field(default_factory=list)
+    slot_os: list[SlotOsRef] = Field(default_factory=list)
 
 
 def _ponto(session: SessionData) -> str:
@@ -435,6 +442,31 @@ def previa_juntada_os(
         if not modelo:
             raise LookupError("Modelo não encontrado ou inativo.")
         var = store.normalize_variante(payload.variante)
+        slot_os = [
+            {"slot": int(s.slot), "ano": int(s.ano), "nro": int(s.nro)}
+            for s in (payload.slot_os or [])
+        ]
+        if slot_os:
+            keys = {(ano, nro)}
+            for s in slot_os:
+                keys.add((s["ano"], s["nro"]))
+            tiragens_por_os = {
+                (a, n): jobs_svc._load_os_tiragem(a, n) for a, n in keys
+            }
+            try:
+                alloc = v2_svc.previa_juntada(
+                    produto=(modelo.get("produto") or "").strip(),
+                    variante=var,
+                    tiragens=[],
+                    modelo=modelo,
+                    slot_os=slot_os,
+                    ancora_ano=ano,
+                    ancora_nro=nro,
+                    tiragens_por_os=tiragens_por_os,
+                )
+                return {"ok": True, **alloc}
+            except ValueError as exc:
+                return {"ok": False, "mensagem": str(exc)}
         lote = [(ano, nro)] + [(j.ano, j.nro) for j in payload.juntada_os if (j.ano, j.nro) != (ano, nro)]
         tiragens = [jobs_svc._load_os_tiragem(a, n) for a, n in lote]
         try:
@@ -449,3 +481,22 @@ def previa_juntada_os(
             return {"ok": False, "mensagem": str(exc)}
     except Exception as exc:
         raise _handle(exc, "calcular a juntada")
+
+
+@router.post("/os/{ano}/{nro}/imposicao/refazer")
+def refazer_imposicao_os(
+    ano: int,
+    nro: int,
+    session: SessionData = Depends(_require_papelaria_access),
+):
+    """Desfaz imposição pronta e devolve o lote a Aguard. Juntada."""
+    try:
+        from services import papelaria_imposicao_v2_service as v2_svc
+
+        return v2_svc.refazer_imposicao(
+            ano=ano,
+            nro=nro,
+            solicitado_por=str(getattr(session, "ponto", "") or ""),
+        )
+    except Exception as exc:
+        raise _handle(exc, "refazer a imposição")

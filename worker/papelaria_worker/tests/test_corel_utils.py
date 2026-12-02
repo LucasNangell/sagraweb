@@ -313,6 +313,7 @@ class TestExportProvaSemAlterar:
                 self.FullFileName = path
                 self.Dirty = True
                 self.Pages = MagicMock(Count=1)
+                self.Pages.Item.return_value.Layers.Count = 0
 
             def Close(self, save=None):
                 opened["close"] = save

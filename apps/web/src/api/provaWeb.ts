@@ -398,6 +398,19 @@ export interface ProvaWebPageMeta {
   sourceSequence?: number | null;
   componente?: string | null;
   specialTreatment?: ProvaWebBookStructureInsert | null;
+  /** Bust de cache por página (Análise Lab). */
+  rev?: number | string | null;
+  /** Insets de crop aplicados na PNG visível (mm). */
+  crop?: {
+    top?: number;
+    right?: number;
+    bottom?: number;
+    left?: number;
+  } | null;
+  /** Dimensões da mestra (página original sem crop), em pt. */
+  masterWidthPt?: number | null;
+  masterHeightPt?: number | null;
+  masterKey?: string | null;
 }
 
 /** Manifest de renderização — comum ao visualizador interno e ao portal do cliente. */

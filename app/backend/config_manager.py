@@ -11,9 +11,16 @@ if getattr(sys, "frozen", False):
 else:
     PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-CONFIG_FILE = PROJECT_ROOT / "config" / "config.json"
-CONFIG_DEVELOPMENT_FILE = PROJECT_ROOT / "config" / "config.development.json"
-ENV_FILE = PROJECT_ROOT / "config" / ".env"
+# SAGRA_CONFIG_DIR: usar outra pasta de config (ex.: scripts de manutenção rodando
+# da máquina DEV contra a produção). Sem a variável, o padrão de sempre.
+CONFIG_DIR = (
+    Path(os.environ["SAGRA_CONFIG_DIR"])
+    if os.environ.get("SAGRA_CONFIG_DIR")
+    else PROJECT_ROOT / "config"
+)
+CONFIG_FILE = CONFIG_DIR / "config.json"
+CONFIG_DEVELOPMENT_FILE = CONFIG_DIR / "config.development.json"
+ENV_FILE = CONFIG_DIR / ".env"
 FRONTEND_DIR = PROJECT_ROOT / "app" / "frontend"
 
 # Chaves de conexão cobertas pelo overlay DEV (nunca gravar overlay em config.json).

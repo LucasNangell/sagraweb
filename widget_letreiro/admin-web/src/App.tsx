@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { groupInstances, identityKey, memberMatches, membersForSelection, userKey, type IdentityKind } from "./stationIdentity";
 import {
   BookMarked,
   Clock3,
@@ -1172,6 +1173,7 @@ export default function App() {
   const [savedConfig, setSavedConfig] = useState("");
   const [instanceSearch, setInstanceSearch] = useState("");
   const [instanceStatus, setInstanceStatus] = useState("all");
+  const [identityKind, setIdentityKind] = useState<IdentityKind>("computer");
   const [menuOpen, setMenuOpen] = useState(false);
   const [status, setStatus] = useState("Carregando…");
   const [error, setError] = useState("");
@@ -1201,7 +1203,6 @@ export default function App() {
   const [clientEdit, setClientEdit] = useState<{ row: Instance; cfg: AppConfig } | null>(null);
   const clientDialogRef = useRef<HTMLDivElement>(null);
   const [clientBusy, setClientBusy] = useState(false);
-  const clickTimer = useRef(0);
   const [painelPresets, setPainelPresets] = useState<{ id: number; nome: string; payload: unknown }[]>([]);
   const [sounds, setSounds] = useState<LetreiroSound[]>([]);
   const [configProfiles, setConfigProfiles] = useState<ConfigProfile[]>([]);
@@ -1213,12 +1214,13 @@ export default function App() {
   const profileReturnConfig = useRef<AppConfig | null>(null);
   const [applyProfileId, setApplyProfileId] = useState(0);
   const [stationGroups, setStationGroups] = useState<StationGroup[]>([]);
+  const [identityGroupsSupported, setIdentityGroupsSupported] = useState(false);
   const [groupDraftName, setGroupDraftName] = useState("");
   const [editingGroupId, setEditingGroupId] = useState(0);
   const [sendGroupId, setSendGroupId] = useState(0);
   const [groupBusy, setGroupBusy] = useState(false);
   const [showClientActions, setShowClientActions] = useState(false);
-  const allOnlineClicks = useRef<number[]>([]);
+  const terminalMarkerClicks = useRef<number[]>([]);
   const [setores, setSetores] = useState<string[]>(["SEFOC", "Papelaria", "Gravação"]);
   const [situacoes, setSituacoes] = useState<string[]>(DEFAULT_SITUACOES);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -1227,16 +1229,15 @@ export default function App() {
   const userAjustes = !isAdmin || hash === "ajustes";
 
   const selectedRows = useMemo(
-    () => instances.filter((row) => selected.has(keyOf(row))),
+    () => uniqueInstances(instances).filter((row) => selected.has(keyOf(row))),
     [instances, selected],
   );
-  const visibleInstances = useMemo(() => {
-    const sorted = uniqueInstances(instances).sort(compareInstances);
-    return sorted.filter((row) =>
-      textMatches(`${row.nome} ${row.setor} ${row.hostName} ${row.windowsUser}`, instanceSearch)
-      && (instanceStatus === "all" || (instanceStatus === "online" ? row.online : !row.online)),
-    );
-  }, [instances, instanceSearch, instanceStatus]);
+  const oneSelectedUser = selectedRows.length > 0 && selectedRows.every(row => userKey(row.windowsUser) === userKey(selectedRows[0].windowsUser));
+  const visibleIdentities = useMemo(() => {
+    const groups = groupInstances(uniqueInstances(instances).sort(compareInstances), identityKind);
+    return groups.filter(group => group.some(row => textMatches(`${row.nome} ${row.setor} ${row.hostName} ${row.windowsUser}`, instanceSearch))
+      && (instanceStatus === "all" || (instanceStatus === "online" ? group.some(row => row.online) : group.every(row => !row.online))));
+  }, [instances, instanceSearch, instanceStatus, identityKind]);
   const settingsInstances = useMemo(
     () => uniqueInstances(instances).sort(compareInstances),
     [instances],
@@ -1295,6 +1296,7 @@ export default function App() {
       applyJobs(jobList.jobs ?? []);
       setPollSec(settings.commandPollIntervalSec ?? 10);
       setStationGroups(groupList.groups ?? []);
+      setIdentityGroupsSupported("identityGroups" in groupList && groupList.identityGroups === true);
       setError("");
       setStatus(`${inst.instances?.length ?? 0} computador(es)`);
     } catch (ex) {
@@ -1441,25 +1443,12 @@ export default function App() {
     setProfile({ nome: current?.nome ?? "", setor: current?.setor ?? "" });
   }
 
-  function selectRow(row: Instance, additive: boolean) {
-    const id = keyOf(row);
-    if (!additive) {
-      setSelected(new Set([id]));
-      setProfile({ nome: row.nome ?? "", setor: row.setor ?? "" });
-      return;
-    }
-    const next = new Set(selected);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelected(next);
-    syncProfileFromSelection(next, row);
-  }
-
   async function saveProfile() {
     const row = selectedRows[0];
     if (!row) return setError("Selecione um computador.");
+    if (!identityGroupsSupported) return setError("Atualize a API do letreiro antes de salvar dados por usuário.");
     await api.saveProfile(row.hostName, row.windowsUser, profile.nome, profile.setor);
-    setStatus(`Dados de ${row.hostName} (${row.windowsUser}) gravados.`);
+    setStatus(`Dados de ${row.windowsUser} gravados.`);
     await loadAll();
   }
 
@@ -1467,20 +1456,7 @@ export default function App() {
     setLocalCfg(next);
   }
 
-  function onRowClick(row: Instance, e: { ctrlKey: boolean; metaKey: boolean }) {
-    if (clickTimer.current) window.clearTimeout(clickTimer.current);
-    const additive = e.ctrlKey || e.metaKey;
-    clickTimer.current = window.setTimeout(() => {
-      clickTimer.current = 0;
-      selectRow(row, additive);
-    }, 280);
-  }
-
   async function openClientConfig(row: Instance) {
-    if (clickTimer.current) {
-      window.clearTimeout(clickTimer.current);
-      clickTimer.current = 0;
-    }
     setError("");
     setSelected(new Set([keyOf(row)]));
     setProfile({ nome: row.nome ?? "", setor: row.setor ?? "" });
@@ -1681,8 +1657,15 @@ export default function App() {
   }
 
   function selectGroupMembers(group: StationGroup, replace = false) {
+    if (group.members.length && group.members.every(member => member.hostName && !member.windowsUser)) setIdentityKind("computer");
+    if (group.members.length && group.members.every(member => !member.hostName && member.windowsUser)) setIdentityKind("user");
     const next = replace ? new Set<string>() : new Set(selected);
-    for (const member of group.members) next.add(keyOf(member));
+    for (const member of group.members) {
+      const matches = uniqueInstances(instances).filter(row => memberMatches(row, member));
+      const online = matches.filter(row => row.online);
+      const targets = member.hostName && member.windowsUser ? matches : online.length ? online : matches.slice(0, 1);
+      for (const row of targets) next.add(keyOf(row));
+    }
     setSelected(next);
     syncProfileFromSelection(next);
     setSendGroupId(group.id);
@@ -1694,8 +1677,9 @@ export default function App() {
   async function saveStationGroup() {
     const name = groupDraftName.trim();
     if (!name) return setError("Informe o nome do grupo.");
+    if (!identityGroupsSupported) return setError("Atualize a API do letreiro antes de salvar grupos por computador ou usuário.");
     if (!selectedRows.length && editingGroupId <= 0) return setError("Selecione estações para montar o grupo.");
-    const members = selectedRows.map((row) => ({ hostName: row.hostName, windowsUser: row.windowsUser }));
+    const members = membersForSelection(selectedRows, identityKind);
     setGroupBusy(true);
     try {
       if (editingGroupId > 0) {
@@ -1736,13 +1720,13 @@ export default function App() {
     }
   }
 
-  function noteAllOnlineClick() {
+  function noteTerminalMarkerClick() {
     const now = Date.now();
-    const recent = allOnlineClicks.current.filter((ts) => now - ts <= 2000);
+    const recent = terminalMarkerClicks.current.filter((ts) => now - ts <= 2000);
     recent.push(now);
-    allOnlineClicks.current = recent;
+    terminalMarkerClicks.current = recent;
     if (recent.length >= 4) {
-      allOnlineClicks.current = [];
+      terminalMarkerClicks.current = [];
       setShowClientActions(true);
     }
   }
@@ -1823,7 +1807,8 @@ export default function App() {
 
   const fillView = view === "computers" || view === "library" || view === "history";
   const dirty = !!savedConfig && savedConfig !== JSON.stringify(localCfg);
-  const onlineCount = settingsInstances.filter(row => row.online).length;
+  const computers = groupInstances(settingsInstances, "computer");
+  const onlineCount = computers.filter(group => group.some(row => row.online)).length;
   const pageInfo = PAGE_INFO[userAjustes ? "settings" : view];
 
   return (
@@ -1858,7 +1843,7 @@ export default function App() {
               >
                 <Icon size={18} />
                 {item.label}
-                {item.id === "computers" ? <span className="nav-count">{settingsInstances.length}</span> : null}
+                {item.id === "computers" ? <span className="nav-count">{computers.length}</span> : null}
               </button>
             );
           })}
@@ -1893,16 +1878,17 @@ export default function App() {
         {view === "computers" ? (
           <>
           <div className="overview-metrics">
-            <div><span className="metric-icon"><Monitor size={18} /></span><div><span>Estações registradas</span><strong>{settingsInstances.length}</strong></div></div>
+            <div><span className="metric-icon"><Monitor size={18} /></span><div><span>Computadores registrados</span><strong>{computers.length}</strong></div></div>
             <div><span className="metric-icon metric-icon--green"><Radio size={18} /></span><div><span>Online agora</span><strong>{onlineCount}<small>disponíveis</small></strong></div></div>
-            <div><span className="metric-icon"><Unplug size={18} /></span><div><span>Offline</span><strong>{settingsInstances.length - onlineCount}</strong></div></div>
+            <div><span className="metric-icon"><Unplug size={18} /></span><div><span>Offline</span><strong>{computers.length - onlineCount}</strong></div></div>
             <div><span className="metric-icon"><Check size={18} /></span><div><span>Selecionadas</span><strong>{selectedRows.length}<small>para ações</small></strong></div></div>
           </div>
           <section className={`computers-workspace${showClientActions ? "" : " computers-workspace--no-client"}`}>
             <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80 shadow-card">
               <div className="shrink-0 border-b border-slate-800 px-3 py-3 sm:px-4">
-                <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Estações de trabalho</h2><span className="count-badge">{visibleInstances.length}</span></div>
+                <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">{identityKind === "computer" ? "Computadores" : "Usuários"}</h2><span className="count-badge">{visibleIdentities.length}</span></div>
                 <div className="search-field"><Search size={16} /><input aria-label="Buscar computadores" placeholder="Buscar nome, setor ou computador…" value={instanceSearch} onChange={e => setInstanceSearch(e.target.value)} /></div>
+                <div className="status-filters mt-2">{([["computer", "Computadores"], ["user", "Usuários"]] as const).map(([value, label]) => <button type="button" key={value} aria-pressed={identityKind === value} className={identityKind === value ? "is-active" : ""} onClick={() => { setIdentityKind(value); setSelected(new Set()); setEditingGroupId(0); setSendGroupId(0); setGroupDraftName(""); }}>{label}</button>)}</div>
                 <div className="instance-list-toolbar"><div className="status-filters">{[["all", "Todos"], ["online", "Online"], ["offline", "Offline"]].map(([value, label]) => <button type="button" key={value} aria-pressed={instanceStatus === value} className={instanceStatus === value ? "is-active" : ""} onClick={() => setInstanceStatus(value)}>{label}</button>)}</div>{selected.size ? <button type="button" className="text-xs text-sky-300" onClick={() => { setSelected(new Set()); syncProfileFromSelection(new Set()); }}>Limpar seleção</button> : null}</div>
                 <div className="station-groups mt-3 rounded-xl border border-slate-800 bg-slate-950/50 p-2">
                   <div className="mb-2 flex items-center justify-between gap-2">
@@ -1937,6 +1923,7 @@ export default function App() {
                       ))
                     )}
                   </div>
+                  <p className="mb-2 text-[11px] text-slate-500">Ao salvar, o grupo usa os {identityKind === "computer" ? "computadores" : "usuários"} selecionados e acompanha suas sessões online.</p>
                   <div className="flex flex-wrap items-center gap-2">
                     <input
                       className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-sm text-slate-100"
@@ -1970,20 +1957,31 @@ export default function App() {
               </div>
               <div className="min-h-0 flex-1 overflow-auto">
                 <div className="instance-list">
-                    {visibleInstances.length === 0 ? (
+                    {visibleIdentities.length === 0 ? (
                       <div className="empty-state"><Monitor size={28} /><strong>{instances.length === 0 ? "Nenhuma estação conectada" : "Nenhum resultado"}</strong><p>{instances.length === 0 ? "Os computadores aparecerão aqui quando o letreiro se conectar." : "Tente outro nome, setor ou estado de conexão."}</p></div>
                     ) : null}
-                    {visibleInstances.map((row) => {
-                      const on = selected.has(keyOf(row));
+                    {visibleIdentities.map((group) => {
+                      const row = group[0];
+                      const targets = group.filter(item => item.online);
+                      const applicable = targets.length ? targets : [row];
+                      const on = applicable.every(item => selected.has(keyOf(item)));
+                      const label = identityKind === "computer" ? row.hostName : (row.nome || row.windowsUser);
+                      const selectIdentity = (additive: boolean) => {
+                        const next = additive ? new Set(selected) : new Set<string>();
+                        const remove = additive && applicable.every(item => next.has(keyOf(item)));
+                        for (const item of applicable) remove ? next.delete(keyOf(item)) : next.add(keyOf(item));
+                        setSelected(next);
+                        syncProfileFromSelection(next, row);
+                      };
                       return (
                         <div
-                          key={keyOf(row)}
+                          key={identityKey(row, identityKind)}
                           className={`instance-card ${on ? "is-selected" : ""}`}
-                          onClick={(e) => onRowClick(row, e)}
+                          onClick={(e) => selectIdentity(e.ctrlKey || e.metaKey)}
                           onDoubleClick={() => void openClientConfig(row)}
                         >
-                          <input type="checkbox" checked={on} aria-label={`Selecionar ${row.nome || row.windowsUser} em ${row.hostName}`} onClick={e => e.stopPropagation()} onChange={() => selectRow(row, true)} />
-                          <div className="instance-card-content"><div className="instance-card-title"><strong>{row.nome || row.windowsUser}</strong><span className={`connection-badge ${row.online ? "is-online" : ""}`}><i />{row.online ? "Online" : "Offline"}</span></div><span className="instance-user">{row.windowsUser}</span><div className="instance-meta"><span><Monitor size={12} />{row.hostName}</span><span>{row.setor || "Sem setor"}</span></div></div>
+                          <input type="checkbox" checked={on} aria-label={`Selecionar ${label}`} onClick={e => e.stopPropagation()} onChange={() => selectIdentity(true)} />
+                          <div className="instance-card-content"><div className="instance-card-title"><strong>{label}</strong><span className={`connection-badge ${row.online ? "is-online" : ""}`}><i />{row.online ? "Online" : "Offline"}</span></div><span className="instance-user">{row.windowsUser}</span><div className="instance-meta"><span><Monitor size={12} />{identityKind === "computer" ? `${group.length} usuário(s)` : row.hostName}</span><span>{row.setor || "Sem setor"}</span></div>{group.length > 1 ? <div className="mt-1 flex flex-wrap gap-1">{group.map(item => <button key={keyOf(item)} type="button" className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-300" onClick={e => { e.stopPropagation(); setSelected(new Set([keyOf(item)])); syncProfileFromSelection(new Set([keyOf(item)]), item); }} title="Selecionar esta sessão">{identityKind === "computer" ? item.windowsUser : item.hostName}{item.online ? " · online" : " · offline"}</button>)}</div> : null}</div>
                           <button type="button" className="icon-button" aria-label={`Editar filtros de ${row.nome || row.windowsUser}`} onClick={e => { e.stopPropagation(); void openClientConfig(row); }}><Settings2 size={16} /></button>
                         </div>
                       );
@@ -2014,7 +2012,7 @@ export default function App() {
                   <input
                     className="mt-1 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
                     value={profile.nome}
-                    disabled={selectedRows.length !== 1}
+                    disabled={!oneSelectedUser}
                     placeholder="Nome de exibição"
                     onChange={(e) => setProfile((p) => ({ ...p, nome: e.target.value }))}
                   />
@@ -2024,7 +2022,7 @@ export default function App() {
                   <input
                     className="mt-1 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
                     value={profile.setor}
-                    disabled={selectedRows.length !== 1}
+                    disabled={!oneSelectedUser}
                     placeholder="Setor de trabalho"
                     onChange={(e) => setProfile((p) => ({ ...p, setor: e.target.value }))}
                   />
@@ -2055,7 +2053,7 @@ export default function App() {
                 <button
                   type="button"
                   className="whitespace-nowrap rounded-lg bg-slate-800 px-3 py-2 text-sm font-semibold text-slate-100"
-                  disabled={selectedRows.length !== 1}
+                  disabled={!oneSelectedUser}
                   onClick={() => void saveProfile().catch(ex => setError(errText(ex)))}
                 >
                   Salvar nome/setor
@@ -2151,7 +2149,7 @@ export default function App() {
                   </div>
                 ) : null}
                 <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-                  <span className="shrink-0 font-mono text-emerald-400">{shell === "ps1" ? "PS>" : "C:\\>"}</span>
+                  <button type="button" className="shrink-0 font-mono text-emerald-400" onClick={noteTerminalMarkerClick}>{shell === "ps1" ? "PS>" : "C:\\>"}</button>
                   {libraryVarNames.length ? (
                     <span className="min-w-0 flex-1 truncate font-mono text-sm text-slate-300" title={libraryCmd?.name}>
                       {libraryCmd?.name}
@@ -2211,10 +2209,7 @@ export default function App() {
                     <button
                       type="button"
                       className="rounded-lg bg-slate-800 px-3 py-2 text-sm"
-                      onClick={() => {
-                        noteAllOnlineClick();
-                        void sendTerminal(true).catch((ex) => setError(errText(ex)));
-                      }}
+                      onClick={() => void sendTerminal(true).catch((ex) => setError(errText(ex)))}
                     >
                       Todos online
                     </button>

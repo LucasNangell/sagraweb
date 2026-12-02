@@ -444,14 +444,6 @@ def save_analise_lab(ano: int, os_id: int, body: AnaliseLabSave, request: Reques
         folhear_modo=body.folhear_modo,
         fontes=fontes,
     )
-    try:
-        enqueue_analise_lab_render(ano, os_id)
-    except Exception as exc:
-        logger.error("Análise Lab: falha ao enfileirar (%s/%s): %s", os_id, ano, exc)
-        raise HTTPException(
-            status_code=500, detail="Falha ao iniciar a geração do laboratório."
-        ) from exc
-
     session = lab.get_session(ano, os_id)
     if session:
         try:
@@ -467,6 +459,9 @@ def save_analise_lab(ano: int, os_id: int, body: AnaliseLabSave, request: Reques
         "ok": True,
         "session": session,
         "renderStatus": (session or {}).get("renderStatus"),
+        "needsClientRender": True,
+        "partial": False,
+        "dirtyPages": [],
     }
 
 
@@ -522,10 +517,13 @@ def patch_analise_lab_crop(
     capa_after = (
         dict(crop_json["capa"]) if isinstance(crop_json.get("capa"), dict) else {}
     )
-    # Só avalia estrutura da capa quando o cliente enviou capa de propósito.
-    structural = bool(body.capa is not None) and lab_src.capa_structural_changed(
+    # Layout/sheets mudam a montagem do livro → full. Lombada/orelhas/mm → parcial.
+    layout_changed = bool(body.capa is not None) and lab_src.capa_layout_changed(
         capa_before, capa_after
     )
+    mm_geometry_changed = bool(
+        body.capa is not None
+    ) and lab_src.capa_mm_geometry_changed(capa_before, capa_after)
 
     folder = _require_os_folder(ano, os_id)
     pasta = session.get("pastaRender") or LAB_PASTA_RENDER
@@ -535,9 +533,9 @@ def patch_analise_lab_crop(
     partial = False
     scope = body.scope
     componente = body.componente
-    do_full = bool(structural) or scope == "all"
-    if scope is None and body.capa is not None and not structural:
-        # Só crop/mm da capa (sem mudança estrutural).
+    do_full = bool(layout_changed) or scope == "all"
+    if scope is None and body.capa is not None and not layout_changed:
+        # Só crop/mm/lombada/orelha da capa (sem mudança de montagem).
         scope = "component"
         if not componente:
             componente = "Capa"
@@ -570,7 +568,7 @@ def patch_analise_lab_crop(
                 manifest_pages=list(cached.get("pages") or []),
                 sequence_page=body.source_sequence,
             )
-            # Incluir capas só se o crop da capa mudou de fato.
+            # Incluir capas se crop mm ou lombada/orelha mudaram.
             capa_crop_changed = False
             if body.capa is not None and isinstance(body.capa.get("crop"), dict):
                 from services.prova_web_crop_service import normalize_crop_sides
@@ -579,8 +577,8 @@ def patch_analise_lab_crop(
                 after_c = normalize_crop_sides(body.capa.get("crop"))
                 capa_crop_changed = before_c != after_c
             if (
-                capa_crop_changed
-                and not structural
+                (capa_crop_changed or mm_geometry_changed)
+                and not layout_changed
                 and scope != "component"
             ):
                 capa_dirty = lab_src.resolve_dirty_lab_pages(
@@ -599,13 +597,7 @@ def patch_analise_lab_crop(
             if dirty_set:
                 dirty_pages = sorted(dirty_set)
                 partial = True
-                for n in dirty_pages:
-                    try:
-                        png = resolve_rendered_page_path(folder, pasta, n)
-                        if os.path.isfile(png):
-                            os.remove(png)
-                    except (FileNotFoundError, ValueError, OSError):
-                        pass
+                # Não apaga PNGs aqui: o job substitui via tmp+rename.
                 try:
                     write_dirty_pages(folder, pasta, dirty_pages)
                 except Exception as exc:
@@ -640,15 +632,6 @@ def patch_analise_lab_crop(
         crop_json=crop_json,
         ponto=_session_ponto(request),
     )
-    try:
-        enqueue_analise_lab_render(ano, os_id)
-    except Exception as exc:
-        logger.error(
-            "Análise Lab: falha ao enfileirar crop (%s/%s): %s", os_id, ano, exc
-        )
-        raise HTTPException(
-            status_code=500, detail="Falha ao iniciar a geração do laboratório."
-        ) from exc
     session = lab.get_session(ano, os_id)
     return {
         "ok": True,
@@ -656,6 +639,274 @@ def patch_analise_lab_crop(
         "renderStatus": (session or {}).get("renderStatus"),
         "partial": partial,
         "dirtyPages": dirty_pages or [],
+        "needsClientRender": True,
+    }
+
+
+class AnaliseLabRenderCommit(BaseModel):
+    token: str
+    engine: Literal["local", "server"] = "local"
+
+
+class AnaliseLabRenderProgressBody(BaseModel):
+    token: str
+    done: int = 0
+    total: int = 0
+
+
+def _build_lab_client_plan(
+    *,
+    ano: int,
+    os_id: int,
+    session: dict[str, Any],
+    folder: str,
+) -> dict[str, Any]:
+    import secrets
+
+    from services.prova_web_render_service import (
+        ensure_web_render_dir,
+        render_scale,
+        resolve_web_render_dir,
+    )
+
+    pasta = session.get("pastaRender") or LAB_PASTA_RENDER
+    cache_dir = ensure_web_render_dir(folder, pasta)
+    dirty = []
+    try:
+        from services.analise_lab_job_service import _load_dirty_pages
+
+        dirty = _load_dirty_pages(folder, pasta)
+    except Exception:
+        dirty = []
+    token = secrets.token_hex(16)
+    if dirty:
+        page_map = lab_src.load_page_map(folder, pasta)
+        manifest = lab_src.load_ready_lab_manifest(folder, pasta) or {}
+        enriched = lab_src.enrich_manifest_pages(
+            list(manifest.get("pages") or []),
+            page_map,
+            modo=session.get("modo") or "unico",
+            crop_json=session.get("cropJson")
+            if isinstance(session.get("cropJson"), dict)
+            else None,
+        )
+        by_n = {int(p["page"]): p for p in enriched if p.get("page") is not None}
+        try:
+            scale = float(manifest.get("renderScale") or 0) or render_scale(
+                len(enriched) or None
+            )
+        except (TypeError, ValueError):
+            scale = render_scale(len(enriched) or None)
+        pages_plan: list[dict[str, Any]] = []
+        capa_mm = lab_src._capa_mm_fields(
+            session.get("cropJson")
+            if isinstance(session.get("cropJson"), dict)
+            else None
+        )
+        is_spread = lab_src._capa_is_spread(
+            session.get("cropJson")
+            if isinstance(session.get("cropJson"), dict)
+            else None
+        )
+        for number in dirty:
+            info = by_n.get(int(number))
+            if not info or info.get("blank"):
+                continue
+            src_path = str(info.get("sourcePath") or "")
+            src_page = int(info.get("sourcePage") or 0)
+            if not src_path or src_page < 1:
+                continue
+            role = str(info.get("role") or "page")
+            crop = lab_src.resolve_page_crop(
+                session.get("cropJson")
+                if isinstance(session.get("cropJson"), dict)
+                else None,
+                path=src_path,
+                source_page=src_page,
+                componente=str(info.get("componente") or "Arq. Único"),
+                sequence_page=info.get("sourceSequence"),
+            )
+            spread_side = (
+                lab_src._spread_side_for_role(role) if is_spread else None
+            )
+            orelha = 0.0
+            lombada = 0.0
+            if spread_side == "left":
+                orelha = capa_mm["orelhaEsquerdaMm"]
+                lombada = capa_mm["lombadaMm"]
+            elif spread_side == "right":
+                orelha = capa_mm["orelhaDireitaMm"]
+                lombada = capa_mm["lombadaMm"]
+            pages_plan.append(
+                {
+                    "number": int(number),
+                    "page": int(number),
+                    "role": role,
+                    "path": src_path,
+                    "absPath": resolve_os_relative_pdf(folder, src_path),
+                    "sourcePage": src_page,
+                    "sourceSequence": info.get("sourceSequence"),
+                    "componente": info.get("componente"),
+                    "crop": crop,
+                    "spreadSide": spread_side,
+                    "lombadaMm": lombada,
+                    "orelhaMm": orelha,
+                }
+            )
+        return {
+            "token": token,
+            "kind": "image-crop",
+            "partial": True,
+            "mode": session.get("modo") or "unico",
+            "scale": scale,
+            "cacheDir": resolve_web_render_dir(folder, pasta),
+            "pages": pages_plan,
+            "total": len(pages_plan),
+            "ano": ano,
+            "osId": os_id,
+        }
+
+    specs = lab_src.build_lab_book_page_specs(session, folder)
+    scale = render_scale(len(specs) or None)
+    pages_plan = []
+    for idx, spec in enumerate(specs):
+        pages_plan.append(
+            {
+                "number": idx + 1,
+                "page": idx + 1,
+                **spec,
+            }
+        )
+    try:
+        lab_src.write_page_map(
+            folder,
+            pasta,
+            lab_src.build_source_page_map(lab_src.fontes_from_session(session), folder),
+        )
+    except Exception:
+        logger.warning(
+            "Análise Lab: falha ao gravar pageMap no prepare (%s/%s)",
+            os_id,
+            ano,
+            exc_info=True,
+        )
+    return {
+        "token": token,
+        "kind": "pdf-raster",
+        "partial": False,
+        "mode": session.get("modo") or "unico",
+        "scale": scale,
+        "cacheDir": cache_dir,
+        "pages": pages_plan,
+        "total": len(pages_plan),
+        "ano": ano,
+        "osId": os_id,
+    }
+
+
+@router.post("/os/{ano}/{os_id}/analise-lab/render/prepare")
+def prepare_analise_lab_render(ano: int, os_id: int, request: Request):
+    _require_analise(request)
+    session = lab.get_session(ano, os_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Sessão do laboratório não encontrada.")
+    if lab.is_render_in_flight(session) and (
+        isinstance(session.get("renderProgress"), dict)
+        and session["renderProgress"].get("engine") == "server"
+        and session.get("renderStatus") == lab.RENDER_RUNNING
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "A geração já está em andamento no servidor.",
+                "renderStatus": session.get("renderStatus"),
+            },
+        )
+    folder = _require_os_folder(ano, os_id)
+    plan = _build_lab_client_plan(
+        ano=ano, os_id=os_id, session=session, folder=folder
+    )
+    lab.set_render_client_meta(
+        ano,
+        os_id,
+        token=plan["token"],
+        engine="pending",
+        kind=plan["kind"],
+        partial=bool(plan.get("partial")),
+        mark_running=True,
+    )
+    return {"ok": True, "plan": plan, "session": lab.get_session(ano, os_id)}
+
+
+@router.post("/os/{ano}/{os_id}/analise-lab/render/progress")
+def progress_analise_lab_render(
+    ano: int, os_id: int, body: AnaliseLabRenderProgressBody, request: Request
+):
+    _require_analise(request)
+    session = lab.get_session(ano, os_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Sessão do laboratório não encontrada.")
+    meta = session.get("renderProgress") if isinstance(session.get("renderProgress"), dict) else {}
+    if str(meta.get("token") or "") != body.token:
+        raise HTTPException(status_code=409, detail="Token de render inválido.")
+    lab.update_render_progress(ano, os_id, done=body.done, total=body.total)
+    return {"ok": True}
+
+
+@router.post("/os/{ano}/{os_id}/analise-lab/render/commit")
+def commit_analise_lab_render(
+    ano: int, os_id: int, body: AnaliseLabRenderCommit, request: Request
+):
+    _require_analise(request)
+    session = lab.get_session(ano, os_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Sessão do laboratório não encontrada.")
+    meta = session.get("renderProgress") if isinstance(session.get("renderProgress"), dict) else {}
+    if str(meta.get("token") or "") != body.token:
+        raise HTTPException(status_code=409, detail="Token de render inválido.")
+    folder = _require_os_folder(ano, os_id)
+    pasta = session.get("pastaRender") or LAB_PASTA_RENDER
+    manifest = lab_src.load_ready_lab_manifest(folder, pasta)
+    if not manifest or not isinstance(manifest.get("pages"), list) or not manifest["pages"]:
+        raise HTTPException(status_code=409, detail="Manifesto incompleto para commit.")
+    if manifest.get("partial"):
+        raise HTTPException(status_code=409, detail="Render ainda parcial.")
+    try:
+        from services.analise_lab_job_service import _clear_dirty_pages
+
+        _clear_dirty_pages(folder, pasta)
+    except Exception:
+        pass
+    lab.finalize_render(
+        ano,
+        os_id,
+        render_status=lab.RENDER_READY,
+        clear_error=True,
+        clear_progress=True,
+    )
+    return {"ok": True, "session": lab.get_session(ano, os_id)}
+
+
+@router.post("/os/{ano}/{os_id}/analise-lab/render/fallback")
+def fallback_analise_lab_render(ano: int, os_id: int, request: Request):
+    _require_analise(request)
+    session = lab.get_session(ano, os_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Sessão do laboratório não encontrada.")
+    lab.mark_render_pending(ano, os_id)
+    try:
+        enqueue_analise_lab_render(ano, os_id)
+    except Exception as exc:
+        logger.error(
+            "Análise Lab: falha no fallback servidor (%s/%s): %s", os_id, ano, exc
+        )
+        raise HTTPException(
+            status_code=500, detail="Falha ao iniciar a geração no servidor."
+        ) from exc
+    return {
+        "ok": True,
+        "session": lab.get_session(ano, os_id),
+        "execution": "server",
     }
 
 
@@ -685,12 +936,14 @@ def reprocess_analise_lab(ano: int, os_id: int, request: Request):
                 exc,
             )
     lab.mark_render_pending(ano, os_id)
-    enqueue_analise_lab_render(ano, os_id)
     session = lab.get_session(ano, os_id)
     return {
         "ok": True,
         "session": session,
         "renderStatus": (session or {}).get("renderStatus"),
+        "needsClientRender": True,
+        "partial": False,
+        "dirtyPages": [],
     }
 
 
@@ -814,25 +1067,107 @@ def get_analise_lab_manifest(ano: int, os_id: int, request: Request):
     return {**manifest, "pages": pages, "session": session}
 
 
+def _resolve_lab_page_or_master(
+    *,
+    ano: int,
+    os_id: int,
+    session: dict[str, Any],
+    folder: str,
+    pasta: str,
+    page: int,
+    view: str,
+) -> str:
+    """Caminho da PNG cropada ou da mestra (tamanho original)."""
+    if view != "original":
+        return resolve_rendered_page_path(folder, pasta, page)
+
+    from services.analise_lab_render_engine_facade import (
+        ensure_master,
+        get_master_meta,
+        master_path,
+    )
+    from services.prova_web_render_service import (
+        ensure_web_render_dir,
+        render_scale,
+    )
+
+    manifest = lab_src.load_ready_lab_manifest(folder, pasta)
+    page_map = lab_src.load_page_map(folder, pasta)
+    if not manifest or not isinstance(manifest.get("pages"), list):
+        raise FileNotFoundError("Manifesto indisponível.")
+    enriched = lab_src.enrich_manifest_pages(
+        list(manifest["pages"]),
+        page_map,
+        modo=session.get("modo") or "unico",
+        crop_json=session.get("cropJson")
+        if isinstance(session.get("cropJson"), dict)
+        else None,
+    )
+    info = next((p for p in enriched if int(p.get("page") or 0) == page), None)
+    if not info or info.get("blank"):
+        raise FileNotFoundError("Página não encontrada.")
+    src_path = info.get("sourcePath")
+    src_page = info.get("sourcePage")
+    if not src_path or not src_page:
+        raise FileNotFoundError("Página sem mapeamento de origem.")
+    cache_dir = ensure_web_render_dir(folder, pasta)
+    meta = get_master_meta(cache_dir, str(src_path), int(src_page))
+    if not meta:
+        stored = manifest.get("renderScale")
+        try:
+            scale = float(stored) if stored is not None else 0.0
+        except (TypeError, ValueError):
+            scale = 0.0
+        if scale <= 0:
+            scale = render_scale(len(enriched) or None)
+        abs_pdf = resolve_os_relative_pdf(folder, str(src_path))
+        meta = ensure_master(
+            cache_dir=cache_dir,
+            abs_pdf=abs_pdf,
+            rel_path=str(src_path),
+            source_page=int(src_page),
+            scale=float(scale),
+        )
+    return master_path(cache_dir, meta)
+
+
 @router.get("/os/{ano}/{os_id}/analise-lab/pages/{page}.png")
-def get_analise_lab_page(ano: int, os_id: int, page: int, request: Request):
+def get_analise_lab_page(
+    ano: int,
+    os_id: int,
+    page: int,
+    request: Request,
+    view: str = Query(default="cropped"),
+):
     _require_analise(request)
     if page < 1:
         raise HTTPException(status_code=400, detail="Página inválida.")
+    view_norm = (view or "cropped").strip().lower()
+    if view_norm not in ("cropped", "original"):
+        raise HTTPException(status_code=400, detail="view inválida.")
     session = lab.get_session(ano, os_id)
     if not session:
         raise HTTPException(status_code=404, detail="Sessão do laboratório não encontrada.")
     folder = _require_os_folder(ano, os_id)
     pasta = session.get("pastaRender") or LAB_PASTA_RENDER
     try:
-        path = resolve_rendered_page_path(folder, pasta, page)
+        path = _resolve_lab_page_or_master(
+            ano=ano,
+            os_id=os_id,
+            session=session,
+            folder=folder,
+            pasta=pasta,
+            page=page,
+            view=view_norm,
+        )
     except FileNotFoundError as exc:
-        if lab.is_render_in_flight(session):
+        if lab.is_render_in_flight(session) and view_norm == "cropped":
             raise HTTPException(
                 status_code=404,
                 detail="Página ainda não gerada.",
             ) from exc
-        _require_ready_manifest(ano, os_id, session)
+        if view_norm == "cropped":
+            _require_ready_manifest(ano, os_id, session)
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

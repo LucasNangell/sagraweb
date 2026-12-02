@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { MultiSelect } from "@/components/ui/multi-select";
 
 import { INBOX_COLUMN_SOURCE, INBOX_DISPLAY_SITUACAO } from "../constants";
-import { showsAndamentoTime } from "../normalizeConfig";
+import { DASHBOARD_SPACE_AFTER_MAX, normalizeDashboardSpaceAfter, showsAndamentoTime } from "../normalizeConfig";
 import type { DashboardColumnConfig, DashboardConfig } from "../types";
 import { toast } from "@/components/ui/toastStore";
 
@@ -548,6 +548,48 @@ export function DashboardSetorSettingsForm({
             )}
 
             <div className={ui.options}>
+              {showTimeOption && (
+                <div className={ui.group}>
+                  <label className={ui.label || undefined} htmlFor={`${idPrefix}-display-columns-${col.id}`}>
+                    Colunas visuais desta etapa (painel moderno)
+                  </label>
+                  <select
+                    id={`${idPrefix}-display-columns-${col.id}`}
+                    className={ui.countInput}
+                    value={col.displayColumns ?? 1}
+                    onChange={(event) => {
+                      const count = Number(event.target.value);
+                      updateColumn(idx, { displayColumns: count > 1 ? count : undefined });
+                    }}
+                  >
+                    {[1, 2, 3, 4, 5].map((count) => (
+                      <option key={count} value={count}>{count}</option>
+                    ))}
+                  </select>
+                  <span className={ui.hint}>Os cards continuam na próxima coluna, com um único cabeçalho.</span>
+                </div>
+              )}
+              {showTimeOption && idx < config.columns.length - 1 && (
+                <div className={ui.group}>
+                  <label className={ui.label || undefined} htmlFor={`${idPrefix}-space-after-${col.id}`}>
+                    Largura da coluna vazia após a coluna {idx + 1} (px)
+                  </label>
+                  <input
+                    id={`${idPrefix}-space-after-${col.id}`}
+                    type="number"
+                    className={ui.countInput}
+                    min={0}
+                    max={DASHBOARD_SPACE_AFTER_MAX}
+                    step={1}
+                    value={col.spaceAfter ?? 0}
+                    onChange={(event) => {
+                      const width = normalizeDashboardSpaceAfter(event.target.valueAsNumber);
+                      updateColumn(idx, { spaceAfter: width || undefined });
+                    }}
+                  />
+                  <span className={ui.hint}>0 remove a coluna vazia. Aplicado ao painel moderno.</span>
+                </div>
+              )}
               {variant === "admin" ? (
                 <div className="grid gap-2 sm:grid-cols-2">
                   <label className={ui.label || undefined}>

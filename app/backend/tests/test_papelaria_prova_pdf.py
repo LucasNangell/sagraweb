@@ -66,6 +66,51 @@ def test_renderizar_troca_marcador_e_mantem_fixo():
 
 
 @pytest.mark.parametrize(
+    "cor,operador,separacoes",
+    [
+        ((0, 0, 0, 0.55), b"0 0 0 0.55 k", (0, 0, 0, 140)),
+        ((0.25,), b"0 0 0 0.75 k", (0, 0, 0, 191)),
+        ((0.25, 0.25, 0.25), b"0 0 0 0.75 k", (0, 0, 0, 191)),
+        ((1, 0, 0, 0), b"1 0 0 0 k", (255, 0, 0, 0)),
+    ],
+)
+def test_campo_em_fonte_simples_mantem_separacao_na_prova(cor, operador, separacoes):
+    from services import papelaria_prova_pdf_service as svc
+
+    if not os.path.isfile(_FONTE):
+        pytest.skip("fonte Arial indisponível")
+    with fitz.open() as modelo:
+        pagina = modelo.new_page(width=255.1, height=141.7)
+        pagina.insert_font(fontname="F1", fontfile=_FONTE, set_simple=True)
+        pagina.insert_text((20, 40), "MARCADOR", fontname="F1", fontsize=14, color=cor)
+        campos = [{"marcador": "MARCADOR", "pagina": 1, "template": "TESTE"}]
+        pdf = svc.renderizar(modelo.tobytes(), campos, {})
+    with fitz.open(stream=pdf, filetype="pdf") as prova:
+        assert prova[0].get_text().strip() == "TESTE"
+        assert operador in prova[0].read_contents()
+        pix = prova[0].get_pixmap(colorspace=fitz.csCMYK)
+        assert tuple(max(pix.samples[i::4]) for i in range(4)) == separacoes
+
+
+@pytest.mark.parametrize("traco", [True, False])
+def test_fio_em_formulario_reposicionado_mantem_k(traco):
+    from services import papelaria_prova_pdf_service as svc
+
+    with fitz.open() as origem, fitz.open() as doc:
+        orig = origem.new_page(width=150, height=100)
+        if traco:
+            orig.draw_line((20, 40), (110, 40), color=(0, 0, 0, 0.6), width=1)
+        else:
+            orig.draw_rect(fitz.Rect(20, 39.5, 110, 40.5), color=None, fill=(0, 0, 0, 0.6))
+        page = doc.new_page(width=150, height=100)
+        page.show_pdf_page(page.rect, origem, 0)
+        linhas = svc._linhas_horizontais(page, svc.CoresPagina(page, incluir_fios=True))
+        medidas = [{"bbox": fitz.Rect(20, 49, 110, 55), "topo_original": 49, "topo_novo": 59}]
+        ops = svc._mover_linhas_acima(doc, page, linhas, medidas)
+        assert ops and ops[0].startswith("q 0 0 0 0.6 " + ("K" if traco else "k"))
+
+
+@pytest.mark.parametrize(
     "template,dados,esperado",
     [
         ("{nome_deputado}", {}, ""),

@@ -2113,15 +2113,17 @@ def _ajustar_pasta_avulso_para_a4(doc: Any, logs: list[str]) -> None:
     )
 
 
+_PDF_CORES_NATIVAS = 3  # pdfColorMode.pdfNative
+
+
 def configurar_pdf(corel, doc, logs: list[str]) -> None:
     try:
         pdf = doc.PDFSettings
     except Exception:
         try:
             pdf = doc.pdfSettings
-        except Exception:
-            logs.append("PDFSettings indisponível — usando padrões do Corel.")
-            return
+        except Exception as exc:
+            raise CorelGenerationError("Não foi possível configurar as cores do PDF no CorelDRAW.") from exc
 
     import win32com.client
 
@@ -2152,12 +2154,15 @@ def configurar_pdf(corel, doc, logs: list[str]) -> None:
         except Exception:
             pass
 
-    for attr, const_name in (("BitmapCompression", "pdfJPEG"), ("ColorMode", "pdfRGB")):
-        try:
-            if constantes:
-                setattr(pdf, attr, getattr(constantes, const_name))
-        except Exception:
-            pass
+    try:
+        if constantes:
+            pdf.BitmapCompression = constantes.pdfJPEG
+    except Exception:
+        pass
+    try:
+        pdf.ColorMode = _PDF_CORES_NATIVAS
+    except Exception as exc:
+        raise CorelGenerationError("O CorelDRAW não aceitou a exportação em cores nativas.") from exc
 
     try:
         total_paginas = doc.Pages.Count

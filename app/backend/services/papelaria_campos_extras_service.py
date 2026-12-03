@@ -493,7 +493,7 @@ def aplicar_campos_extras(
             recurso = estilo["recurso"] if estilo else None
             xref = estilo["xref"] if estilo else None
             tam_base = float(estilo["tamanho"]) if estilo else 11.0
-            cor = estilo["cor"] if estilo else "0 0 0 rg"
+            cor = estilo["cor"] if estilo else pdf_svc.PRETO_K
             tam = float(extra["tamanho_pt"]) if extra.get("tamanho_pt") is not None else tam_base
             tam = max(TAMANHO_MIN, min(TAMANHO_MAX, tam))
             align_h = str(extra.get("align_h") or "esquerda")

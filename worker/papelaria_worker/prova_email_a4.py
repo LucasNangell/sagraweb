@@ -27,6 +27,8 @@ FIELD_RADIUS = 0.2
 # Espaço entre Frente e Verso quando empilhados.
 STACK_GAP_PT = 8 * MM_TO_PT
 LABEL_FONT_SIZE = 8.0
+PRETO_K = (0.0, 0.0, 0.0, 1.0)
+BRANCO = (0.0, 0.0, 0.0, 0.0)
 
 _WIN_FONTS = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
 _FONT_SANS = _WIN_FONTS / "arial.ttf"
@@ -70,7 +72,7 @@ def _insert_text_unicode(
     text: str,
     *,
     fontsize: float,
-    color: tuple[float, float, float],
+    color: tuple[float, float, float, float],
     serif: bool = False,
 ) -> None:
     """Insere texto com fonte TTF (Unicode); cai em Base-14 se a TTF não existir."""
@@ -157,7 +159,7 @@ def _draw_carimbo(page: fitz.Page, carimbo: dict[str, str], dimensoes: str) -> N
         (left_x0 + 1, boxes_y0 - 4),
         "Prova SEFOC",
         fontsize=10,
-        color=(0, 0, 0),
+        color=PRETO_K,
         serif=True,
     )
     _insert_text_unicode(
@@ -165,20 +167,20 @@ def _draw_carimbo(page: fitz.Page, carimbo: dict[str, str], dimensoes: str) -> N
         (right_x0 + 1, boxes_y0 - 4),
         "Não vale como prova fiel de cor",
         fontsize=8,
-        color=(0.25, 0.25, 0.25),
+        color=(0, 0, 0, 0.75),
     )
 
     page.draw_rect(
         left_box,
-        color=(1, 1, 1),
-        fill=(0.78, 0.78, 0.78),
+        color=BRANCO,
+        fill=(0, 0, 0, 0.22),
         width=1.0,
         radius=BOX_RADIUS,
     )
     page.draw_rect(
         right_box,
-        color=(0, 0, 0),
-        fill=(1, 1, 1),
+        color=PRETO_K,
+        fill=BRANCO,
         width=1.0,
         radius=BOX_RADIUS,
     )
@@ -201,13 +203,13 @@ def _draw_carimbo(page: fitz.Page, carimbo: dict[str, str], dimensoes: str) -> N
             (left_x0 + field_pad_x, y + 9),
             label,
             fontsize=7,
-            color=(0.15, 0.15, 0.15),
+            color=(0, 0, 0, 0.85),
         )
         field_rect = fitz.Rect(value_x0, y, value_x1, y + field_h)
         page.draw_rect(
             field_rect,
-            color=(0.55, 0.55, 0.55),
-            fill=(1, 1, 1),
+            color=(0, 0, 0, 0.45),
+            fill=BRANCO,
             width=0.6,
             radius=FIELD_RADIUS,
         )
@@ -216,7 +218,7 @@ def _draw_carimbo(page: fitz.Page, carimbo: dict[str, str], dimensoes: str) -> N
             (value_x0 + 3, y + 9),
             value,
             fontsize=7.5,
-            color=(0, 0, 0),
+            color=PRETO_K,
         )
         y += field_h + field_gap
 
@@ -226,14 +228,14 @@ def _draw_carimbo(page: fitz.Page, carimbo: dict[str, str], dimensoes: str) -> N
         (inner.x0, inner.y0 + 14),
         produto,
         fontsize=11,
-        color=(0, 0, 0),
+        color=PRETO_K,
     )
     _insert_text_unicode(
         page,
         (inner.x0, inner.y0 + 30),
         dimensoes,
         fontsize=9,
-        color=(0.2, 0.2, 0.2),
+        color=(0, 0, 0, 0.8),
     )
 
 
@@ -331,7 +333,7 @@ def _update_template_carimbo(
         logs.append("Carimbo template: dimensões atualizadas.")
 
     for rect, _text, _fs in writes:
-        page.add_redact_annot(rect, fill=(1, 1, 1))
+        page.add_redact_annot(rect, fill=BRANCO)
     if writes:
         page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE)
     for rect, text, fontsize in writes:
@@ -340,7 +342,7 @@ def _update_template_carimbo(
             (rect.x0 + 1.0, min(rect.y1 - 2.0, rect.y0 + fontsize + 1.0)),
             text,
             fontsize=fontsize,
-            color=(0, 0, 0),
+            color=PRETO_K,
         )
     return logs
 
@@ -390,7 +392,7 @@ def _compose_from_template(
                 borda.x1 - 1.0,
                 borda.y1 - 1.0,
             )
-            page.draw_rect(inset, color=None, fill=(1, 1, 1), width=0)
+            page.draw_rect(inset, color=None, fill=BRANCO, width=0)
             page.show_pdf_page(borda, src, 0, keep_proportion=True)
             # Recoloca o contorno vermelho por cima da arte.
             page.draw_rect(borda, color=(0.65, 0.17, 0.29), width=1.2, fill=None)
@@ -460,7 +462,7 @@ def compose_prova_email_a4(
 
             for idx, dest in enumerate(dests):
                 page.show_pdf_page(dest, src, idx)
-                page.draw_rect(dest, color=(0, 0, 0), width=1.0, fill=None)
+                page.draw_rect(dest, color=PRETO_K, width=1.0, fill=None)
                 label = _side_label(idx, total)
                 if label:
                     # Pequeno texto sobre a arte (canto superior esquerdo).
@@ -469,7 +471,7 @@ def compose_prova_email_a4(
                         (dest.x0 + 3, dest.y0 + LABEL_FONT_SIZE + 2),
                         label,
                         fontsize=LABEL_FONT_SIZE,
-                        color=(0, 0, 0),
+                        color=PRETO_K,
                     )
 
             src0 = src[0].rect

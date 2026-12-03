@@ -27,6 +27,12 @@ from pathlib import Path
 from typing import Any, Optional
 
 from config_manager import PROJECT_ROOT
+from services.papelaria_pdf_cores import (
+    PRETO_K,
+    CoresPagina,
+    normalizar_cor_texto,
+    operador_cor,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -266,26 +272,17 @@ def ler_fonte_embutida(doc: Any, xref: int) -> Optional[FonteEmbutida]:
 # ---------------------------------------------------------------------------
 
 
-def _cor_pdf(cor: Any, n: int) -> str:
-    vals = [max(0.0, min(1.0, float(v))) for v in (cor or [])]
-    fmt = lambda v: f"{v:.4f}".rstrip("0").rstrip(".") or "0"  # noqa: E731
-    if n == 4 and len(vals) == 4:
-        return " ".join(fmt(v) for v in vals) + " k"
-    if n == 3 and len(vals) == 3:
-        return " ".join(fmt(v) for v in vals) + " rg"
-    if n == 1 and vals:
-        return f"{fmt(vals[0])} g"
-    return "0 g"
-
-
-def _cores_por_trecho(page: Any) -> list[tuple[Any, str]]:
-    out = []
-    try:
-        for tr in page.get_texttrace():
-            out.append((tr.get("bbox"), _cor_pdf(tr.get("color"), int(tr.get("colorspace") or 0))))
-    except Exception:
-        pass
-    return out
+def _cores_por_trecho(page: Any, leitura: CoresPagina | None = None) -> list[tuple[Any, str]]:
+    leitura = leitura or CoresPagina(page)
+    # A leitura em RGB só é necessária para cores especiais sem operador direto.
+    alternativas = [
+        (tr.get("bbox"), operador_cor(tr["color"]))
+        for tr in page.get_texttrace() if tr.get("color")
+    ] if any(cor is None for _, cor in leitura.textos) else []
+    return [
+        (bbox, cor or _cor_do_span(alternativas, bbox))
+        for bbox, cor in leitura.textos
+    ]
 
 
 _TOKENS_CONTEUDO = re.compile(
@@ -345,7 +342,7 @@ def _cores_originais_por_texto(doc: Any, page: Any) -> dict[str, str]:
     except Exception:
         return {}
     out: dict[str, str] = {}
-    cor, espaco = "0 g", ""
+    cor, espaco = PRETO_K, ""
     pilha: list[tuple[str, str]] = []
     fonte_atual = ""
     texto_bt: list[str] = []
@@ -382,7 +379,7 @@ def _cores_originais_por_texto(doc: Any, page: Any) -> dict[str, str]:
         elif op == "ET":
             chave = "".join(texto_bt).replace(" ", " ").strip()
             if chave and chave not in out:
-                out[chave] = cor_bt
+                out[chave] = normalizar_cor_texto(cor_bt)
             texto_bt = []
     return out
 
@@ -404,7 +401,7 @@ def _cor_do_span(cores: list[tuple[Any, str]], bbox: Any) -> str:
     import fitz
 
     alvo = fitz.Rect(bbox)
-    melhor, area = "0 g", 0.0
+    melhor, area = PRETO_K, 0.0
     for tb, cor in cores:
         if tb is None:
             continue
@@ -1193,7 +1190,7 @@ DISTANCIA_LINHA_ACIMA_PT = 20.0
 ESPESSURA_MAX_LINHA_PT = 2.0
 
 
-def _linhas_horizontais(page: Any) -> list[dict[str, Any]]:
+def _linhas_horizontais(page: Any, leitura: CoresPagina) -> list[dict[str, Any]]:
     """Fios horizontais simples da página (traço reto ou retângulo bem fino)."""
     linhas: list[dict[str, Any]] = []
     try:
@@ -1217,7 +1214,7 @@ def _linhas_horizontais(page: Any) -> list[dict[str, Any]]:
                     "x0": min(p1.x, p2.x),
                     "x1": max(p1.x, p2.x),
                     "rect": r,
-                    "cor": d.get("color"),
+                    "cor": leitura.cor_fio(r, d.get("color"), traco=True),
                     "largura": float(d.get("width") or 0.5),
                 }
             )
@@ -1229,7 +1226,7 @@ def _linhas_horizontais(page: Any) -> list[dict[str, Any]]:
                     "x0": r.x0,
                     "x1": r.x1,
                     "rect": r,
-                    "cor": d.get("fill"),
+                    "cor": leitura.cor_fio(r, d.get("fill"), traco=False),
                     "largura": r.height,
                 }
             )
@@ -1288,12 +1285,6 @@ def _deslocar_no_conteudo(doc: Any, page: Any, linha: dict[str, Any], delta: flo
     return False
 
 
-def _cor_rgb(cor: Any) -> str:
-    if isinstance(cor, (list, tuple)) and len(cor) == 3:
-        return " ".join(f"{float(v):.4f}" for v in cor)
-    return "0 0 0"
-
-
 def _mover_linhas_acima(
     doc: Any,
     page: Any,
@@ -1340,13 +1331,13 @@ def _mover_linhas_acima(
             y = altura_pg - (linha["y"] + delta)
             if linha["tipo"] == "l":
                 ops.append(
-                    f"q {_cor_rgb(linha['cor'])} RG {linha['largura']:.4f} w "
+                    f"q {linha['cor']} {linha['largura']:.4f} w "
                     f"{linha['x0']:.4f} {y:.4f} m {linha['x1']:.4f} {y:.4f} l S Q"
                 )
             else:
                 h = linha["largura"]
                 ops.append(
-                    f"q {_cor_rgb(linha['cor'])} rg {linha['x0']:.4f} {y - h / 2:.4f} "
+                    f"q {linha['cor']} {linha['x0']:.4f} {y - h / 2:.4f} "
                     f"{linha['x1'] - linha['x0']:.4f} {h:.4f} re f Q"
                 )
     return ops
@@ -1392,7 +1383,8 @@ def renderizar(
             fontes_pg = {
                 _nome_sem_subconjunto(f[3]): (f[0], f[4]) for f in page.get_fonts(full=True)
             }
-            cores = _cores_por_trecho(page)
+            leitura = CoresPagina(page, incluir_fios=True)
+            cores = _cores_por_trecho(page, leitura)
             originais = cores_originais_por_texto(doc, page)
             def _da_pagina(c: dict[str, Any], pagina: int = pidx + 1) -> bool:
                 return not (c.get("pagina") and int(c["pagina"]) != pagina)
@@ -1471,7 +1463,7 @@ def renderizar(
                     if extras:
                         itens_pg[i] = (campo, _alvo_juntado(alvo, extras))
             # Linhas horizontais finas (ex.: fio acima do rodapé), antes de mexer na página.
-            linhas_por_pagina[pidx] = _linhas_horizontais(page)
+            linhas_por_pagina[pidx] = _linhas_horizontais(page, leitura)
         if not por_pagina:
             if not exigir_campos:
                 return doc.tobytes(garbage=3, deflate=True)

@@ -67,6 +67,9 @@ def test_compose_prova_email_a4_arte_tamanho_real_e_carimbo(tmp_path: Path):
         assert "110mm (Alt) x 75mm (Larg)" in text
         assert "Frente" not in text  # 1 página → sem rótulo
 
+        separacoes = result[0].get_pixmap(colorspace=fitz.csCMYK).samples
+        assert tuple(max(separacoes[i::4]) for i in range(4)) == (0, 0, 0, 255)
+
         drawings = result[0].get_drawings()
         art_rects = [
             d

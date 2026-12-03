@@ -13,6 +13,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from datetime import date  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
 
 from corel_generator import (  # noqa: E402
     CAMADA_PROVA_SEFOC,
@@ -41,7 +42,16 @@ from corel_generator import (  # noqa: E402
     _e_camada_prova_sefoc,
     _tamanho_pagina1_cdr,
     corel_processo_em_execucao,
+    configurar_pdf,
 )
+
+
+def test_configurar_pdf_preserva_cores_nativas():
+    pdf = SimpleNamespace(ColorMode=0)
+    doc = SimpleNamespace(PDFSettings=pdf, Pages=SimpleNamespace(Count=2))
+    configurar_pdf(None, doc, [])
+    assert pdf.ColorMode == 3
+    assert pdf.PageRange == "1-2"
 
 
 class TestUtilitarios:

@@ -299,14 +299,16 @@ def detectar_molduras(doc: Any, alvo_mm: tuple[float, float], faces: int) -> lis
 
 # Versão do processamento da base: bases e PDFs de imposição montados antes
 # desta versão são limpos ao serem usados (v2: o contorno da moldura ia junto;
-# v3: o carimbo de prova de dentro da moldura ia junto).
-VERSAO_MONTAGEM = 3
+# v3: o carimbo de prova de dentro da moldura ia junto; v4: contorno com fundo).
+VERSAO_MONTAGEM = 4
 PREFIXO_MARCA_MONTAGEM = "sagra-base-repeticao v"
 MARCA_MONTAGEM = f"{PREFIXO_MARCA_MONTAGEM}{VERSAO_MONTAGEM}"
 
 _SEPARADORES = " \t\r\n\f\x00()<>[]{}/%"
 _RE_FIM_IMAGEM = re.compile(r"\sEI(?=\s|$)")
 _PINTURAS = {"S", "s", "f", "F", "f*", "B", "B*", "b", "b*", "n"}
+_PINTURAS_CONTORNO = {"S": "n", "s": "n", "B": "f", "B*": "f*", "b": "f", "b*": "f*"}
+_FUNDOS_BRANCOS = {"g": [1], "rg": [1, 1, 1], "k": [0, 0, 0, 0]}
 
 
 def _tokens(texto: str):
@@ -383,20 +385,20 @@ def _no_contorno(p1: Any, p2: Any, alvo: tuple[float, float, float, float], tol:
 
 
 def _edicoes_do_contorno(
-    textos: list[str], alvo: tuple[float, float, float, float], tol: float
+    textos: list[str], alvo: tuple[float, float, float, float], tol: float,
+    *, exigir_perimetro: bool = False,
 ) -> list[list[tuple[int, int, str]]]:
     """
     Acha nos content streams (em sequência, com a matriz de q/Q/cm) os traços
-    só de contorno cujos segmentos estão todos sobre as bordas de ``alvo`` —
-    em ``re``, em polilinha ou partida em vários caminhos — e devolve as
-    edições por stream: a pintura vira ``n`` (ou o subcaminho sai, quando o
-    mesmo traço desenha outras coisas). Nada mais é reescrito.
+    da moldura cujos segmentos estão sobre as bordas de ``alvo``.
+    Suprime o traço, mantendo o preenchimento branco quando presente.
     """
     import fitz
 
     lado = min(alvo[2] - alvo[0], alvo[3] - alvo[1])
     ctm = fitz.Matrix(1, 0, 0, 1, 0, 0)
-    pilha: list[Any] = []
+    fundo_branco = False
+    pilha: list[tuple[Any, bool]] = []
     caminho: list[dict[str, Any]] = []
     sub: Optional[dict[str, Any]] = None
     ponto = None
@@ -416,6 +418,14 @@ def _edicoes_do_contorno(
             return "moldura"
         return "outro"
 
+    def cobre_quatro_lados(segmentos: list[tuple[Any, Any]]) -> bool:
+        x0, y0, x1, y1 = alvo
+        return all(
+            any(abs(getattr(a, eixo) - borda) <= tol and abs(getattr(b, eixo) - borda) <= tol
+                for a, b in segmentos)
+            for eixo, borda in (("x", x0), ("x", x1), ("y", y0), ("y", y1))
+        )
+
     for si, texto in enumerate(textos):
         for tipo, valor, ini, fim in _tokens(texto):
             if tipo == "num":
@@ -430,11 +440,15 @@ def _edicoes_do_contorno(
             operandos = []
             numeros = all(v is not None for v in args)
             if op == "q":
-                pilha.append(ctm)
-            elif op == "Q":
-                ctm = pilha.pop() if pilha else ctm
+                pilha.append((ctm, fundo_branco))
+            elif op == "Q" and pilha:
+                ctm, fundo_branco = pilha.pop()
             elif op == "cm" and len(args) == 6 and numeros:
                 ctm = fitz.Matrix(*args) * ctm
+            elif op in _FUNDOS_BRANCOS:
+                fundo_branco = args == _FUNDOS_BRANCOS[op]
+            elif op in ("cs", "sc", "scn"):
+                fundo_branco = False
             elif op == "m" and len(args) == 2 and numeros:
                 ponto = fitz.Point(*args) * ctm
                 sub = novo_sub(si, arg_ini, ponto)
@@ -462,19 +476,23 @@ def _edicoes_do_contorno(
                 else:
                     sub["stream"] = -1  # subcaminho atravessa streams: não remove em parte
             elif op in _PINTURAS:
-                if op in ("S", "s") and caminho:
-                    if op == "s" and sub is not None and ponto is not None:
+                so_contorno = op in ("S", "s")
+                if op in _PINTURAS_CONTORNO and caminho and (so_contorno or fundo_branco):
+                    if op in ("s", "b", "b*") and sub is not None and ponto is not None:
                         sub["segs"].append((ponto, sub["inicio"]))
                     classes = [classe(d) for d in caminho]
-                    maior = max(
-                        (abs(sg[0].x - sg[1].x) + abs(sg[0].y - sg[1].y)
-                         for d, c in zip(caminho, classes) if c == "moldura" for sg in d["segs"] if sg != "curva"),
-                        default=0.0,
-                    )
-                    if "moldura" in classes and maior >= 0.2 * lado:
+                    segmentos = [
+                        (a, b)
+                        for subcaminho, tipo_contorno in zip(caminho, classes)
+                        if tipo_contorno == "moldura"
+                        for a, b in subcaminho["segs"]
+                        if abs(a.x - b.x) + abs(a.y - b.y) > 0.01
+                    ]
+                    maior = max((abs(a.x - b.x) + abs(a.y - b.y) for a, b in segmentos), default=0.0)
+                    if maior >= 0.2 * lado and (not exigir_perimetro or cobre_quatro_lados(segmentos)):
                         if all(c in ("moldura", "vazio") for c in classes):
-                            edicoes[si].append((ini, fim, "n"))
-                        elif all(d["stream"] >= 0 for d, c in zip(caminho, classes) if c == "moldura"):
+                            edicoes[si].append((ini, fim, _PINTURAS_CONTORNO[op]))
+                        elif so_contorno and all(d["stream"] >= 0 for d, c in zip(caminho, classes) if c == "moldura"):
                             for d, c in zip(caminho, classes):
                                 if c == "moldura":
                                     edicoes[d["stream"]].append((d["ini"], d["fim"], " "))
@@ -482,7 +500,9 @@ def _edicoes_do_contorno(
     return edicoes
 
 
-def _apagar_contorno(doc: Any, page: Any, r: Any, tol: float = 1.0) -> int:
+def _apagar_contorno(
+    doc: Any, page: Any, r: Any, tol: float = 1.0, *, exigir_perimetro: bool = False
+) -> int:
     """
     Tira do conteúdo da página o contorno da moldura ``r`` (coordenadas da
     página, origem no topo). Devolve quantos traços saíram.
@@ -494,13 +514,27 @@ def _apagar_contorno(doc: Any, page: Any, r: Any, tol: float = 1.0) -> int:
     xrefs = page.get_contents()
     textos = [(doc.xref_stream(x) or b"").decode("latin-1") for x in xrefs]
     total = 0
-    for xref, texto, eds in zip(xrefs, textos, _edicoes_do_contorno(textos, alvo, tol)):
+    edicoes = _edicoes_do_contorno(textos, alvo, tol, exigir_perimetro=exigir_perimetro)
+    for xref, texto, eds in zip(xrefs, textos, edicoes):
         if not eds:
             continue
         for ini, fim, novo in sorted(eds, reverse=True):
             texto = texto[:ini] + novo + texto[fim:]
         doc.update_stream(xref, texto.encode("latin-1"))
         total += len(eds)
+    return total
+
+
+def apagar_moldura_da_pagina(doc: Any, page: Any, *, exigir_perimetro: bool = False) -> int:
+    """Remove o contorno da prova no limite da página ou do corte."""
+    import fitz
+
+    area = page.rect * page.derotation_matrix
+    x, y = page.cropbox_position
+    corte = page.trimbox - (x, y, x, y)
+    total = _apagar_contorno(doc, page, area, exigir_perimetro=exigir_perimetro)
+    if corte != area and not corte.is_empty and area.contains(corte):
+        total += _apagar_contorno(doc, page, fitz.Rect(corte), exigir_perimetro=exigir_perimetro)
     return total
 
 
@@ -682,7 +716,7 @@ def limpar_base_montada(pdf_bytes: bytes) -> tuple[bytes, int]:
         total = 0
         for page in doc:
             total += _apagar_carimbo(page)
-            total += _apagar_contorno(doc, page, page.rect)
+            total += apagar_moldura_da_pagina(doc, page)
         _marcar_montagem(doc)
         return doc.tobytes(garbage=3, deflate=True), total
     finally:
@@ -761,6 +795,8 @@ def montar_face(src: Any, m: Moldura, alvo_mm: tuple[float, float]) -> bytes:
             if not _apagar_contorno(tmp, page, r):
                 folga = max(m.espessura, 0.6)
                 r = r + (folga, folga, -folga, -folga)
+        else:
+            apagar_moldura_da_pagina(tmp, page)
         inv = ~page.transformation_matrix
         p0 = fitz.Point(r.x0, r.y1) * inv
         p1 = fitz.Point(r.x1, r.y0) * inv

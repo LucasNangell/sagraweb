@@ -540,6 +540,33 @@ def test_imposicao_limpa_base_sefoc_montada_antes_da_correcao(tmp_path, monkeypa
     _sem_moldura(base.read_bytes())
 
 
+def test_imposicao_limpa_moldura_preenchida_de_uma_base_v3(tmp_path, monkeypatch):
+    from services import papelaria_jobs_service as jobs
+    from services import papelaria_repeticao_service as rep
+
+    sefoc, prova = _os_com_prova(tmp_path, monkeypatch, _prova_a4())
+    base = sefoc / "06242-Fulano-CtVisita-BaseSefoc.pdf"
+    prova_original = prova.read_bytes()
+    with fitz.open() as doc:
+        for _ in range(2):
+            page = doc.new_page(width=_W, height=_H)
+            moldura = page.new_shape()
+            moldura.draw_rect(page.rect)
+            moldura.finish(color=(0, 0, 0, 1), fill=(0, 0, 0, 0), width=0.3, even_odd=True)
+            moldura.commit()
+            page.insert_text((25, 35), "Arte do cartao", color=(0, 0, 0, 1))
+        doc.set_metadata({"keywords": "sagra-base-repeticao v3"})
+        doc.save(base)
+
+    assert jobs.resolve_base_sefoc_pdf_path(2026, 6242) == os.path.normpath(str(base))
+    assert rep.montagem_atual(str(base))
+    assert prova.read_bytes() == prova_original
+    _sem_moldura(base.read_bytes())
+    with fitz.open(base) as doc:
+        assert all(page.get_drawings()[0]["type"] == "f" for page in doc)
+        assert all("Arte do cartao" in page.get_text() for page in doc)
+
+
 def test_create_job_repeticao_frente_e_verso_da_base(monkeypatch, tmp_path):
     """Frente e verso da repetição (modelo 0 nas duas faces): a prova é criada no servidor."""
     from services import papelaria_jobs_service as jobs

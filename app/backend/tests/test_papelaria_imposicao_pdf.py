@@ -107,6 +107,37 @@ def test_trimbox_com_sangria_sem_redimensionar(tmp_path):
         assert _pixel(pdf[0], 80, 66) == (255, 255, 255)
 
 
+def test_imposicao_tira_a_moldura_branca_da_arte_e_preserva_marcas(tmp_path):
+    arte, marcas, saida = (tmp_path / name for name in ("arte.pdf", "marcas.pdf", "saida.pdf"))
+    with fitz.open() as pdf:
+        pagina = pdf.new_page(width=75, height=45)
+        pagina.draw_rect((20, 5, 45, 20), color=None, fill=(1, 0, 0))
+        pagina.draw_rect(pagina.rect, color=(0, 0, 0, 1), fill=(0, 0, 0, 0), width=1)
+        pagina.draw_line((10, 0.5), (60, 0.5), color=(0, 0, 1), width=1)
+        pagina.draw_rect((18, 24, 40, 35), color=None, fill=(0, 0, 0, 1))
+        pdf.save(arte)
+    with fitz.open() as pdf:
+        pagina = pdf.new_page(width=240, height=170)
+        pagina.draw_rect(pagina.rect, color=(0, 1, 0), width=1)
+        pdf.save(marcas)
+    config = _config()
+    config.update(marcas_corte=True, marcas_pdf_path=str(marcas))
+    prova = arte.read_bytes()
+
+    gerar_pdf_imposicao(config=config, base_pdf_path=str(arte), output_path=str(saida))
+
+    assert arte.read_bytes() == prova
+    with fitz.open(saida) as pdf:
+        pagina = pdf[0]
+        assert _pixel(pagina, 60, 107) == (255, 255, 255)
+        assert _pixel(pagina, 145, 107) == (255, 255, 255)
+        assert _pixel(pagina, 68, 72) == (255, 255, 255)
+        assert max(_pixel(pagina, 60, 92)) < 80
+        desenhos = pagina.get_drawings()
+        assert any(d["type"] == "s" and d["rect"] == pagina.rect for d in desenhos)
+        assert sum(d["type"] == "s" and d["rect"].width == 50 for d in desenhos) == 2
+
+
 def test_pdf_incompleto_nao_e_gravado(tmp_path):
     arte, saida = tmp_path / "arte.pdf", tmp_path / "saida.pdf"
     with fitz.open() as pdf:

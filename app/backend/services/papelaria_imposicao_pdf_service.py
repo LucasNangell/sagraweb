@@ -10,6 +10,7 @@ import fitz
 from pymupdf import mupdf
 
 from services import papelaria_jdf_service as jdf
+from services.papelaria_repeticao_service import apagar_moldura_da_pagina
 
 _TOLERANCIA_PT = 0.02
 
@@ -23,7 +24,7 @@ class _Pagina:
     tem_conteudo: bool
 
 
-def _ler_pagina(doc: fitz.Document, indice: int) -> _Pagina:
+def _ler_pagina(doc: fitz.Document, indice: int, *, retirar_moldura: bool = False) -> _Pagina:
     pagina = doc[indice]
     area = pagina.rect
     recorte = pagina.cropbox
@@ -34,6 +35,8 @@ def _ler_pagina(doc: fitz.Document, indice: int) -> _Pagina:
     if rotacao:
         # show_pdf_page recebe o recorte no sistema sem /Rotate.
         pagina.set_rotation(0)
+    if retirar_moldura:
+        apagar_moldura_da_pagina(doc, pagina, exigir_perimetro=True)
     return _Pagina(area, corte, desrotacao, rotacao, bool(pagina.get_contents()))
 
 
@@ -142,7 +145,7 @@ def gerar_pdf_imposicao(
                     )
                 indice = numero - 1
                 if indice not in origem_por_indice:
-                    origem_por_indice[indice] = _ler_pagina(base, indice)
+                    origem_por_indice[indice] = _ler_pagina(base, indice, retirar_moldura=True)
                 origem = origem_por_indice[indice]
                 x, y = mm(x_mm), mm(y_mm)
                 _, w, h = jdf.content_ctm_and_trim(

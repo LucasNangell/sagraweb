@@ -281,14 +281,15 @@ def preparar_config_pipeline(
     cfg = dict(base_cfg)
     cfg["pagina"] = pagina_cfg
     cfg["grid"] = {"colunas": cols, "linhas": rows, "ocupadas": ocupadas}
-    cfg = _aplicar_marcas_op(
-        cfg,
-        perfil=perfil,
-        nros=jobs._lote_nros_from_dados(dados, ano=ano, nro=nro),
-        sefoc_dir=sefoc_dir,
-        ano=ano,
-        nro=nro,
-    )
+    if not dados.get("imposicao_interna"):
+        cfg = _aplicar_marcas_op(
+            cfg,
+            perfil=perfil,
+            nros=jobs._lote_nros_from_dados(dados, ano=ano, nro=nro),
+            sefoc_dir=sefoc_dir,
+            ano=ano,
+            nro=nro,
+        )
     return cfg, base_pdf
 
 
@@ -351,8 +352,9 @@ def create_imposicao_job_v2(
     juntada_os: Optional[list[dict[str, Any]]] = None,
     slot_os: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
-    """Gera o JDF (síncrono) ou enfileira o pipeline pré-impresso (worker)."""
+    """Gera a imposição ou enfileira a preparação da arte pré-impressa."""
     from database import db
+    from services import papelaria_produto_imposicao_service as produto_svc
 
     jobs = _jobs()
     perfil = perfil_svc.normalize_perfil(registro["perfil"])
@@ -403,6 +405,9 @@ def create_imposicao_job_v2(
         "aprovado_em": registro.get("aprovado_em"),
     }
     destino = perfil["saida"]["destino_pdf"]
+    interna = (
+        variante == "digital" and destino == "digital" and produto_svc.usa_imposicao_interna(produto)
+    )
     sefoc_dir = jobs.resolve_os_papelaria_dir(ano, nro, create=False)
     ordem = jobs.next_queue_position()
 
@@ -481,6 +486,8 @@ def create_imposicao_job_v2(
             "jdf_sem_imposicao": False,
             "pasta_art_blank_pages": False,
         }
+        if interna:
+            dados_clean["imposicao_interna"] = True
         insert_params = {
             "nro": nro,
             "ano": ano,
@@ -534,21 +541,17 @@ def create_imposicao_job_v2(
         return job
 
     # --- Síncrono: BaseSefoc.pdf da OS ---
-    removed_digital = jobs.clear_digital_imposicao_pdfs(sefoc_dir) if destino == "digital" else []
+    removed_digital = (
+        jobs.clear_digital_imposicao_pdfs(sefoc_dir) if destino == "digital" and not interna else []
+    )
     base_pdf_path = jobs.resolve_base_sefoc_pdf_path(ano, nro)
     config_base = perfil_svc.compilar_config_jdf(perfil)
-    config_base = _aplicar_marcas_op(
-        config_base, perfil=perfil, nros=[int(nro)], sefoc_dir=sefoc_dir, ano=ano, nro=nro
-    )
+    if not interna:
+        config_base = _aplicar_marcas_op(
+            config_base, perfil=perfil, nros=[int(nro)], sefoc_dir=sefoc_dir, ano=ano, nro=nro
+        )
     config, paginas_info = adaptar_ao_pdf(
         config_base, perfil=perfil, base_pdf_path=base_pdf_path
-    )
-    artifacts = jobs._build_imposicao_jdf_artifacts(
-        ano=ano,
-        nro=nro,
-        produto=produto,
-        config=config,
-        base_pdf_path=base_pdf_path,
     )
     dados_clean = {
         "imposicao_v2": v2_meta,
@@ -559,47 +562,25 @@ def create_imposicao_job_v2(
         "usar_pre_impresso": False,
         "imposicao_destino": destino,
         "imposicao_pasta_saida": perfil["saida"].get("pasta_pdf"),
-        "jdf_path": artifacts["jdf_path"],
-        "jdf_dir": artifacts["jdf_dir"],
-        "jdf_name": artifacts["jdf_name"],
-        "aguardando_apogee": True,
     }
     if paginas_info is not None:
         dados_clean["imposicao_paginas"] = paginas_info
+    if interna:
+        return jobs.create_internal_imposicao_job(
+            ano=ano, nro=nro, produto=produto, modelo=modelo, solicitado_por=solicitado_por,
+            ordem=ordem, sefoc_dir=sefoc_dir, base_pdf_path=base_pdf_path, dados=dados_clean,
+        )
+    artifacts = jobs._build_imposicao_jdf_artifacts(
+        ano=ano, nro=nro, produto=produto, config=config, base_pdf_path=base_pdf_path,
+    )
+    jobs.registrar_pdf_digital_anterior(ano, nro, dados_clean)
+    dados_clean.update(artifacts, aguardando_apogee=True)
     if removed_digital:
         dados_clean["imposicao_pdfs_removidos"] = removed_digital
-    insert_params = {
-        "nro": nro,
-        "ano": ano,
-        "tipo": jobs.TIPO_JOB_IMPOSICAO,
-        "produto": produto,
-        "modelo_id": int(modelo["id"]),
-        "arquivo": (modelo.get("arquivo_modelo") or "").strip(),
-        "dados": json.dumps(dados_clean, ensure_ascii=False),
-        "status": jobs.STATUS_COMPLETED,
-        "ordem": ordem,
-        "ponto": solicitado_por,
-        "prova_revisao": jobs.PROVA_REVISAO_NA,
-    }
-
-    def _insert_job(cursor) -> int:
-        cursor.execute(
-            """
-            INSERT INTO tabPapelariaJobs (
-                NroProtocolo, AnoProtocolo, TipoJob, Produto, ModeloID, ArquivoModelo,
-                DadosJson, Status, Prioridade, OrdemFila, SolicitadoPor, Versao, JobPaiID,
-                ArquivoPdfGerado, ProvaRevisao, ConcluidoEm
-            ) VALUES (
-                %(nro)s, %(ano)s, %(tipo)s, %(produto)s, %(modelo_id)s, %(arquivo)s,
-                %(dados)s, %(status)s, 0, %(ordem)s, %(ponto)s, 1, NULL,
-                NULL, %(prova_revisao)s, NOW()
-            )
-            """,
-            insert_params,
-        )
-        return int(cursor.lastrowid)
-
-    job_id = int(db.execute_transaction([_insert_job])[0])
+    job_id = jobs._insert_imposicao_concluida(
+        ano=ano, nro=nro, produto=produto, modelo=modelo, solicitado_por=solicitado_por,
+        ordem=ordem, dados=dados_clean,
+    )
     job = jobs.get_job(job_id)
     if not job:
         raise RuntimeError("Falha ao recuperar job criado.")
@@ -1015,12 +996,15 @@ def refazer_imposicao(
             int(job["ano_protocolo"]),
             int(job["nro_protocolo"]),
         ):
-            abs_pdf = os.path.normpath(os.path.join(sefoc, pdf_rel.replace("/", os.sep)))
-            if os.path.isfile(abs_pdf):
-                try:
+            try:
+                if dados.get("imposicao_interna"):
+                    abs_pdf, _ = jobs.resolve_job_file_path(job_id, "pdf")
+                else:
+                    abs_pdf = os.path.normpath(os.path.join(sefoc, pdf_rel.replace("/", os.sep)))
+                if os.path.isfile(abs_pdf):
                     shutil.move(abs_pdf, abs_pdf + f".refazer-{stamp}")
-                except OSError:
-                    pass
+            except OSError:
+                pass
 
     dados["aguardando_apogee"] = False
     dados["refazer_em"] = stamp

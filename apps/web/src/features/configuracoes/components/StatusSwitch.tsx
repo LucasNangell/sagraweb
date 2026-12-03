@@ -6,12 +6,16 @@ export function StatusSwitch({
   label,
   onChange,
   testId,
+  activeLabel = "Ativo",
+  inactiveLabel = "Inativo",
 }: {
   active: boolean;
   disabled?: boolean;
   label: string;
   onChange: () => void;
   testId?: string;
+  activeLabel?: string;
+  inactiveLabel?: string;
 }) {
   return (
     <label className="config-status-switch">
@@ -24,7 +28,7 @@ export function StatusSwitch({
         onChange={onChange}
         data-testid={testId}
       />
-      <span aria-hidden="true">{active ? "Ativo" : "Inativo"}</span>
+      <span aria-hidden="true">{active ? activeLabel : inactiveLabel}</span>
     </label>
   );
 }

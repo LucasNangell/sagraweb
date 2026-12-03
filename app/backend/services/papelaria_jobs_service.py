@@ -9,8 +9,11 @@ import logging
 import os
 import re
 import shutil
+import tempfile
+import threading
+from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 from config_manager import PROJECT_ROOT
 from database import db
@@ -66,6 +69,7 @@ _UNSAFE_FILENAME = re.compile(r'[\\/*?:"<>|]|\.\.')
 _tables_ready = False
 _worker_heartbeats: dict[str, datetime] = {}
 _worker_meta: dict[str, dict[str, Any]] = {}
+_imposicao_pdf_lock = threading.Lock()
 
 _DEFAULT_WORKER_HEARTBEAT_STALE_SEC = 75
 _DEFAULT_PROCESSING_MAX_SEC = 360
@@ -1443,7 +1447,8 @@ def create_imposicao_job(
         }
 
     sefoc_dir = resolve_os_papelaria_dir(ano, nro, create=False)
-    removed_digital = clear_digital_imposicao_pdfs(sefoc_dir) if not usar_pre else []
+    interna = not usar_pre and var == "digital" and produto_imp_svc.usa_imposicao_interna(produto_job)
+    removed_digital = clear_digital_imposicao_pdfs(sefoc_dir) if not usar_pre and not interna else []
 
     ordem = next_queue_position()
     ancora_label = get_os_folder_basename(ano, nro)
@@ -1571,6 +1576,24 @@ def create_imposicao_job(
     base_pdf_path = resolve_base_sefoc_pdf_path(ano, nro)
     base_pdf_name = os.path.basename(base_pdf_path)
 
+    if interna:
+        if config.get("marcas_corte"):
+            marcas_salvas = (opcoes.get(var) or {}).get("marcas_pdf_path")
+            if config.get("marcas_pdf_path") != marcas_salvas:
+                raise ValueError("Para a imposição interna, salve o PDF de marcas nas configurações de Papelaria.")
+        return create_internal_imposicao_job(
+            ano=ano, nro=nro, produto=produto_job, modelo=modelo,
+            solicitado_por=solicitado_por, ordem=ordem, sefoc_dir=sefoc_dir,
+            base_pdf_path=base_pdf_path,
+            dados={
+                "base_pdf": base_pdf_name,
+                "imposicao_config": config,
+                "imposicao_variante": var,
+                "usar_pre_impresso": False,
+                "imposicao_destino": "digital",
+            },
+        )
+
     artifacts = _build_imposicao_jdf_artifacts(
         ano=ano,
         nro=nro,
@@ -1593,40 +1616,10 @@ def create_imposicao_job(
     if removed_digital:
         dados_clean["imposicao_pdfs_removidos"] = removed_digital
 
-    insert_params = {
-        "nro": nro,
-        "ano": ano,
-        "tipo": TIPO_JOB_IMPOSICAO,
-        "produto": produto_job,
-        "modelo_id": int(modelo["id"]),
-        "arquivo": (modelo.get("arquivo_modelo") or "").strip(),
-        "dados": json.dumps(dados_clean, ensure_ascii=False),
-        "status": STATUS_COMPLETED,
-        "ordem": ordem,
-        "ponto": solicitado_por,
-        "job_pai": None,
-        "prova_revisao": PROVA_REVISAO_NA,
-    }
-
-    def _insert_job(cursor) -> int:
-        cursor.execute(
-            """
-            INSERT INTO tabPapelariaJobs (
-                NroProtocolo, AnoProtocolo, TipoJob, Produto, ModeloID, ArquivoModelo,
-                DadosJson, Status, Prioridade, OrdemFila, SolicitadoPor, Versao, JobPaiID,
-                ArquivoPdfGerado, ProvaRevisao, ConcluidoEm
-            ) VALUES (
-                %(nro)s, %(ano)s, %(tipo)s, %(produto)s, %(modelo_id)s, %(arquivo)s,
-                %(dados)s, %(status)s, 0, %(ordem)s, %(ponto)s, 1, %(job_pai)s,
-                NULL, %(prova_revisao)s, NOW()
-            )
-            """,
-            insert_params,
-        )
-        return int(cursor.lastrowid)
-
-    results = db.execute_transaction([_insert_job])
-    job_id = int(results[0])
+    job_id = _insert_imposicao_concluida(
+        ano=ano, nro=nro, produto=produto_job, modelo=modelo,
+        solicitado_por=solicitado_por, ordem=ordem, dados=dados_clean,
+    )
     job = get_job(job_id)
     if not job:
         raise RuntimeError("Falha ao recuperar job criado.")
@@ -1667,6 +1660,8 @@ def resend_imposicao_jdf(
         raise ValueError("Job de imposição não está em estado concluído.")
 
     dados = job.get("dados") if isinstance(job.get("dados"), dict) else {}
+    if dados.get("imposicao_interna"):
+        raise ValueError("Este job foi processado internamente. Gere a imposição novamente pela OS.")
     pdf_name = (job.get("arquivo_pdf") or "").strip()
     aguardando = bool(dados.get("aguardando_apogee")) or (
         not pdf_name or pdf_name.lower().endswith(".jdf")
@@ -3921,6 +3916,145 @@ def clear_digital_imposicao_pdfs(sefoc_dir: str) -> list[str]:
     return removed
 
 
+def registrar_pdf_digital_anterior(ano: int, nro: int, dados: dict[str, Any]) -> None:
+    """Identifica o PDF anterior na saída personalizada antes de esperar o Apogee."""
+    if dados.get("imposicao_destino") != "digital":
+        return
+    pasta = _pasta_saida_do_job(dados)
+    if not pasta:
+        return
+    name = build_imposicao_digital_pdf_name(ano=ano, nro=nro, config=dados["imposicao_config"])
+    path = os.path.join(pasta, name)
+    try:
+        dados["imposicao_pdf_mtime_anterior"] = os.stat(path).st_mtime_ns
+    except FileNotFoundError:
+        pass
+
+
+@contextmanager
+def _publish_internal_imposicao(
+    *, ano: int, nro: int, sefoc_dir: str, base_pdf_path: str, dados: dict[str, Any]
+) -> Iterator[str]:
+    """Entrega o PDF por renomeação atômica e restaura a versão anterior se a gravação do job falhar."""
+    from services.papelaria_imposicao_pdf_service import gerar_pdf_imposicao
+
+    config = dados["imposicao_config"]
+    name = build_imposicao_digital_pdf_name(ano=ano, nro=nro, config=config)
+    pasta_perfil = _pasta_saida_do_job(dados)
+    pasta = pasta_perfil or os.path.join(sefoc_dir, "Digital")
+    dest = os.path.normpath(os.path.join(pasta, name))
+    if not _path_is_under(dest, pasta):
+        raise ValueError("Caminho inválido para o PDF de imposição.")
+    os.makedirs(pasta, exist_ok=True)
+    with _imposicao_pdf_lock, tempfile.TemporaryDirectory(prefix=".imposicao-", dir=pasta) as tmp:
+        staged = os.path.join(tmp, name)
+        config_pdf = config
+        perfil = (dados.get("imposicao_v2") or {}).get("perfil") or {}
+        if config.get("marcas_corte") and (perfil.get("marcas") or {}).get("carimbar_op"):
+            from services.papelaria_jdf_service import prepare_marcas_pdf_with_ops
+
+            marcas = prepare_marcas_pdf_with_ops(
+                source_pdf_path=config["marcas_pdf_path"],
+                output_pdf_path=os.path.join(tmp, "marcas-op.pdf"),
+                nros=_lote_nros_from_dados(dados, ano=ano, nro=nro),
+            )
+            config_pdf = {**config, "marcas_pdf_path": marcas}
+        gerar_pdf_imposicao(config=config_pdf, base_pdf_path=base_pdf_path, output_path=staged)
+        dados.update({
+            "imposicao_interna": True,
+            "aguardando_apogee": False,
+            "imposicao_pdf_origem": os.path.basename(base_pdf_path),
+        })
+        if pasta_perfil:
+            rel_pdf = _coluna_pdf_gerado(dest, name)
+            dados.update({
+                "imposicao_pasta_saida": pasta_perfil,
+                "imposicao_pdf_saida": name,
+                "imposicao_pdf_abs": dest,
+            })
+        else:
+            rel_pdf = f"Digital/{name}"
+            dados["imposicao_pdf_digital"] = rel_pdf
+
+        backup = os.path.join(tmp, "anterior.pdf")
+        tinha_pdf = os.path.isfile(dest)
+        if tinha_pdf:
+            shutil.copyfile(dest, backup)
+        os.replace(staged, dest)
+        try:
+            yield rel_pdf
+        except Exception:
+            if tinha_pdf:
+                os.replace(backup, dest)
+            else:
+                os.unlink(dest)
+            raise
+
+        # Uma mudança no tamanho/grade produz outro nome. Limpa somente saídas de
+        # imposição desta OS, depois de publicar e registrar o novo PDF.
+        prefix = get_os_folder_basename(ano, nro) + "_"
+        for _, path in _list_pdfs_with_mtime(pasta):
+            basename = os.path.basename(path)
+            if path != dest and basename.startswith(prefix) and _DIGIT_IMPOSICAO_RE.search(basename):
+                try:
+                    os.remove(path)
+                except OSError as exc:
+                    logger.warning("Falha ao remover imposição digital anterior %s: %s", path, exc)
+
+
+def _insert_imposicao_concluida(
+    *, ano: int, nro: int, produto: str, modelo: dict[str, Any], solicitado_por: str,
+    ordem: int, dados: dict[str, Any], arquivo_pdf: Optional[str] = None,
+) -> int:
+    params = {
+        "nro": nro, "ano": ano, "tipo": TIPO_JOB_IMPOSICAO,
+        "produto": produto, "modelo_id": int(modelo["id"]),
+        "arquivo": (modelo.get("arquivo_modelo") or "").strip(),
+        "dados": json.dumps(dados, ensure_ascii=False),
+        "status": STATUS_COMPLETED, "ordem": ordem,
+        "ponto": solicitado_por, "prova_revisao": PROVA_REVISAO_NA,
+        "pdf": arquivo_pdf,
+    }
+
+    def _insert_job(cursor) -> int:
+        cursor.execute(
+            """
+            INSERT INTO tabPapelariaJobs (
+                NroProtocolo, AnoProtocolo, TipoJob, Produto, ModeloID, ArquivoModelo,
+                DadosJson, Status, Prioridade, OrdemFila, SolicitadoPor, Versao, JobPaiID,
+                ArquivoPdfGerado, ProvaRevisao, ConcluidoEm
+            ) VALUES (
+                %(nro)s, %(ano)s, %(tipo)s, %(produto)s, %(modelo_id)s, %(arquivo)s,
+                %(dados)s, %(status)s, 0, %(ordem)s, %(ponto)s, 1, NULL,
+                %(pdf)s, %(prova_revisao)s, NOW()
+            )
+            """,
+            params,
+        )
+        return int(cursor.lastrowid)
+
+    return int(db.execute_transaction([_insert_job])[0])
+
+
+def create_internal_imposicao_job(
+    *, ano: int, nro: int, produto: str, modelo: dict[str, Any], solicitado_por: str,
+    ordem: int, sefoc_dir: str, base_pdf_path: str, dados: dict[str, Any],
+) -> dict[str, Any]:
+    with _publish_internal_imposicao(
+        ano=ano, nro=nro, sefoc_dir=sefoc_dir, base_pdf_path=base_pdf_path, dados=dados
+    ) as pdf:
+        job_id = _insert_imposicao_concluida(
+            ano=ano, nro=nro, produto=produto, modelo=modelo, solicitado_por=solicitado_por,
+            ordem=ordem, dados=dados, arquivo_pdf=pdf,
+        )
+    job = get_job(job_id)
+    if not job:
+        raise RuntimeError("Falha ao recuperar job criado.")
+    append_job_log(job_id, f"PDF de imposição gerado internamente: {os.path.basename(pdf)}.", "info")
+    broadcast_job_update(job)
+    return job
+
+
 def _complete_pre_impresso_imposicao_job(
     job: dict[str, Any],
     *,
@@ -3951,6 +4085,42 @@ def _complete_pre_impresso_imposicao_job(
         sefoc_dir=os.path.dirname(gang_path) or ".",
         gang_pdf_path=gang_path,
     )
+    if dados.get("imposicao_interna"):
+        dados.update({
+            "base_pdf": os.path.basename(baked_pdf),
+            "pre_impresso_pipeline": False,
+            "imposicao_config": config,
+        })
+        with _publish_internal_imposicao(
+            ano=ano, nro=nro, sefoc_dir=os.path.dirname(gang_path),
+            base_pdf_path=baked_pdf, dados=dados,
+        ) as pdf:
+            def _complete(cursor) -> None:
+                cursor.execute(
+                    """
+                    UPDATE tabPapelariaJobs
+                    SET Status = %(status)s, DadosJson = %(dados)s, ArquivoCdrGerado = NULL,
+                        ArquivoPdfGerado = %(pdf)s, ProvaRevisao = %(prova_revisao)s,
+                        ConcluidoEm = NOW(), Erro = NULL
+                    WHERE ID = %(id)s AND Status = %(processing)s AND WorkerID = %(worker_id)s
+                    """,
+                    {
+                        "status": STATUS_COMPLETED, "dados": json.dumps(dados, ensure_ascii=False),
+                        "pdf": pdf, "prova_revisao": PROVA_REVISAO_NA, "id": job_id,
+                        "processing": STATUS_PROCESSING, "worker_id": (worker_id or "").strip(),
+                    },
+                )
+                if cursor.rowcount != 1:
+                    raise ValueError("Job pré-impresso não pôde ser concluído (status alterado).")
+
+            db.execute_transaction([_complete])
+        updated = get_job(job_id)
+        if not updated:
+            raise RuntimeError("Falha ao recuperar job concluído.")
+        append_job_log(job_id, f"PDF pré-impresso gerado internamente: {os.path.basename(pdf)}.", "info")
+        broadcast_job_update(updated)
+        return updated
+
     artifacts = _build_imposicao_jdf_artifacts(
         ano=ano,
         nro=nro,
@@ -3976,6 +4146,7 @@ def _complete_pre_impresso_imposicao_job(
             "imposicao_config": config,
         }
     )
+    registrar_pdf_digital_anterior(ano, nro, dados)
     db.execute_query(
         """
         UPDATE tabPapelariaJobs
@@ -4352,6 +4523,36 @@ def _finalize_imposicao_pasta_pdf(
     }
 
 
+def _finalize_apogee_digital_pdf(
+    *, job_id: int, job: dict[str, Any], src_path: str, dest_abs: str, dest_name: str,
+    pasta: Optional[str] = None,
+) -> dict[str, Any]:
+    # Um pedido que já estava no Apogee pode voltar depois da geração interna.
+    # Serializa a publicação e prefere a geração interna mais recente da OS.
+    with _imposicao_pdf_lock:
+        rows = db.execute_query(
+            """
+            SELECT ID FROM tabPapelariaJobs
+            WHERE AnoProtocolo = %(ano)s AND NroProtocolo = %(nro)s
+              AND ID > %(id)s AND TipoJob = 'imposicao' AND Status = 'completed'
+              AND ArquivoPdfGerado IS NOT NULL
+              AND JSON_UNQUOTE(JSON_EXTRACT(DadosJson, '$.imposicao_interna')) = 'true'
+            ORDER BY ID DESC LIMIT 1
+            """,
+            {"ano": job["ano_protocolo"], "nro": job["nro_protocolo"], "id": job_id},
+        )
+        if rows and (novo := get_job(int(rows[0]["ID"]))):
+            return {"status": "ready", "message": "PDF de imposição pronto.", "job": novo}
+        if pasta:
+            return _finalize_imposicao_pasta_pdf(
+                job_id=job_id, job=job, src_path=src_path, dest_abs=dest_abs,
+                dest_name=dest_name, pasta=pasta,
+            )
+        return _finalize_imposicao_digital_pdf(
+            job_id=job_id, job=job, src_path=src_path, dest_abs=dest_abs, dest_name=dest_name,
+        )
+
+
 def poll_imposicao_apogee_result(job_id: int) -> dict[str, Any]:
     """
     Verifica a pasta da OS por PDF do Apogee e move para a pasta de saída
@@ -4394,6 +4595,8 @@ def poll_imposicao_apogee_result(job_id: int) -> dict[str, Any]:
             pass
 
     dados = dict(job.get("dados") or {})
+    if dados.get("imposicao_interna"):
+        raise FileNotFoundError("PDF da imposição interna indisponível. Gere a imposição novamente pela OS.")
     config = dados.get("imposicao_config")
     if not isinstance(config, dict):
         raise ValueError("Job de imposição sem ImposicaoConfigJson.")
@@ -4418,7 +4621,13 @@ def poll_imposicao_apogee_result(job_id: int) -> dict[str, Any]:
             else build_imposicao_digital_pdf_name(ano=ano, nro=nro, config=config)
         )
         dest_abs = os.path.normpath(os.path.join(pasta_saida, dest_name))
-        found = dest_abs if os.path.isfile(dest_abs) else None
+        anterior = dados.get("imposicao_pdf_mtime_anterior")
+        try:
+            usa_arquivo_anterior = os.stat(dest_abs).st_mtime_ns == anterior
+            found = dest_abs if os.path.isfile(dest_abs) and not usa_arquivo_anterior else None
+        except FileNotFoundError:
+            usa_arquivo_anterior = False
+            found = None
         if not found:
             expected_stem = _imposicao_export_stem(ano, nro)
             found = find_imposicao_pdf_in_sefoc(
@@ -4431,13 +4640,16 @@ def poll_imposicao_apogee_result(job_id: int) -> dict[str, Any]:
                 digital_dir,
                 preferred_name=dest_name,
             )
+            if usa_arquivo_anterior and found and os.path.normcase(found) == os.path.normcase(dest_abs):
+                found = None
         if not found:
             return {
                 "status": "waiting_apogee",
                 "message": _waiting_apogee_message(),
                 "job": job,
             }
-        return _finalize_imposicao_pasta_pdf(
+        finalize_pdf = _finalize_imposicao_pasta_pdf if destino_offset else _finalize_apogee_digital_pdf
+        return finalize_pdf(
             job_id=job_id,
             job=job,
             src_path=found,
@@ -4495,7 +4707,7 @@ def poll_imposicao_apogee_result(job_id: int) -> dict[str, Any]:
             "job": job,
         }
 
-    return _finalize_imposicao_digital_pdf(
+    return _finalize_apogee_digital_pdf(
         job_id=job_id,
         job=job,
         src_path=found,
@@ -4512,9 +4724,10 @@ def resolve_job_file_path(job_id: int, tipo: str) -> tuple[str, str]:
         raise LookupError("Job não encontrado.")
 
     is_imposicao = job.get("tipo_job") == TIPO_JOB_IMPOSICAO
-    waiting_msg = (
-        _waiting_apogee_message() if is_imposicao else _waiting_corel_message()
-    )
+    if is_imposicao and (job.get("dados") or {}).get("imposicao_interna"):
+        waiting_msg = "PDF da imposição interna indisponível."
+    else:
+        waiting_msg = _waiting_apogee_message() if is_imposicao else _waiting_corel_message()
 
     if job["status"] != STATUS_COMPLETED:
         raise FileNotFoundError(waiting_msg)

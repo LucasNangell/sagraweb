@@ -1869,7 +1869,7 @@ class TestImposicaoJob:
                 job_state["tem_arquivo_pdf"] = True
                 job_state["dados"] = __import__("json").loads(params["dados"])
                 return []
-            if "SELECT" in sql and "ArquivoPdfGerado" in sql:
+            if "SELECT ArquivoPdfGerado AS path" in sql:
                 return [{
                     "path": job_state.get("arquivo_pdf") or "",
                     "NroProtocolo": 5954,

@@ -74,6 +74,10 @@ describe("isWaitingImposicaoApogee", () => {
   it("false para outros tipos", () => {
     expect(isWaitingImposicaoApogee(job({ tipo_job: "create" }))).toBe(false);
   });
+
+  it("não consulta o Apogee quando o PDF interno foi retirado para refazer", () => {
+    expect(isWaitingImposicaoApogee(job({ dados: { imposicao_interna: true } }))).toBe(false);
+  });
 });
 
 describe("isReadyImposicaoPdf", () => {

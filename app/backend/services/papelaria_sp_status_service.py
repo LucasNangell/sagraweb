@@ -194,8 +194,11 @@ def _is_waiting_apogee(row: dict[str, Any]) -> bool:
     if (row.get("Status") or "") != "completed":
         return False
     dados = _parse_json_field(row.get("DadosJson")) or {}
-    if isinstance(dados, dict) and dados.get("aguardando_apogee") is True:
-        return True
+    if isinstance(dados, dict):
+        if dados.get("imposicao_interna"):
+            return False
+        if dados.get("aguardando_apogee") is True:
+            return True
     pdf = (row.get("ArquivoPdfGerado") or "").strip()
     if not pdf:
         return True

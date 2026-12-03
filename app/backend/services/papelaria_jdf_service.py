@@ -295,6 +295,29 @@ def content_ctm_and_trim(
     return f"1 0 0 1 {x_pt:.3f} {y_pt:.3f}", page_w_pt, page_h_pt
 
 
+def resolve_content_positions(
+    config: dict[str, Any], page_w_mm: float, page_h_mm: float, *, face: str
+) -> list[tuple[float, float, int, int]]:
+    """Resolve a geometria da face para o JDF e o PDF interno."""
+    from services.papelaria_imposicao_config_service import resolve_grid_ocupadas
+
+    folha = config["folha_mm"]
+    grid = config["grid"]
+    espacamento = config.get("espacamento_mm") or {}
+    return compute_content_positions(
+        folha_w_mm=float(folha["largura"]),
+        folha_h_mm=float(folha["altura"]),
+        page_w_mm=page_w_mm,
+        page_h_mm=page_h_mm,
+        cols=int(grid["colunas"]),
+        rows=int(grid["linhas"]),
+        gap_h_mm=float(espacamento.get("horizontal") or 0),
+        gap_v_mm=float(espacamento.get("vertical") or 0),
+        centralizar=bool(config.get("centralizar_na_folha", True)),
+        ocupadas=resolve_grid_ocupadas(grid, face=face),
+    )
+
+
 def _content_objects_xml(
     *,
     positions: list[tuple[float, float, int, int]] | list[tuple[float, float, int]],
@@ -404,12 +427,6 @@ def build_apogee_jdf_xml(
     folha = config["folha_mm"]
     folha_w = float(folha["largura"])
     folha_h = float(folha["altura"])
-    grid = config["grid"]
-    cols = int(grid["colunas"])
-    rows = int(grid["linhas"])
-    gap_h = float((config.get("espacamento_mm") or {}).get("horizontal") or 0)
-    gap_v = float((config.get("espacamento_mm") or {}).get("vertical") or 0)
-    centralizar = bool(config.get("centralizar_na_folha", True))
     work_style = str(config.get("work_style") or "Simplex")
     marcas_corte = bool(config.get("marcas_corte", False))
     marcas_pdf_path = str(config.get("marcas_pdf_path") or "").strip()
@@ -432,39 +449,12 @@ def build_apogee_jdf_xml(
     page_w_pt = mm_to_pt(page_w_mm)
     page_h_pt = mm_to_pt(page_h_mm)
 
-    from services.papelaria_imposicao_config_service import resolve_grid_ocupadas
-
-    grid_dict = grid if isinstance(grid, dict) else {}
-    ocupadas_frente = resolve_grid_ocupadas(grid_dict, face="frente")
-    positions_frente = compute_content_positions(
-        folha_w_mm=folha_w,
-        folha_h_mm=folha_h,
-        page_w_mm=page_w_mm,
-        page_h_mm=page_h_mm,
-        cols=cols,
-        rows=rows,
-        gap_h_mm=gap_h,
-        gap_v_mm=gap_v,
-        centralizar=centralizar,
-        ocupadas=ocupadas_frente,
-    )
+    positions_frente = resolve_content_positions(config, page_w_mm, page_h_mm, face="frente")
 
     is_duplex = work_style == "Duplex"
-    positions_verso: list[tuple[float, float, int]] = []
+    positions_verso: list[tuple[float, float, int, int]] = []
     if is_duplex:
-        ocupadas_verso = resolve_grid_ocupadas(grid_dict, face="verso")
-        positions_verso = compute_content_positions(
-            folha_w_mm=folha_w,
-            folha_h_mm=folha_h,
-            page_w_mm=page_w_mm,
-            page_h_mm=page_h_mm,
-            cols=cols,
-            rows=rows,
-            gap_h_mm=gap_h,
-            gap_v_mm=gap_v,
-            centralizar=centralizar,
-            ocupadas=ocupadas_verso,
-        )
+        positions_verso = resolve_content_positions(config, page_w_mm, page_h_mm, face="verso")
 
     max_pagina = 1
     for pos in positions_frente + positions_verso:

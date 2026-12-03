@@ -13,6 +13,9 @@ export function isWaitingImposicaoApogee(
     return false;
   }
   const dados = job.dados ?? {};
+  if (dados["imposicao_interna"] === true) {
+    return false;
+  }
   if (dados.aguardando_apogee === true) {
     return true;
   }

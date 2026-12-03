@@ -408,7 +408,7 @@ export function PapelariaImposicaoOsModal({
             {submitting ? (
               <Loader2 className="size-3.5 animate-spin" aria-hidden />
             ) : null}
-            Gerar JDF {tab}
+            Gerar imposição {tab}
           </button>
         </footer>
       </div>

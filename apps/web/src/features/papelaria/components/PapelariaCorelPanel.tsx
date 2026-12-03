@@ -641,7 +641,13 @@ export function PapelariaCorelPanel({
       setActiveJobId(job.id);
       setCorelEditMode(false);
       setFormError(null);
-      setProvaReviewMessage("JDF enviado ao Apogee.");
+      setProvaReviewMessage(
+        job.dados?.["imposicao_interna"] === true
+          ? job.arquivo_pdf
+            ? "PDF de imposição gerado."
+            : "Imposição interna em processamento."
+          : "JDF enviado ao Apogee.",
+      );
       setViewMode("imposicao");
       setMobilePanel("preview");
       void queryClient.invalidateQueries({
@@ -652,7 +658,7 @@ export function PapelariaCorelPanel({
       });
     },
     onError: (err: Error) => {
-      setFormError(err.message || "Erro ao solicitar imposição (JDF).");
+      setFormError(err.message || "Erro ao solicitar imposição.");
     },
   });
 
@@ -1762,7 +1768,7 @@ export function PapelariaCorelPanel({
 
   const handleImposicao = () => {
     if (!selectedModelId) {
-      setFormError("Selecione o modelo antes de gerar a imposição (JDF).");
+      setFormError("Selecione o modelo antes de gerar a imposição.");
       return;
     }
     const modeloSel =

@@ -10,7 +10,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from routers.papelaria_routes import _require_import_access, _require_papelaria_access
 from security.session_auth import SessionData
@@ -25,6 +25,10 @@ class PerfilPayload(BaseModel):
 
 class AtivarPayload(BaseModel):
     ativo: bool
+
+
+class ImposicaoDigitalPayload(BaseModel):
+    imposicao_interna: StrictBool
 
 
 class CompararPayload(BaseModel):
@@ -111,6 +115,7 @@ def obter_perfis(
     try:
         from services import papelaria_imposicao_perfil_store as store
         from services import papelaria_imposicao_v2_service as v2_svc
+        from services import papelaria_produto_imposicao_service as produto_svc
 
         perfis = store.get_perfis_produto(produto)
         antigos: dict[str, Any] = {}
@@ -125,9 +130,25 @@ def obter_perfis(
             "digital": _registro_com_validacao(perfis.get("digital")),
             "offset": _registro_com_validacao(perfis.get("offset")),
             "configuracao_antiga": antigos,
+            "imposicao_interna": produto_svc.usa_imposicao_interna(produto),
         }
     except Exception as exc:
         raise _handle(exc, "carregar os perfis de imposição")
+
+
+@router.put("/admin/imposicao/processamento-digital")
+def salvar_processamento_digital(
+    payload: ImposicaoDigitalPayload,
+    produto: str = Query(..., min_length=1, max_length=120),
+    _session: SessionData = Depends(_require_import_access),
+):
+    from services import papelaria_produto_imposicao_service as produto_svc
+
+    try:
+        produto_svc.salvar_imposicao_interna(produto, interna=payload.imposicao_interna)
+        return {"imposicao_interna": payload.imposicao_interna}
+    except Exception as exc:
+        raise _handle(exc, "salvar o processamento da imposição digital")
 
 
 @router.put("/admin/imposicao/perfis/{variante}")

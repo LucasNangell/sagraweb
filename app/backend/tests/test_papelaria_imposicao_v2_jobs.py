@@ -52,7 +52,7 @@ def ambiente(monkeypatch, tmp_path):
                     "Status": p.get("status") or "completed", "Prioridade": 0, "OrdemFila": 1,
                     "SolicitadoPor": "918713", "SolicitadoEm": None, "IniciadoEm": None,
                     "ConcluidoEm": None, "WorkerID": None, "ArquivoCdrGerado": None,
-                    "ArquivoPdfGerado": None, "Erro": None, "Tentativas": 0, "Versao": 1,
+                    "ArquivoPdfGerado": p.get("pdf"), "Erro": None, "Tentativas": 0, "Versao": 1,
                     "JobPaiID": None, "ProvaRevisao": p.get("prova_revisao"),
                 }
             ]
@@ -99,6 +99,77 @@ def test_sem_perfil_aprovado_usa_fluxo_antigo(ambiente, monkeypatch):
     job = svc.create_imposicao_job(ano=2026, nro=5954, solicitado_por="918713", modelo_id=7, variante="digital")
     assert "imposicao_v2" not in job["dados"]
     assert job["dados"]["imposicao_destino"] == "digital"
+
+
+def test_retorno_antigo_do_apogee_preserva_pdf_interno(ambiente, monkeypatch):
+    svc = ambiente["svc"]
+    origem = ambiente["sefoc"] / "Apogee.pdf"
+    destino = ambiente["sefoc"] / "Digital.pdf"
+    origem.write_bytes(b"anterior")
+    destino.write_bytes(b"interno")
+    novo = {"id": 92, "arquivo_pdf": destino.name, "dados": {"imposicao_interna": True}}
+    monkeypatch.setattr(svc.db, "execute_query", lambda sql, params=None: [{"ID": 92}])
+    monkeypatch.setattr(svc, "get_job", lambda job_id: novo if job_id == novo["id"] else None)
+    retorno = svc._finalize_apogee_digital_pdf(
+        job_id=91, job={"ano_protocolo": 2026, "nro_protocolo": 5954},
+        src_path=str(origem), dest_abs=str(destino), dest_name=destino.name,
+    )
+    assert retorno["job"] == novo
+    assert destino.read_bytes() == b"interno"
+
+
+@pytest.mark.parametrize("fluxo", ["legado", "perfil", "pasta_personalizada"])
+def test_digital_interna_grava_pdf_pronto_sem_apogee(ambiente, monkeypatch, fluxo):
+    import fitz
+
+    svc = ambiente["svc"]
+    sefoc = ambiente["sefoc"]
+    with fitz.open() as pdf:
+        page = pdf.new_page(width=148 * 72 / 25.4, height=210 * 72 / 25.4)
+        page.insert_text((30, 30), "ARTE")
+        pdf.save(sefoc / "05954-Teste-BaseSefoc.pdf")
+    perfil = perfil_svc.perfil_from_v1(CONFIG_ANTIGA)
+    destino = sefoc / "Digital"
+    if fluxo == "pasta_personalizada":
+        destino = sefoc / "Impressora"
+        perfil["saida"]["pasta_pdf"] = str(destino)
+    usar_perfil = fluxo != "legado"
+    monkeypatch.setattr(
+        "services.papelaria_imposicao_perfil_store.get_perfil_ativo",
+        lambda produto, variante: {"perfil": perfil, "ativo": True}
+        if usar_perfil and variante == "digital" else None,
+    )
+    monkeypatch.setattr(
+        "services.papelaria_produto_imposicao_service.usa_imposicao_interna",
+        lambda produto: produto == "Produto X",
+    )
+
+    job = svc.create_imposicao_job(
+        ano=2026, nro=5954, solicitado_por="1", modelo_id=7, variante="digital"
+    )
+    assert job["status"] == svc.STATUS_COMPLETED
+    assert job["dados"]["imposicao_interna"] is True
+    assert job["dados"]["aguardando_apogee"] is False
+    assert (job["dados"].get("imposicao_v2") is not None) == usar_perfil
+    assert not list(ambiente["jdf_root"].iterdir())
+    assert job["arquivo_pdf"] == "05954-Teste_Digit_2Up_297x210.pdf"
+    arquivo = destino / job["arquivo_pdf"]
+    with fitz.open(arquivo) as pdf:
+        assert pdf[0].get_text().split() == ["ARTE", "ARTE"]
+
+    if fluxo == "legado":
+        anterior = arquivo.read_bytes()
+
+        def falhar_gravacao(_operations):
+            raise RuntimeError("Banco temporariamente indisponível")
+
+        monkeypatch.setattr(svc.db, "execute_transaction", falhar_gravacao)
+        with pytest.raises(RuntimeError, match="temporariamente indisponível"):
+            svc.create_imposicao_job(
+                ano=2026, nro=5954, solicitado_por="1", modelo_id=7, variante="digital"
+            )
+        assert list(destino.iterdir()) == [arquivo]
+        assert arquivo.read_bytes() == anterior
 
 
 def test_perfil_aprovado_gera_pelo_perfil_e_mesmo_jdf(ambiente, monkeypatch):
@@ -288,6 +359,7 @@ def test_rotas_v2_registradas():
     paths = {getattr(r, "path", "") for r in app.routes}
     for path in (
         "/api/papelaria/admin/imposicao/perfis",
+        "/api/papelaria/admin/imposicao/processamento-digital",
         "/api/papelaria/admin/imposicao/perfis/{variante}",
         "/api/papelaria/admin/imposicao/perfis/{variante}/ativar",
         "/api/papelaria/admin/imposicao/perfis/{variante}/comparar",
@@ -338,9 +410,18 @@ def test_rotas_admin_com_produto_com_barra(monkeypatch):
     app.include_router(papelaria_imposicao_routes.router, prefix="/api")
     from services import papelaria_imposicao_perfil_store as store
     from services import papelaria_imposicao_v2_service as v2
+    from services import papelaria_produto_imposicao_service as produto_svc
 
     app.dependency_overrides[papelaria_routes._require_import_access] = lambda: type("S", (), {"ponto": "918713"})()
     vistos = {}
+    preferencias = {}
+    monkeypatch.setattr(
+        produto_svc, "usa_imposicao_interna", lambda produto: preferencias.get(produto, False)
+    )
+    monkeypatch.setattr(
+        produto_svc, "salvar_imposicao_interna",
+        lambda produto, *, interna: preferencias.update({produto: interna}),
+    )
     monkeypatch.setattr(store, "get_perfis_produto", lambda produto: vistos.setdefault("p", produto) and {"digital": None, "offset": None})
     monkeypatch.setattr(
         v2, "rascunho_da_configuracao_salva",
@@ -353,6 +434,13 @@ def test_rotas_admin_com_produto_com_barra(monkeypatch):
         r = client.get("/api/papelaria/admin/imposicao/perfis", params={"produto": nome})
         assert r.status_code == 200, r.text
         assert vistos["p"] == nome
+        assert r.json()["imposicao_interna"] is False
+        url = "/api/papelaria/admin/imposicao/processamento-digital"
+        assert client.put(url, params={"produto": nome}, json={"imposicao_interna": "true"}).status_code == 422
+        r = client.put(url, params={"produto": nome}, json={"imposicao_interna": True})
+        assert r.status_code == 200 and preferencias == {nome: True}
+        r = client.get("/api/papelaria/admin/imposicao/perfis", params={"produto": nome})
+        assert r.json()["imposicao_interna"] is True
         r = client.post("/api/papelaria/admin/imposicao/validar", json={"perfil": perfil_svc.perfil_vazio()})
         assert r.status_code == 200 and r.json()["completo"] is False
         r = client.put(

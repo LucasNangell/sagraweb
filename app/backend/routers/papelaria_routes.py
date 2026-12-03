@@ -1700,7 +1700,7 @@ def gerar_imposicao_os(
         alvos = [(payload.ano, payload.nro)] + [
             (int(j["ano"]), int(j["nro"])) for j in (juntada_os or [])
         ]
-        with _sp_activity(alvos, "imposicao", "Gerando imposição (JDF)", session):
+        with _sp_activity(alvos, "imposicao", "Gerando imposição", session):
             return jobs_svc.create_imposicao_job(
                 ano=payload.ano,
                 nro=payload.nro,

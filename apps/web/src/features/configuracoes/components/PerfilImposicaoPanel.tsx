@@ -35,6 +35,7 @@ import {
   removerPerfil,
   salvarModeloPerfil,
   salvarPerfil,
+  salvarProcessamentoDigital,
   validarPerfil,
 } from "@/api/imposicaoPerfil";
 import type { PapelariaAdminModelRecord } from "@/features/configuracoes/types";
@@ -52,9 +53,11 @@ import type {
   PdfInfo,
   PerfilImposicao,
   PerfilRegistro,
+  PerfisProdutoResponse,
 } from "@/features/papelaria/imposicao/perfil/types";
 
 import { PapelariaModeloImposicaoPanel } from "./PapelariaModeloImposicaoPanel";
+import { StatusSwitch } from "./StatusSwitch";
 
 const VARIANTES: Array<{ id: ImposicaoVariante; label: string }> = [
   { id: "digital", label: "Digital" },
@@ -102,6 +105,16 @@ export function PerfilImposicaoPanel({
   const qc = useQueryClient();
   const queryKey = ["admin", "imposicao-perfis", produto] as const;
   const perfisQuery = useQuery({ queryKey, queryFn: () => fetchPerfisProduto(produto) });
+  const processamentoMutation = useMutation({
+    mutationFn: (pedido: { produto: string; interna: boolean }) =>
+      salvarProcessamentoDigital(pedido.produto, pedido.interna),
+    onSuccess: (resultado, pedido) => {
+      qc.setQueryData<PerfisProdutoResponse>(
+        ["admin", "imposicao-perfis", pedido.produto],
+        (atual) => atual && { ...atual, ...resultado },
+      );
+    },
+  });
   const situacoesQuery = useQuery({
     queryKey: ["aux", "situacoes"],
     queryFn: fetchSituacoes,
@@ -421,6 +434,26 @@ export function PerfilImposicaoPanel({
         </div>
         {dirtyAny ? <span className="text-[11px] font-semibold text-amber-700">Alterações não salvas</span> : null}
       </div>
+
+      {variante === "digital" ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs font-semibold text-slate-700">Processamento da imposição digital</span>
+          <StatusSwitch
+            active={perfisQuery.data?.imposicao_interna === true}
+            disabled={processamentoMutation.isPending}
+            label="Imposição digital interna"
+            activeLabel="Interna (SAGRA)"
+            inactiveLabel="Apogee"
+            onChange={() => processamentoMutation.mutate({
+              produto,
+              interna: perfisQuery.data?.imposicao_interna !== true,
+            })}
+          />
+          {processamentoMutation.isError ? (
+            <span role="alert" className="text-xs text-red-600">{processamentoMutation.error.message}</span>
+          ) : null}
+        </div>
+      ) : null}
 
       <EstadoBanner estado={est} registro={registro} variante={variante} />
 

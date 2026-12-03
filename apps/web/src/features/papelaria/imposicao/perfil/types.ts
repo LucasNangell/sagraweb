@@ -115,6 +115,7 @@ export type ConfiguracaoAntigaRascunho = {
 
 export type PerfisProdutoResponse = {
   produto: string;
+  imposicao_interna: boolean;
   digital: PerfilRegistro | null;
   offset: PerfilRegistro | null;
   configuracao_antiga: Record<ImposicaoVariante, ConfiguracaoAntigaRascunho>;

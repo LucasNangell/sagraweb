@@ -111,7 +111,7 @@ describe("PapelariaImposicaoVarianteDialog", () => {
     expect(screen.getByText(/juntar OSs\?/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox"));
     await waitFor(() => expect(screen.getByText(/Slots: 2 \+ 2 = 4 de 4/)).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /Gerar JDF com 2 OSs/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Gerar imposição com 2 OSs/ }));
     expect(onConfirm).toHaveBeenCalledWith({
       variante: "offset",
       juntada_os: [{ ano: 2026, nro: 6100 }],
@@ -162,7 +162,7 @@ describe("PapelariaImposicaoVarianteDialog", () => {
     expect(boxes[1]).toBeChecked();
     expect(boxes[2]).not.toBeChecked();
     await waitFor(() => expect(screen.getByText(/Slots: 2 \+ 1 \+ 1 = 4 de 4/)).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /Gerar JDF com 3 OSs/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Gerar imposição com 3 OSs/ }));
     expect(onConfirm).toHaveBeenCalledWith({
       variante: "offset",
       juntada_os: [

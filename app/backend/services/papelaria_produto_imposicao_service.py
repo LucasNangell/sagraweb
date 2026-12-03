@@ -74,14 +74,47 @@ def list_produto_imposicao_configs(produto: str) -> list[dict[str, Any]]:
     nome = normalize_produto(produto)
     rows = db.execute_query(
         """
-        SELECT ID, Produto, Variante, ImposicaoConfigJson, PastaImposicao, AtualizadoEm
+        SELECT ID, Produto, Variante,
+               JSON_REMOVE(ImposicaoConfigJson, '$.imposicao_interna') AS ImposicaoConfigJson,
+               PastaImposicao, AtualizadoEm
         FROM tabPapelariaProdutoImposicaoConfigs
         WHERE Produto = %(produto)s
+          AND JSON_LENGTH(JSON_REMOVE(ImposicaoConfigJson, '$.imposicao_interna')) > 0
         ORDER BY FIELD(Variante, 'digital', 'offset'), ID
         """,
         {"produto": nome},
     )
     return [_row_to_payload(r) for r in rows or []]
+
+
+def usa_imposicao_interna(produto: str) -> bool:
+    ensure_produto_imposicao_table()
+    rows = db.execute_query(
+        """
+        SELECT JSON_UNQUOTE(JSON_EXTRACT(ImposicaoConfigJson, '$.imposicao_interna')) AS interna
+        FROM tabPapelariaProdutoImposicaoConfigs
+        WHERE Produto = %(produto)s AND Variante = 'digital'
+        """,
+        {"produto": normalize_produto(produto)},
+    )
+    return bool(rows and rows[0]["interna"] == "true")
+
+
+def salvar_imposicao_interna(produto: str, *, interna: bool) -> None:
+    """Grava a preferência do produto independentemente do layout e do perfil ativo."""
+    ensure_produto_imposicao_table()
+    db.execute_query(
+        """
+        INSERT INTO tabPapelariaProdutoImposicaoConfigs (Produto, Variante, ImposicaoConfigJson)
+        VALUES (%(produto)s, 'digital', %(preferencia)s)
+        ON DUPLICATE KEY UPDATE
+            ImposicaoConfigJson = JSON_MERGE_PATCH(ImposicaoConfigJson, VALUES(ImposicaoConfigJson))
+        """,
+        {
+            "produto": normalize_produto(produto),
+            "preferencia": json.dumps({"imposicao_interna": interna}),
+        },
+    )
 
 
 def get_produto_imposicao_map(produto: str) -> dict[str, Optional[dict[str, Any]]]:
@@ -143,7 +176,10 @@ def upsert_produto_imposicao_config(
             (Produto, Variante, ImposicaoConfigJson, PastaImposicao)
         VALUES (%(produto)s, %(variante)s, %(cfg)s, %(pasta)s)
         ON DUPLICATE KEY UPDATE
-            ImposicaoConfigJson = VALUES(ImposicaoConfigJson),
+            ImposicaoConfigJson = JSON_MERGE_PATCH(
+                VALUES(ImposicaoConfigJson),
+                IF(JSON_UNQUOTE(JSON_EXTRACT(ImposicaoConfigJson, '$.imposicao_interna')) = 'true',
+                   '{"imposicao_interna": true}', '{}')),
             PastaImposicao = VALUES(PastaImposicao)
         """,
         {
@@ -164,13 +200,27 @@ def delete_produto_imposicao_config(*, produto: str, variante: str) -> dict[str,
     ensure_produto_imposicao_table()
     nome = normalize_produto(produto)
     var = normalize_variante(variante)
-    db.execute_query(
-        """
-        DELETE FROM tabPapelariaProdutoImposicaoConfigs
-        WHERE Produto = %(produto)s AND Variante = %(variante)s
-        """,
-        {"produto": nome, "variante": var},
-    )
+    params = {"produto": nome, "variante": var}
+    if var == "digital":
+        db.execute_query(
+            """
+            UPDATE tabPapelariaProdutoImposicaoConfigs
+            SET ImposicaoConfigJson =
+                    IF(JSON_UNQUOTE(JSON_EXTRACT(ImposicaoConfigJson, '$.imposicao_interna')) = 'true',
+                       '{"imposicao_interna": true}', '{}'),
+                PastaImposicao = NULL
+            WHERE Produto = %(produto)s AND Variante = %(variante)s
+            """,
+            params,
+        )
+    else:
+        db.execute_query(
+            """
+            DELETE FROM tabPapelariaProdutoImposicaoConfigs
+            WHERE Produto = %(produto)s AND Variante = %(variante)s
+            """,
+            params,
+        )
     return {"produto": nome, "variante": var, "deleted": True}
 
 

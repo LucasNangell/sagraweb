@@ -7,6 +7,7 @@ import { perfilVazio } from "@/features/papelaria/imposicao/perfil/perfilUtils";
 const api = vi.hoisted(() => ({
   fetchPerfisProduto: vi.fn(),
   salvarPerfil: vi.fn(),
+  salvarProcessamentoDigital: vi.fn(),
   validarPerfil: vi.fn(),
   ativarPerfil: vi.fn(),
   compararPerfil: vi.fn(),
@@ -90,6 +91,22 @@ describe("PerfilImposicaoPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Importar da configuração atual/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Salvar$/ }));
     await waitFor(() => expect(api.salvarPerfil).toHaveBeenCalledWith("Produto X", "digital", antigo));
+  });
+
+  it("salva a chave da imposição digital do produto mesmo com a configuração antiga", async () => {
+    api.salvarProcessamentoDigital.mockResolvedValueOnce({ imposicao_interna: true });
+    api.salvarProcessamentoDigital.mockResolvedValueOnce({ imposicao_interna: false });
+    renderPanel();
+    const chave = await screen.findByRole("switch", { name: "Imposição digital interna" });
+    expect(chave).not.toBeChecked();
+    fireEvent.click(chave);
+    await waitFor(() => expect(chave).toBeChecked());
+    expect(api.salvarProcessamentoDigital).toHaveBeenLastCalledWith("Produto X", true);
+    fireEvent.click(chave);
+    await waitFor(() => expect(chave).not.toBeChecked());
+    expect(api.salvarProcessamentoDigital).toHaveBeenLastCalledWith("Produto X", false);
+    fireEvent.click(screen.getByRole("tab", { name: /Offset/ }));
+    expect(screen.queryByRole("switch", { name: "Imposição digital interna" })).toBeNull();
   });
 });
 

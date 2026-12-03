@@ -31,6 +31,13 @@ export async function fetchPerfisProduto(produto: string): Promise<PerfisProduto
   );
 }
 
+export function salvarProcessamentoDigital(produto: string, interna: boolean) {
+  return apiFetch<{ imposicao_interna: boolean }>(
+    `/papelaria/admin/imposicao/processamento-digital?${qsProduto(produto)}`,
+    { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ imposicao_interna: interna }) },
+  );
+}
+
 export async function salvarPerfil(
   produto: string,
   variante: ImposicaoVariante,

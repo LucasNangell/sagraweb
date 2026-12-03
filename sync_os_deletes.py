@@ -707,6 +707,14 @@ class OsDeleteManager:
             cur.close()
 
         if delete_policy == "dryrun":
+            # Aprovação do administrador vale também em dryrun ("aguardando policy=on OU
+            # aprovacao"): executa (execute_delete reconfere a ausência nos dois MDBs).
+            # Antes, a OS aprovada voltava para 'blocked' e a aprovação nunca executava.
+            aprovadas = [x for x in ready_to_exec if x[3].get("status") == "approved"]
+            for nro, ano, origem, pending in aprovadas:
+                if self.execute_delete(nro, ano, origem=origem or "MDB", decided_by="admin"):
+                    result.executed += 1
+            ready_to_exec = [x for x in ready_to_exec if x[3].get("status") != "approved"]
             for nro, ano, origem, pending in ready_to_exec:
                 self._upsert_pending(
                     nro,

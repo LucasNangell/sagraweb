@@ -150,6 +150,33 @@ def test_dryrun_quarantines_ready(monkeypatch):
     mgr.execute_delete.assert_not_called()
 
 
+def test_dryrun_executa_aprovada_e_bloqueia_as_demais(monkeypatch):
+    """Aprovação do administrador não pode ser desfeita pelo dryrun (OS 2039/2040, 03/12/2026)."""
+    monkeypatch.setattr(osdel, "OS_DELETE_MIN_CONFIRM", 2)
+    monkeypatch.setattr(osdel, "OS_DELETE_DWELL_SECONDS", 60)
+    cache = {(2039, 2026): "OS_Atual", (1845, 2026): "OS_Atual"}
+    mgr = _make_mgr(present={}, cache=cache, verify=True)
+    bloqueios = []
+
+    def upsert(nro, ano, origem, **kw):
+        if kw.get("status") == "blocked":
+            bloqueios.append(nro)
+        return {
+            "nro": nro,
+            "ano": ano,
+            "confirm_count": 5,
+            "first_missing_at": datetime.now() - timedelta(seconds=600),
+            "status": "approved" if nro == 2039 else kw.get("status", "blocked"),
+            "andamentos_count": 6,
+        }
+
+    mgr._upsert_pending = MagicMock(side_effect=upsert)
+    result = mgr.run_phase(_policies("dryrun"))
+    mgr.execute_delete.assert_called_once_with(2039, 2026, origem="OS_Atual", decided_by="admin")
+    assert result.executed == 1
+    assert bloqueios == [1845]
+
+
 def test_batch_over_limit_quarantines(monkeypatch):
     monkeypatch.setattr(osdel, "OS_DELETE_AUTO_LIMIT", 2)
     monkeypatch.setattr(osdel, "OS_DELETE_MIN_CONFIRM", 2)

@@ -482,6 +482,22 @@ if (-not $imagingNative) {
 }
 Write-Host "python_pkgs OK (alvo $prodAbi; nativo: $($imagingNative.Name -join ', '))"
 
+Write-Step "Biblioteca PDF para as guias de relevo seco"
+$pikepdfRequirement = Get-Content -LiteralPath (Join-Path $Release "requirements.txt") |
+    Where-Object { $_ -match '^pikepdf[<=>]' } | Select-Object -First 1
+if (-not $pikepdfRequirement) { throw "pikepdf ausente no requirements.txt do backend." }
+# Pillow e packaging já estão no pacote. A API já instala lxml.
+& $py -m pip download --python-version $prodPyTag --only-binary=:all: `
+    --platform win_amd64 --implementation cp --abi $prodAbi --no-deps `
+    -d $wheelsDir $pikepdfRequirement
+if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar wheel pikepdf para $prodAbi. Release abortada." }
+& $py -m pip install --target $vendorDir --no-compile --no-deps --no-index --find-links $wheelsDir `
+    --platform win_amd64 --python-version $prodPyTag --implementation cp --abi $prodAbi `
+    --only-binary=:all: $pikepdfRequirement
+if ($LASTEXITCODE -ne 0) { throw "Falha ao embutir pikepdf em python_pkgs. Release abortada." }
+$pikepdfNative = Get-ChildItem -LiteralPath (Join-Path $vendorDir "pikepdf") -Filter "_core.$prodAbi-*.pyd" -ErrorAction SilentlyContinue
+if (-not $pikepdfNative) { throw "python_pkgs/pikepdf sem extensao nativa $prodAbi. Release abortada." }
+
 Write-Step "Bibliotecas TIFF embutidas (sem alterar NumPy da API)"
 $tiffRequirements = Join-Path $Release "requirements-tiff.txt"
 & $py -m pip download --python-version $prodPyTag --only-binary=:all: `

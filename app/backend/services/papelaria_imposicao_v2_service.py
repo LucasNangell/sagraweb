@@ -405,6 +405,7 @@ def create_imposicao_job_v2(
         "aprovado_em": registro.get("aprovado_em"),
     }
     destino = perfil["saida"]["destino_pdf"]
+    relevo_seco = jobs._modelo_usa_relevo_seco(modelo)
     interna = (
         variante == "digital" and destino == "digital" and produto_svc.usa_imposicao_interna(produto)
     )
@@ -466,6 +467,7 @@ def create_imposicao_job_v2(
             "imposicao_config": config_base,
             "imposicao_config_base": config_base,
             "imposicao_variante": variante,
+            "relevo_seco": relevo_seco,
             "usar_pre_impresso": True,
             "imposicao_destino": destino,
             "aguardando_apogee": False,
@@ -541,10 +543,9 @@ def create_imposicao_job_v2(
         return job
 
     # --- Síncrono: BaseSefoc.pdf da OS ---
-    removed_digital = (
-        jobs.clear_digital_imposicao_pdfs(sefoc_dir) if destino == "digital" and not interna else []
+    base_pdf_path = jobs._arte_imposicao_sem_guias(
+        jobs.resolve_base_sefoc_pdf_path(ano, nro), relevo_seco
     )
-    base_pdf_path = jobs.resolve_base_sefoc_pdf_path(ano, nro)
     config_base = perfil_svc.compilar_config_jdf(perfil)
     if not interna:
         config_base = _aplicar_marcas_op(
@@ -559,6 +560,7 @@ def create_imposicao_job_v2(
         "imposicao_config": config,
         "imposicao_config_base": config_base,
         "imposicao_variante": variante,
+        "relevo_seco": relevo_seco,
         "usar_pre_impresso": False,
         "imposicao_destino": destino,
         "imposicao_pasta_saida": perfil["saida"].get("pasta_pdf"),
@@ -570,6 +572,7 @@ def create_imposicao_job_v2(
             ano=ano, nro=nro, produto=produto, modelo=modelo, solicitado_por=solicitado_por,
             ordem=ordem, sefoc_dir=sefoc_dir, base_pdf_path=base_pdf_path, dados=dados_clean,
         )
+    removed_digital = jobs.clear_digital_imposicao_pdfs(sefoc_dir) if destino == "digital" else []
     artifacts = jobs._build_imposicao_jdf_artifacts(
         ano=ano, nro=nro, produto=produto, config=config, base_pdf_path=base_pdf_path,
     )

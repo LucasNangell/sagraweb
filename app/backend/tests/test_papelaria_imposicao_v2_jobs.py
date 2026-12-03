@@ -118,6 +118,59 @@ def test_retorno_antigo_do_apogee_preserva_pdf_interno(ambiente, monkeypatch):
     assert destino.read_bytes() == b"interno"
 
 
+@pytest.mark.parametrize(
+    "interna,perfil_ativo,cores",
+    [(False, False, "Relev Seco"), (False, True, "Relev Seco"),
+     (True, True, "Relev Seco"), (True, True, "Policromia")],
+)
+def test_imposicao_retira_a_guia_apenas_da_variante_relevo(ambiente, monkeypatch, interna, perfil_ativo, cores):
+    import fitz
+
+    svc, sefoc = ambiente["svc"], ambiente["sefoc"]
+    base = sefoc / "05954-Teste-BaseSefoc.pdf"
+    with fitz.open() as pdf:
+        page = pdf.new_page(width=148 * 72 / 25.4, height=210 * 72 / 25.4)
+        page.draw_line((30, 30), (200, 30), color=(0.38, 0.99, 0.73, 0.02), width=4)
+        page.insert_text((30, 60), "ARTE 100K", color=(0, 0, 0, 1))
+        pdf.save(base)
+    prova_original = base.read_bytes()
+    monkeypatch.setattr(
+        "services.papelaria_models_service.get_modelo_by_id",
+        lambda mid: {
+            "id": mid, "produto": "Produto X", "cores": cores,
+            "arquivo_modelo": "X.cdr", "imposicao_config_json": json.dumps(CONFIG_ANTIGA),
+        },
+    )
+    perfil = perfil_svc.perfil_from_v1(CONFIG_ANTIGA)
+    monkeypatch.setattr(
+        "services.papelaria_imposicao_perfil_store.get_perfil_ativo",
+        lambda produto, variante: {"perfil": perfil, "ativo": True}
+        if perfil_ativo and variante == "digital" else None,
+    )
+    monkeypatch.setattr(
+        "services.papelaria_produto_imposicao_service.usa_imposicao_interna",
+        lambda produto: interna,
+    )
+
+    job = svc.create_imposicao_job(2026, 5954, "1", modelo_id=7, variante="digital")
+
+    assert base.read_bytes() == prova_original
+    relevo = cores == "Relev Seco"
+    assert ("SemGuiasRelevo.pdf" in job["dados"]["base_pdf"]) == relevo
+    if interna:
+        destino = sefoc / "Digital" / job["arquivo_pdf"]
+    else:
+        jdf = ambiente["jdf_root"] / job["dados"]["jdf_name"]
+        assert job["dados"]["base_pdf"] in jdf.read_text(encoding="utf-8")
+        destino = sefoc / job["dados"]["base_pdf"]
+    with fitz.open(destino) as pdf:
+        assert "ARTE 100K" in pdf[0].get_text()
+        pix = pdf[0].get_pixmap(colorspace=fitz.csCMYK)
+        separacoes = [max(pix.samples[i::4]) for i in range(4)]
+        assert separacoes[3] == 255
+        assert (max(separacoes[:3]) == 0) == relevo
+
+
 @pytest.mark.parametrize("fluxo", ["legado", "perfil", "pasta_personalizada"])
 def test_digital_interna_grava_pdf_pronto_sem_apogee(ambiente, monkeypatch, fluxo):
     import fitz

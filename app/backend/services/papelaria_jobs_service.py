@@ -1447,8 +1447,8 @@ def create_imposicao_job(
         }
 
     sefoc_dir = resolve_os_papelaria_dir(ano, nro, create=False)
+    relevo_seco = _modelo_usa_relevo_seco(modelo)
     interna = not usar_pre and var == "digital" and produto_imp_svc.usa_imposicao_interna(produto_job)
-    removed_digital = clear_digital_imposicao_pdfs(sefoc_dir) if not usar_pre and not interna else []
 
     ordem = next_queue_position()
     ancora_label = get_os_folder_basename(ano, nro)
@@ -1498,6 +1498,7 @@ def create_imposicao_job(
         dados_clean = {
             "imposicao_config": config,
             "imposicao_variante": var,
+            "relevo_seco": relevo_seco,
             "usar_pre_impresso": True,
             "imposicao_destino": "offset",
             "aguardando_apogee": False,
@@ -1573,7 +1574,7 @@ def create_imposicao_job(
         broadcast_job_update(job)
         return job
 
-    base_pdf_path = resolve_base_sefoc_pdf_path(ano, nro)
+    base_pdf_path = _arte_imposicao_sem_guias(resolve_base_sefoc_pdf_path(ano, nro), relevo_seco)
     base_pdf_name = os.path.basename(base_pdf_path)
 
     if interna:
@@ -1589,11 +1590,13 @@ def create_imposicao_job(
                 "base_pdf": base_pdf_name,
                 "imposicao_config": config,
                 "imposicao_variante": var,
+                "relevo_seco": relevo_seco,
                 "usar_pre_impresso": False,
                 "imposicao_destino": "digital",
             },
         )
 
+    removed_digital = clear_digital_imposicao_pdfs(sefoc_dir)
     artifacts = _build_imposicao_jdf_artifacts(
         ano=ano,
         nro=nro,
@@ -1606,6 +1609,7 @@ def create_imposicao_job(
         "base_pdf": base_pdf_name,
         "imposicao_config": config,
         "imposicao_variante": var,
+        "relevo_seco": relevo_seco,
         "usar_pre_impresso": False,
         "imposicao_destino": "digital",
         "jdf_path": artifacts["jdf_path"],
@@ -1692,7 +1696,6 @@ def resend_imposicao_jdf(
         base_pdf_path = gang_path
     else:
         base_pdf_path = resolve_base_sefoc_pdf_path(ano, nro)
-    base_pdf_name = os.path.basename(base_pdf_path)
 
     if isinstance(dados.get("imposicao_v2"), dict) and not usar_pre and not sem_imposicao:
         # Perfil v2: refaz o ajuste ao número de páginas do PDF atual.
@@ -1713,8 +1716,8 @@ def resend_imposicao_jdf(
             sefoc_dir=os.path.dirname(gang_path or base_pdf_path) or ".",
             gang_pdf_path=gang_path or base_pdf_path,
         )
-        base_pdf_name = os.path.basename(base_pdf_path)
-
+    base_pdf_path = _arte_imposicao_sem_guias(base_pdf_path, _job_imposicao_usa_relevo_seco(job))
+    base_pdf_name = os.path.basename(base_pdf_path)
     artifacts = _build_imposicao_jdf_artifacts(
         ano=ano,
         nro=nro,
@@ -2872,6 +2875,32 @@ def resolve_base_sefoc_pdf_path(ano: int, nro: int) -> str:
     return path
 
 
+def _modelo_usa_relevo_seco(modelo: dict[str, Any]) -> bool:
+    from services.papelaria_models_service import is_relevo_seco_cores
+
+    return is_relevo_seco_cores(modelo.get("cores"))
+
+
+def _job_imposicao_usa_relevo_seco(job: dict[str, Any]) -> bool:
+    dados = job.get("dados") or {}
+    if "relevo_seco" in dados:
+        return dados["relevo_seco"] is True
+    modelo_id = job.get("modelo_id")
+    if not modelo_id:
+        return False
+    from services.papelaria_models_service import get_modelo_by_id
+
+    return _modelo_usa_relevo_seco(get_modelo_by_id(int(modelo_id)) or {})
+
+
+def _arte_imposicao_sem_guias(base_pdf_path: str, relevo_seco: bool) -> str:
+    if not relevo_seco:
+        return base_pdf_path
+    from services.papelaria_relevo_pdf_service import arte_sem_guias
+
+    return arte_sem_guias(base_pdf_path)
+
+
 def resolve_imposicao_output_dir(
     ano: int,
     nro: int,
@@ -2992,7 +3021,9 @@ def build_worker_job_payload(job_id: int) -> dict[str, Any]:
                 "compose_com_template": False,
             }
 
-        base_pdf_path = resolve_base_sefoc_pdf_path(ano_imp, nro_imp)
+        base_pdf_path = _arte_imposicao_sem_guias(
+            resolve_base_sefoc_pdf_path(ano_imp, nro_imp), _job_imposicao_usa_relevo_seco(job)
+        )
         pagina = config.get("pagina") or {}
         if pagina.get("origem") == "fixixa":
             page_w_mm = float(pagina["largura_mm"])
@@ -4085,6 +4116,7 @@ def _complete_pre_impresso_imposicao_job(
         sefoc_dir=os.path.dirname(gang_path) or ".",
         gang_pdf_path=gang_path,
     )
+    baked_pdf = _arte_imposicao_sem_guias(baked_pdf, _job_imposicao_usa_relevo_seco(job))
     if dados.get("imposicao_interna"):
         dados.update({
             "base_pdf": os.path.basename(baked_pdf),

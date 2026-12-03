@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { OrcamentoCamposPanel } from "./OrcamentoCamposPanel";
@@ -99,5 +100,32 @@ describe("OrcamentoCamposPanel compact", () => {
     const badge = screen.getByText("Papel não selecionado");
     expect(badge.closest("label")?.parentElement?.parentElement).toHaveTextContent("Miolo");
     expect(screen.getAllByText("Papel não selecionado")).toHaveLength(1);
+  });
+
+  it("exibe Laminação F/V somente enquanto Laminação estiver marcada", () => {
+    const data = stubOrcamentoResponse();
+    function Panel() {
+      const [entrada, setEntrada] = useState(data.entrada);
+      return (
+        <OrcamentoCamposPanel
+          variant="compact"
+          entrada={entrada}
+          computed={data}
+          onEntradaChange={setEntrada}
+        />
+      );
+    }
+
+    render(<Panel />);
+    const laminacao = screen.getByRole("checkbox", { name: "Laminação" });
+    expect(screen.queryByRole("checkbox", { name: "Laminação F/V" })).not.toBeInTheDocument();
+    fireEvent.click(laminacao);
+    const frenteVerso = screen.getByRole("checkbox", { name: "Laminação F/V" });
+    expect(frenteVerso).not.toBeChecked();
+    fireEvent.click(frenteVerso);
+    fireEvent.click(laminacao);
+    expect(screen.queryByRole("checkbox", { name: "Laminação F/V" })).not.toBeInTheDocument();
+    fireEvent.click(laminacao);
+    expect(screen.getByRole("checkbox", { name: "Laminação F/V" })).toBeChecked();
   });
 });

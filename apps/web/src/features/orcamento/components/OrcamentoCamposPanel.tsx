@@ -333,7 +333,7 @@ function ComponenteFields({
         </label>
       </div>
       <div className="mt-2 flex flex-wrap gap-3 text-xs">
-        {flags.map(({ key, label }) => (
+        {flags.filter(({ key }) => key !== "laminacao_fv" || comp.laminacao).map(({ key, label }) => (
           <label key={key} className={cn("inline-flex items-center gap-1", compact && "text-sm text-slate-700")}>
             <input
               type="checkbox"

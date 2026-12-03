@@ -396,6 +396,7 @@ export function OsGerenciaDetailModal({
     update,
     readOnly: !formEditable,
     layout: "modal" as const,
+    osPersistida: !composing,
     categorias: aux.categorias,
     produtos: aux.produtos,
     maquinas: aux.maquinas,

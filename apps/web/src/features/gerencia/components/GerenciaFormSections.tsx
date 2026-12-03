@@ -103,6 +103,8 @@ export interface GerenciaSectionProps {
   midiaTiposDisponiveis?: readonly string[];
   /** false quando a leitura das mídias falhou (campos bloqueados). */
   midiaCarregada?: boolean;
+  /** A OS já foi salva e pode ter pastas próprias na rede. */
+  osPersistida?: boolean;
   /** Aviso "OS alterada no Access" (componentes atualizados com os dados do Access). */
   especificacaoAviso?: EspecificacaoAviso | null;
   onDismissEspecificacaoAviso?: () => void;
@@ -1187,6 +1189,7 @@ type MidiaSectionProps = Pick<
   | "layout"
   | "midiaTiposDisponiveis"
   | "midiaCarregada"
+  | "osPersistida"
 >;
 
 /** Checkboxes de tabMidiaDigital (um por tipo) + observação única abaixo. */
@@ -1290,6 +1293,7 @@ export function GerenciaMaterialSection({
   layout = "page",
   midiaTiposDisponiveis,
   midiaCarregada,
+  osPersistida = true,
 }: MidiaSectionProps) {
   const ro = readOnly;
 
@@ -1362,8 +1366,8 @@ export function GerenciaMaterialSection({
           </Field>
         </div>
         <OsOriginalFilesPanel
-          ano={Number.isFinite(ano) ? ano : null}
-          osId={Number.isFinite(osId) ? osId : null}
+          ano={osPersistida && Number.isFinite(ano) ? ano : null}
+          osId={osPersistida && Number.isFinite(osId) ? osId : null}
         />
       </div>
     );

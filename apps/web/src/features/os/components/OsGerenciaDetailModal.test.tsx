@@ -22,6 +22,7 @@ const { allowed } = vi.hoisted(() => ({
 }));
 
 const fetchOsVinculos = vi.fn();
+const fetchOsFolderBrowse = vi.fn();
 const useDevFeature = vi.fn(() => false);
 const openNetworkFolder = vi.fn();
 
@@ -34,6 +35,7 @@ vi.mock("@/api/os", async (importOriginal) => {
   return {
     ...actual,
     fetchOsVinculos: (...args: unknown[]) => fetchOsVinculos(...args),
+    fetchOsFolderBrowse: (...args: unknown[]) => fetchOsFolderBrowse(...args),
   };
 });
 
@@ -84,7 +86,7 @@ vi.mock("@/features/orcamento/hooks/useOrcamentoEditor", () => ({
 
 vi.mock("@/features/gerencia/hooks/useGerenciaOsEditor", () => ({
   useGerenciaOsEditor: () => ({
-    form: createEmptyGerenciaForm(),
+    form: { ...createEmptyGerenciaForm(), op_ano: "2026", op_os: "100" },
     update: vi.fn(),
     techSpec: createEmptyTechSpec(),
     handleTechSpecChange: vi.fn(),
@@ -124,7 +126,15 @@ vi.mock(
       >();
     return {
       ...actual,
-      renderGerenciaSection: () => <div>seção gerência</div>,
+      renderGerenciaSection: (
+        section: Parameters<typeof actual.renderGerenciaSection>[0],
+        props: Parameters<typeof actual.renderGerenciaSection>[1],
+      ) =>
+        section === "material" ? (
+          actual.renderGerenciaSection(section, props)
+        ) : (
+          <div>seção gerência</div>
+        ),
     };
   },
 );
@@ -513,5 +523,34 @@ describe("ações da barra lateral", () => {
     expect(screen.getByTestId("ficha-resultado")).toHaveTextContent(
       "prova_ficha:pb:",
     );
+  });
+});
+
+describe("pastas ao duplicar OS", () => {
+  it("oculta as pastas da origem até salvar e volta a mostrá-las ao cancelar", async () => {
+    fetchOsVinculos.mockResolvedValue([]);
+    fetchOsFolderBrowse.mockReset();
+    fetchOsFolderBrowse.mockResolvedValue({
+      root_path: "rede/os",
+      entries: [
+        { name: "Original da origem", type: "folder", relative: "Original da origem" },
+      ],
+    });
+    renderModal();
+
+    fireEvent.click(screen.getByTestId("os-gerencia-section-material"));
+    expect(await screen.findByText("Original da origem")).toBeInTheDocument();
+    expect(fetchOsFolderBrowse).toHaveBeenCalledWith(2026, 100, "");
+    fetchOsFolderBrowse.mockClear();
+
+    fireEvent.click(screen.getByTestId("os-gerencia-duplicate"));
+    fireEvent.click(screen.getByTestId("os-gerencia-section-material"));
+    expect(screen.queryByText("Original da origem")).not.toBeInTheDocument();
+    expect(screen.getByText("Salve a OS para listar as pastas Original.")).toBeInTheDocument();
+    expect(fetchOsFolderBrowse).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("os-gerencia-cancel"));
+    fireEvent.click(screen.getByTestId("os-gerencia-section-material"));
+    expect(await screen.findByText("Original da origem")).toBeInTheDocument();
   });
 });

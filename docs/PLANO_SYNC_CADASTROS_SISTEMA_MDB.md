@@ -25,7 +25,14 @@ Nada foi gravado em nenhuma base durante o levantamento.
   - **Renomeações em papel e formatos** (mesmo código, nomes que nunca coexistem, como `ap 75gr` → `ap 75gr AA`): não incluídas, para não ressuscitar itens renomeados nas caixas do Access.
   - **Itens só da web:** ficam na web e inativos. As situações `Grav. Concluída` e `Gravação Externa` foram inativadas em `tabSystemCatalog`.
   - **Valores históricos** `Gravação (NÃO USAR)` e `SEFOC/GRAV`: ficam como estão.
-- **Próximo passo:** Fase 2.
+- **Fase 2 construída em 03/12/2026** (ainda não publicada; padrão `CATALOGO_MDB_MODO=desligado`, comportamento igual ao de antes):
+  - **Só cadastros novos vão ao Access.** Ao subir, a coluna `tabSystemCatalog.EstadoAccess` nasce com `legado` em todos os itens existentes, e a fila nunca os envia.
+  - **Itens atuais que só existem na web:** são inativados (não gravados no MDB) por `scripts/inativar_catalogo_fora_mdb.py`. Simula por padrão; `--aplicar` grava `Ativo = 0`. Lê as MDBs só de cópia.
+  - **Política:** `services/catalog_mdb_policy.py` — limite por lista, caracteres proibidos, cp1252, código/sequência no fim, padrões do VBA. Categoria é só leitura.
+  - **Executor:** `services/catalog_mdb_sync_service.py` — fila `tabCatalogoMdbOperacao` gravada na mesma transação do item; inclusão por base em transação, idempotente, na ordem OS Atual → Papelaria Atual → Papelaria Antiga → AntigaCore; retentativa com espera crescente; erro definitivo vira estado `falhou` + alerta ao administrador, nunca erro para o usuário. Nunca DELETE/UPDATE no MDB.
+  - **Regras na web (só com o módulo ligado):** item `pendente`/`falhou` não aparece nas listas; renomear bloqueado; excluir bloqueado depois de enviado (só desativar); botão "Tentar de novo" para `falhou`.
+  - **Testes:** `tests/test_catalog_mdb_sync.py` (inclui integração real numa MDB temporária criada via DAO).
+- **Próximo passo:** publicar com `CATALOGO_MDB_MODO=simulacao`, conferir `tabCatalogoMdbOperacao`; depois rodar o script de inativação com `--aplicar` e só então `ativo` (Fase 3).
 
 ---
 

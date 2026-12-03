@@ -7,6 +7,8 @@ from typing import Any, Dict, List, Optional, Set
 from database import db
 from lookup_sync import sync_lookup_tables_from_mdb_if_empty
 from system_catalog_schema import ensure_system_catalog_schema
+from services import catalog_mdb_policy as mdb_policy
+from services import catalog_mdb_sync_service as mdb_sync
 
 logger = logging.getLogger(__name__)
 
@@ -154,12 +156,27 @@ def _fetch_dynamic_labels(category: str) -> List[str]:
     return sorted(labels, key=lambda s: s.casefold())
 
 
-def _fetch_catalog_rows(category: str) -> List[Dict[str, Any]]:
+def _ensure_schema() -> None:
     ensure_system_catalog_schema()
+    try:
+        mdb_sync.ensure_schema()
+    except Exception as exc:
+        # Desligado: o catálogo segue funcionando como antes mesmo sem a coluna nova.
+        if mdb_sync.regras_ativas():
+            raise
+        logger.warning("Catálogo: esquema da fila do Access indisponível: %s", exc)
+
+
+def _visivel(row: Dict[str, Any]) -> bool:
+    """Item do catálogo entra nas listas? (ativo e não aguardando/falhando no Access)."""
+    return bool(row.get("Ativo")) and row.get("EstadoAccess") not in mdb_sync.ESTADOS_INVISIVEIS
+
+
+def _fetch_catalog_rows(category: str) -> List[Dict[str, Any]]:
+    _ensure_schema()
     rows = db.execute_query(
         """
-        SELECT ID, Categoria, Rotulo, Ativo, Ordem, Origem,
-               CriadoEm, AtualizadoEm, AtualizadoPorPonto
+        SELECT *
         FROM tabSystemCatalog
         WHERE Categoria = %s
         ORDER BY Ordem ASC, Rotulo ASC
@@ -182,6 +199,7 @@ def _serialize_row(row: Dict[str, Any]) -> Dict[str, Any]:
         "created_at": created.isoformat() if hasattr(created, "isoformat") else created,
         "updated_at": updated.isoformat() if hasattr(updated, "isoformat") else updated,
         "updated_by_ponto": row.get("AtualizadoPorPonto"),
+        "estado_access": row.get("EstadoAccess"),
     }
 
 
@@ -207,7 +225,7 @@ def merge_catalog_labels(category: str, dynamic_labels: List[str]) -> List[str]:
 
     for row in catalog_rows:
         label = _normalize_label(str(row.get("Rotulo") or ""))
-        if label and bool(row.get("Ativo")):
+        if label and _visivel(row):
             result.add(label)
 
     if key == "setor":
@@ -246,16 +264,24 @@ def apply_catalog_to_filter_rows(
     return result[:limit]
 
 
-def list_categories_meta() -> List[Dict[str, str]]:
+def _meta_access(key: str) -> Dict[str, Any]:
+    """Regras do Access para a tela (só com o módulo ligado; desligado = igual a antes)."""
+    pol = mdb_policy.politica(key)
+    if pol is None or not mdb_sync.regras_ativas():
+        return {}
+    return {"access": True, "limite": pol.limite, "permite_incluir": pol.permite_incluir}
+
+
+def list_categories_meta() -> List[Dict[str, Any]]:
     return [
-        {"key": key, **meta}
+        {"key": key, **meta, **_meta_access(key)}
         for key, meta in VALID_CATEGORIES.items()
     ]
 
 
-def get_category_meta(category: str) -> Dict[str, str]:
+def get_category_meta(category: str) -> Dict[str, Any]:
     key = _validate_category(category)
-    return {"key": key, **VALID_CATEGORIES[key]}
+    return {"key": key, **VALID_CATEGORIES[key], **_meta_access(key)}
 
 
 def list_admin_items(category: str) -> List[Dict[str, Any]]:
@@ -282,6 +308,7 @@ def list_admin_items(category: str) -> List[Dict[str, Any]]:
                     "ordem": int(cat.get("Ordem") or 50),
                     "source": str(cat.get("Origem") or "usage"),
                     "in_use": in_use,
+                    "estado_access": cat.get("EstadoAccess"),
                 }
             )
         else:
@@ -293,6 +320,7 @@ def list_admin_items(category: str) -> List[Dict[str, Any]]:
                     "ordem": 50,
                     "source": "usage",
                     "in_use": in_use,
+                    "estado_access": None,
                 }
             )
 
@@ -308,6 +336,7 @@ def list_admin_items(category: str) -> List[Dict[str, Any]]:
                 "ordem": int(row.get("Ordem") or 50),
                 "source": str(row.get("Origem") or "catalog"),
                 "in_use": label.casefold() in dynamic_set,
+                "estado_access": row.get("EstadoAccess"),
             }
         )
 
@@ -318,8 +347,7 @@ def list_admin_items(category: str) -> List[Dict[str, Any]]:
 def _get_catalog_row(category: str, item_id: int) -> Dict[str, Any]:
     rows = db.execute_query(
         """
-        SELECT ID, Categoria, Rotulo, Ativo, Ordem, Origem,
-               CriadoEm, AtualizadoEm, AtualizadoPorPonto
+        SELECT *
         FROM tabSystemCatalog
         WHERE ID = %s AND Categoria = %s
         LIMIT 1
@@ -336,18 +364,42 @@ def get_catalog_item(category: str, item_id: int) -> Dict[str, Any]:
     return _serialize_row(_get_catalog_row(category, item_id))
 
 
+def _checar_regras_access(key: str, normalized: str) -> None:
+    """Com o módulo ligado: o nome precisa caber no Access e não pode repetir (o Access compara
+    sem diferenciar maiúsculas/espaços)."""
+    pol = mdb_policy.politica(key)
+    if pol is None or not mdb_sync.regras_ativas():
+        return
+    if not pol.permite_incluir:
+        raise ValueError(
+            f"{VALID_CATEGORIES[key]['label']} vêm do Access e não podem ser incluídas pela web."
+        )
+    erro = mdb_policy.validar_rotulo(pol, normalized)
+    if erro:
+        raise ValueError(erro)
+    alvo = mdb_policy.chave(normalized)
+    existentes = [str(r.get("Rotulo") or "") for r in _fetch_catalog_rows(key)] + _fetch_dynamic_labels(key)
+    for nome in existentes:
+        if mdb_policy.chave(nome) == alvo:
+            raise ValueError(f'"{_normalize_label(nome)}" já existe nesta lista.')
+
+
 def create_catalog_item(
     category: str,
     *,
     label: str,
     ordem: int = 50,
     updated_by_ponto: Optional[str] = None,
+    _novo_cadastro: bool = True,
 ) -> Dict[str, Any]:
+    """Inclui um item. Com o módulo do Access ligado, um cadastro NOVO de lista que existe no
+    Access entra na fila de gravação na mesma transação (ver catalog_mdb_sync_service)."""
     key = _validate_category(category)
     normalized = _normalize_label(label)
     if not normalized:
         raise ValueError("Informe um nome válido.")
 
+    _ensure_schema()
     existing = db.execute_query(
         """
         SELECT ID FROM tabSystemCatalog
@@ -359,25 +411,62 @@ def create_catalog_item(
     if existing:
         raise ValueError(f'"{normalized}" já está cadastrado nesta lista.')
 
-    db.execute_query(
-        """
-        INSERT INTO tabSystemCatalog (
-            Categoria, Rotulo, Ativo, Ordem, Origem, AtualizadoPorPonto
-        ) VALUES (%s, %s, 1, %s, 'catalog', %s)
-        """,
-        (key, normalized, ordem, updated_by_ponto),
-    )
-    rows = db.execute_query(
-        """
-        SELECT ID FROM tabSystemCatalog
-        WHERE Categoria = %s AND Rotulo = %s
-        ORDER BY ID DESC LIMIT 1
-        """,
-        (key, normalized),
-    )
-    if not rows:
-        raise RuntimeError("Falha ao criar item do catálogo.")
-    return _serialize_row(_get_catalog_row(key, int(rows[0]["ID"])))
+    if _novo_cadastro:
+        _checar_regras_access(key, normalized)
+        estado = mdb_sync.estado_inicial(key)
+    else:
+        # Item que já está em uso (aberto a partir de "Em uso"): não é cadastro novo.
+        estado = mdb_sync.ESTADO_NAO_APLICA
+
+    if estado not in (mdb_sync.ESTADO_PENDENTE, mdb_sync.ESTADO_SIMULADO):
+        # Sem gravação no Access: mesmo caminho de antes do módulo.
+        if mdb_sync.schema_ok():
+            db.execute_query(
+                """
+                INSERT INTO tabSystemCatalog (
+                    Categoria, Rotulo, Ativo, Ordem, Origem, AtualizadoPorPonto, EstadoAccess
+                ) VALUES (%s, %s, 1, %s, 'catalog', %s, %s)
+                """,
+                (key, normalized, ordem, updated_by_ponto, estado),
+            )
+        else:
+            db.execute_query(
+                """
+                INSERT INTO tabSystemCatalog (
+                    Categoria, Rotulo, Ativo, Ordem, Origem, AtualizadoPorPonto
+                ) VALUES (%s, %s, 1, %s, 'catalog', %s)
+                """,
+                (key, normalized, ordem, updated_by_ponto),
+            )
+        rows = db.execute_query(
+            """
+            SELECT ID FROM tabSystemCatalog
+            WHERE Categoria = %s AND Rotulo = %s
+            ORDER BY ID DESC LIMIT 1
+            """,
+            (key, normalized),
+        )
+        if not rows:
+            raise RuntimeError("Falha ao criar item do catálogo.")
+        return _serialize_row(_get_catalog_row(key, int(rows[0]["ID"])))
+
+    # Item novo que vai ao Access: item + operação da fila na MESMA transação.
+    def _tx(cur):
+        cur.execute(
+            """
+            INSERT INTO tabSystemCatalog (
+                Categoria, Rotulo, Ativo, Ordem, Origem, AtualizadoPorPonto, EstadoAccess
+            ) VALUES (%s, %s, 1, %s, 'catalog', %s, %s)
+            """,
+            (key, normalized, ordem, updated_by_ponto, estado),
+        )
+        item_id = int(cur.lastrowid)
+        mdb_sync.enfileirar_no_cursor(cur, item_id, key, normalized, estado, ponto=updated_by_ponto)
+        return item_id
+
+    item_id = db.execute_transaction([_tx])[0]
+    mdb_sync.acordar()
+    return _serialize_row(_get_catalog_row(key, item_id))
 
 
 def get_or_create_catalog_item(
@@ -402,7 +491,7 @@ def get_or_create_catalog_item(
     if existing:
         return _serialize_row(_get_catalog_row(key, int(existing[0]["ID"])))
     return create_catalog_item(
-        key, label=normalized, updated_by_ponto=updated_by_ponto
+        key, label=normalized, updated_by_ponto=updated_by_ponto, _novo_cadastro=False
     )
 
 
@@ -472,6 +561,11 @@ def update_catalog_item(
         raise ValueError("Informe um nome válido.")
 
     if label is not None and new_label != str(row["Rotulo"]):
+        if mdb_policy.politica(key) is not None and mdb_sync.regras_ativas():
+            raise ValueError(
+                "Renomear não é permitido nesta lista: o Access reescreveria todo o histórico. "
+                "Inclua o nome novo e desative o antigo."
+            )
         dup = db.execute_query(
             """
             SELECT ID FROM tabSystemCatalog
@@ -583,8 +677,18 @@ def deactivate_by_label(
 
 def delete_catalog_item(category: str, item_id: int) -> None:
     key = _validate_category(category)
+    _ensure_schema()
     row = _get_catalog_row(key, item_id)
     label = str(row["Rotulo"])
+    # Nunca excluímos nada no Access: item que já foi (ou está indo) para lá só pode ser desativado.
+    fila_ok = mdb_sync.schema_ok()
+    if row.get("EstadoAccess") in mdb_sync.ESTADOS_NO_ACCESS or (
+        fila_ok and mdb_sync.ja_foi_ao_access(item_id)
+    ):
+        raise ValueError(
+            "Este item já foi enviado ao Access. Desative-o em vez de excluir — "
+            "o Access continua com o cadastro."
+        )
     dynamic = {v.casefold() for v in _fetch_dynamic_labels(key)}
 
     if label.casefold() in dynamic:
@@ -593,6 +697,8 @@ def delete_catalog_item(category: str, item_id: int) -> None:
             "os registros históricos permanecem intactos."
         )
 
+    if fila_ok:
+        mdb_sync.cancelar_simulacoes(item_id)
     db.execute_query(
         "DELETE FROM tabSystemCatalog WHERE ID = %s AND Categoria = %s",
         (item_id, key),

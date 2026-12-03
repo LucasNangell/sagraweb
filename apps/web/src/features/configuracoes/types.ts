@@ -271,7 +271,22 @@ export interface SystemCatalogCategoryMeta {
   key: SystemCatalogCategoryKey;
   label: string;
   description: string;
+  /** Presente só com a gravação no Access ligada (CATALOGO_MDB_MODO ≠ desligado). */
+  access?: boolean;
+  /** Tamanho máximo aceito pelo Access nesta lista. */
+  limite?: number;
+  /** false = a lista vem do Access e não aceita inclusão pela web. */
+  permite_incluir?: boolean;
 }
+
+/** Situação do item em relação ao Access (MDB). */
+export type SystemCatalogEstadoAccess =
+  | "legado"
+  | "nao_aplica"
+  | "simulado"
+  | "pendente"
+  | "sincronizado"
+  | "falhou";
 
 export interface SystemCatalogAdminItem {
   id: number | null;
@@ -280,6 +295,7 @@ export interface SystemCatalogAdminItem {
   ordem: number;
   source: "catalog" | "usage";
   in_use: boolean;
+  estado_access?: SystemCatalogEstadoAccess | null;
 }
 
 export interface SystemCatalogVariacao {
@@ -309,6 +325,7 @@ export interface SystemCatalogItemRecord {
   created_at?: string | null;
   updated_at?: string | null;
   updated_by_ponto?: string | null;
+  estado_access?: SystemCatalogEstadoAccess | null;
 }
 
 export type MachineGroupType = "geral" | "impressora";

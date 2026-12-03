@@ -6,6 +6,17 @@ from unittest.mock import patch
 
 from services import system_catalog_service as svc
 
+_sem_fila = patch("services.catalog_mdb_sync_service.ensure_schema", lambda: None)
+
+
+def setUpModule():
+    # A fila do Access (Fase 2) não deve tocar o MySQL real nestes testes.
+    _sem_fila.start()
+
+
+def tearDownModule():
+    _sem_fila.stop()
+
 
 class TestSystemCatalogMerge(unittest.TestCase):
     @patch("services.system_catalog_service._fetch_catalog_rows")

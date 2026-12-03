@@ -926,6 +926,17 @@ export async function deleteSystemCatalogItem(
   );
 }
 
+/** Tenta de novo gravar no Access um item cuja inclusão falhou (nunca exclui nada lá). */
+export async function reenviarSystemCatalogItemAccess(
+  category: SystemCatalogCategoryKey,
+  itemId: number,
+): Promise<{ item: SystemCatalogItemRecord }> {
+  return apiFetch(
+    `/admin/system/catalog/${encodeURIComponent(category)}/${itemId}/reenviar-access`,
+    { method: "POST" },
+  );
+}
+
 export async function fetchMachineCatalogConfig(): Promise<MachineCatalogConfigResponse> {
   return apiFetch<MachineCatalogConfigResponse>("/admin/system/maquinas/configuracao");
 }

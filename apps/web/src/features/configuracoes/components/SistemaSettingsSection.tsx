@@ -10,6 +10,7 @@ import {
   Palette,
   Plus,
   Printer,
+  RotateCcw,
   Ruler,
   Scissors,
   Search,
@@ -35,10 +36,12 @@ import {
   deactivateAcabamentoVariacao,
   deleteAcabamentoVariacao,
   ensureProdutoCatalogItem,
+  reenviarSystemCatalogItemAccess,
 } from "@/api/adminSystem";
 import type {
   SystemCatalogAdminItem,
   SystemCatalogCategoryKey,
+  SystemCatalogEstadoAccess,
   SystemCatalogVariacao,
 } from "@/features/configuracoes/types";
 
@@ -71,6 +74,51 @@ const CATEGORY_ICONS: Record<SystemCatalogCategoryKey, ReactNode> = {
   acabamento: <Scissors className="size-3.5" aria-hidden />,
 };
 
+/** Estados em que o item já foi (ou está indo) para o Access: só pode ser desativado. */
+const ESTADOS_NO_ACCESS: ReadonlyArray<SystemCatalogEstadoAccess> = [
+  "pendente",
+  "sincronizado",
+  "falhou",
+];
+
+export function itemJaNoAccess(item: Pick<SystemCatalogAdminItem, "estado_access">): boolean {
+  return item.estado_access != null && ESTADOS_NO_ACCESS.includes(item.estado_access);
+}
+
+/** Selo da situação no Access (null = nada a mostrar: legado/sem Access). */
+export function estadoAccessSelo(
+  estado: SystemCatalogEstadoAccess | null | undefined,
+): { texto: string; titulo: string; classe: string } | null {
+  switch (estado) {
+    case "pendente":
+      return {
+        texto: "Gravando no Access…",
+        titulo: "Aparece nas listas assim que for gravado nas bases do Access.",
+        classe: "bg-sky-50 text-sky-700 ring-1 ring-sky-200",
+      };
+    case "sincronizado":
+      return {
+        texto: "No Access",
+        titulo: "Incluído também nas bases do Access.",
+        classe: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
+      };
+    case "falhou":
+      return {
+        texto: "Não gravado no Access",
+        titulo: "A inclusão no Access não foi concluída. O item não aparece nas listas até ser gravado.",
+        classe: "bg-red-50 text-red-700 ring-1 ring-red-200",
+      };
+    case "simulado":
+      return {
+        texto: "Simulação",
+        titulo: "Gravação no Access em modo de simulação: o item não foi enviado ao Access.",
+        classe: "bg-violet-50 text-violet-700 ring-1 ring-violet-200",
+      };
+    default:
+      return null;
+  }
+}
+
 function catalogQueryKey(category: SystemCatalogCategoryKey) {
   return ["admin", "system-catalog", category] as const;
 }
@@ -91,6 +139,9 @@ export function SistemaSettingsSection() {
   const itemsQuery = useQuery({
     queryKey: catalogQueryKey(activeCategory),
     queryFn: () => fetchSystemCatalogItems(activeCategory),
+    // Enquanto algum item aguarda o Access, atualiza sozinho até ele aparecer.
+    refetchInterval: (query) =>
+      query.state.data?.items?.some((i) => i.estado_access === "pendente") ? 5000 : false,
   });
 
   const activeMeta = useMemo(
@@ -162,6 +213,16 @@ export function SistemaSettingsSection() {
     onError: reportError,
   });
 
+  const reenviarMutation = useMutation({
+    mutationFn: (itemId: number) => reenviarSystemCatalogItemAccess(activeCategory, itemId),
+    onSuccess: invalidateCatalog,
+    onError: reportError,
+  });
+
+  const accessAtivo = Boolean(activeMeta?.access);
+  const limite = activeMeta?.limite ?? 255;
+  const permiteIncluir = activeMeta?.permite_incluir !== false;
+
   const handleDelete = (item: SystemCatalogAdminItem) => {
     if (item.id == null) {
       void toggleMutation.mutateAsync({ ...item, active: true }).then(() =>
@@ -169,6 +230,7 @@ export function SistemaSettingsSection() {
       );
       return;
     }
+    if (itemJaNoAccess(item)) return;
     const msg = item.in_use
       ? `"${item.label}" já foi usado no sistema.\n\nDesative em vez de excluir — os registros históricos permanecem intactos.`
       : `Excluir "${item.label}" permanentemente?`;
@@ -178,7 +240,10 @@ export function SistemaSettingsSection() {
   };
 
   const pending =
-    createMutation.isPending || toggleMutation.isPending || deleteMutation.isPending;
+    createMutation.isPending ||
+    toggleMutation.isPending ||
+    deleteMutation.isPending ||
+    reenviarMutation.isPending;
 
   return (
     <ConfigSection>
@@ -299,6 +364,7 @@ export function SistemaSettingsSection() {
                   </label>
                 </div>
 
+                {permiteIncluir ? (
                 <form
                   className="mt-3 flex flex-col gap-2 sm:flex-row"
                   onSubmit={(e) => {
@@ -312,7 +378,8 @@ export function SistemaSettingsSection() {
                     value={newLabel}
                     onChange={(e) => setNewLabel(e.target.value)}
                     placeholder={`Novo item em ${activeMeta?.label ?? "lista"}…`}
-                    maxLength={255}
+                    maxLength={limite}
+                    aria-describedby={accessAtivo ? "catalogo-limite-access" : undefined}
                     className="h-9 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-xs outline-none ring-secondary-blue/30 focus:ring-2"
                   />
                   <button
@@ -328,6 +395,17 @@ export function SistemaSettingsSection() {
                     Incluir
                   </button>
                 </form>
+                ) : (
+                  <p className="mt-3 text-xs text-slate-600">
+                    Esta lista vem do Access e não aceita inclusão pela web.
+                  </p>
+                )}
+                {permiteIncluir && accessAtivo ? (
+                  <p id="catalogo-limite-access" className="mt-1.5 text-[11px] text-slate-500">
+                    {newLabel.trim().length}/{limite} caracteres — o item novo também é
+                    gravado no Access.
+                  </p>
+                ) : null}
               </ConfigSubsection>
 
               {itemsQuery.isPending ? (
@@ -367,6 +445,11 @@ export function SistemaSettingsSection() {
                           showEtapas={activeCategory === "produto"}
                           onToggle={() => void toggleMutation.mutate(item)}
                           onDelete={() => handleDelete(item)}
+                          onReenviar={
+                            item.id != null && item.estado_access === "falhou"
+                              ? () => void reenviarMutation.mutate(item.id as number)
+                              : undefined
+                          }
                         />
                       ))}
                     </ul>
@@ -381,6 +464,14 @@ export function SistemaSettingsSection() {
                 desativá-los para ocultar das listas, mas não excluí-los sem perder o histórico.
                 Itens <strong>cadastrados</strong> aqui podem ser excluídos se ainda não foram
                 utilizados.
+                {accessAtivo ? (
+                  <>
+                    {" "}
+                    Nesta lista, o item <strong>novo</strong> também é incluído nas bases do
+                    Access. Desativar não o remove do Access; depois de enviado, ele não pode ser
+                    excluído nem renomeado.
+                  </>
+                ) : null}
               </p>
             </div>
           </ConfigSidebarLayout>
@@ -397,6 +488,7 @@ function CatalogItemRow({
   showEtapas,
   onToggle,
   onDelete,
+  onReenviar,
 }: {
   item: SystemCatalogAdminItem;
   pending: boolean;
@@ -404,11 +496,14 @@ function CatalogItemRow({
   showEtapas?: boolean;
   onToggle: () => void;
   onDelete: () => void;
+  onReenviar?: () => void;
 }) {
   const qc = useQueryClient();
   const [expanded, setExpanded] = useState(false);
   const [catalogId, setCatalogId] = useState<number | null>(item.id);
   const expandable = Boolean((showVariacoes && item.id != null) || showEtapas);
+  const selo = estadoAccessSelo(item.estado_access);
+  const noAccess = itemJaNoAccess(item);
 
   useEffect(() => {
     setCatalogId(item.id);
@@ -468,10 +563,30 @@ function CatalogItemRow({
             <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
               {item.source === "catalog" ? "Cadastrado" : "Em uso"}
             </span>
+            {selo ? (
+              <span
+                className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-medium", selo.classe)}
+                title={selo.titulo}
+              >
+                {selo.texto}
+              </span>
+            ) : null}
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          {onReenviar ? (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={onReenviar}
+              title="Tentar gravar no Access de novo"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              <RotateCcw className="size-3.5" aria-hidden />
+              Tentar de novo
+            </button>
+          ) : null}
           <StatusSwitch
             active={item.active}
             disabled={pending}
@@ -480,9 +595,15 @@ function CatalogItemRow({
           />
           <button
             type="button"
-            disabled={pending || (item.in_use && item.id == null)}
+            disabled={pending || (item.in_use && item.id == null) || noAccess}
             onClick={onDelete}
-            title={item.in_use ? "Desative em vez de excluir" : "Excluir"}
+            title={
+              noAccess
+                ? "Já enviado ao Access — desative em vez de excluir"
+                : item.in_use
+                  ? "Desative em vez de excluir"
+                  : "Excluir"
+            }
             className="inline-flex size-8 items-center justify-center rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 disabled:opacity-40"
           >
             <Trash2 className="size-3.5" aria-hidden />

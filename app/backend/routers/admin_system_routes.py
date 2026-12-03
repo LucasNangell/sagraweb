@@ -999,7 +999,12 @@ class MachineConfigUpdateRequest(BaseModel):
 def list_system_catalog_categories():
     from services import system_catalog_service as catalog_svc
 
-    return {"categories": catalog_svc.list_categories_meta()}
+    from services import catalog_mdb_sync_service as mdb_sync
+
+    return {
+        "categories": catalog_svc.list_categories_meta(),
+        "access": mdb_sync.resumo_para_admin(),
+    }
 
 
 @router.get(
@@ -1274,6 +1279,30 @@ def delete_system_catalog_item(category: str, item_id: int):
         logger.exception("Erro ao excluir item %s do catálogo %s", item_id, category)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     return {"success": True}
+
+
+@router.post(
+    "/api/admin/system/catalog/{category}/{item_id}/reenviar-access",
+    dependencies=[Depends(require_admin_config_access)],
+)
+def reenviar_system_catalog_item_access(category: str, item_id: int):
+    """Tenta de novo gravar no Access um item cuja inclusão falhou (nunca exclui nada lá)."""
+    from services import catalog_mdb_sync_service as mdb_sync
+    from services import system_catalog_service as catalog_svc
+
+    try:
+        catalog_svc.get_catalog_item(category, item_id)
+        if not mdb_sync.reenviar(item_id):
+            raise ValueError("Não há gravação no Access pendente para este item.")
+        item = catalog_svc.get_catalog_item(category, item_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Item não encontrado.") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Erro ao reenviar item %s do catálogo %s ao Access", item_id, category)
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return {"item": item}
 
 
 # --- Variações de acabamento ---

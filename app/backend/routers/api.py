@@ -1042,6 +1042,12 @@ async def startup_bind_realtime_loop():
 
     start_mdb_access_probe_scheduler()
     try:
+        from services.catalog_mdb_sync_service import start_scheduler as start_catalogo_mdb
+
+        start_catalogo_mdb()
+    except Exception as exc:
+        logger.warning("Startup: fila de cadastros → Access indisponível: %s", exc)
+    try:
         import anyio.to_thread
 
         from services.runtime_metrics_service import register_thread_limiter

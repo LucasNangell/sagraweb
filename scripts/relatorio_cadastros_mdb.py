@@ -159,6 +159,21 @@ def conflitos_codigo(linhas_por_base: Dict[str, Sequence[Dict[str, Any]]], col_c
     return saida
 
 
+def pares_renomeacao(linhas_por_base: Dict[str, Sequence[Dict[str, Any]]], col_cod: str,
+                     col_nome: str) -> set:
+    """Chaves de nomes envolvidos em renomeação no Access: mesmo código, nomes que nunca
+    coexistem numa base (ex.: 'ap 75gr' → 'ap 75gr AA'). Não devem ser incluídos."""
+    chaves_por_base = {b: {chave(r.get(col_nome)) for r in linhas} for b, linhas in linhas_por_base.items()}
+    saida: set = set()
+    for conf in conflitos_codigo(linhas_por_base, col_cod, col_nome):
+        nomes = [chave(n) for n in conf["nomes"]]
+        for i, x in enumerate(nomes):
+            for y in nomes[i + 1:]:
+                if not any(x in ks and y in ks for ks in chaves_por_base.values()):
+                    saida.update((x, y))
+    return saida
+
+
 def catalogo_vs_mdb(catalogo: Sequence[Dict[str, Any]], nomes_por_base: Dict[str, Sequence[str]],
                     limite: int) -> List[Dict[str, Any]]:
     """Itens do catálogo web ausentes em alguma base ou com texto inválido para o Access."""
@@ -220,6 +235,11 @@ def analisar(lista: Lista, linhas_por_base: Dict[str, Sequence[Dict[str, Any]]],
              usados: Optional[Sequence[Dict[str, Any]]]) -> Dict[str, Any]:
     nomes = {b: [r.get(lista.coluna) for r in linhas if r.get(lista.coluna) is not None]
              for b, linhas in linhas_por_base.items()}
+    renomeados = (pares_renomeacao(linhas_por_base, lista.codigo, lista.coluna)
+                  if (lista.texto_livre and lista.codigo) else set())
+    pres = presenca(nomes)
+    for p in pres:
+        p["renomeacao"] = chave(p["valor"]) in renomeados
     return {
         "categoria": lista.categoria,
         "rotulo": lista.rotulo,
@@ -227,7 +247,7 @@ def analisar(lista: Lista, linhas_por_base: Dict[str, Sequence[Dict[str, Any]]],
         "limite": lista.limite,
         "texto_livre": lista.texto_livre,
         "contagem": {b: len(v) for b, v in nomes.items()},
-        "presenca": presenca(nomes),
+        "presenca": pres,
         "conflitos_codigo": conflitos_codigo(linhas_por_base, lista.codigo, lista.coluna) if lista.codigo else [],
         "problemas_bases": problemas_nas_bases(nomes, lista.limite),
         "catalogo": catalogo_vs_mdb(catalogo, nomes, lista.limite) if catalogo is not None else None,
@@ -240,7 +260,7 @@ def decisoes(resultados: Sequence[Dict[str, Any]]) -> List[str]:
     itens: List[str] = []
     for r in resultados:
         rot = r["rotulo"]
-        faltas = [p for p in r["presenca"] if p["falta"] and len(p["grafias"]) == 1]
+        faltas = [p for p in r["presenca"] if p["falta"] and len(p["grafias"]) == 1 and not p.get("renomeacao")]
         if faltas:
             itens.append(f"**{rot}** — incluir {len(faltas)} nome(s) nas bases onde faltam "
                          f"(seção {rot}, 'Faltando em alguma base'). Sugestão: incluir.")
@@ -335,7 +355,16 @@ def montar_markdown(meta: Dict[str, Any], resultados: Sequence[Dict[str, Any]],
         L.append("Linhas por base: " + ", ".join(f"{nomes[b]} {n}" for b, n in r["contagem"].items())
                  + (". Campo da OS é texto livre (sem integridade)." if r["texto_livre"] else "."))
         L.append("")
-        faltas = [p for p in r["presenca"] if p["falta"] and len(p["grafias"]) == 1]
+        faltas = [p for p in r["presenca"] if p["falta"] and len(p["grafias"]) == 1 and not p.get("renomeacao")]
+        renom = [p for p in r["presenca"] if p.get("renomeacao")]
+        if renom:
+            L.append("**Renomeações no Access (mesmo código; não incluir)**")
+            L.append("")
+            L.append("| Nome | Existe em | Falta em |")
+            L.append("|---|---|---|")
+            for p in renom:
+                L.append(f"| {_rep(p['valor'])} | {_bases_txt(p['tem'], nomes)} | {_bases_txt(p['falta'], nomes)} |")
+            L.append("")
         if faltas:
             L.append("**Faltando em alguma base**")
             L.append("")
@@ -401,7 +430,7 @@ def montar_markdown(meta: Dict[str, Any], resultados: Sequence[Dict[str, Any]],
             for p in r["problemas_bases"]:
                 L.append(f"| {_rep(p['valor'])} | {'; '.join(p['problemas'])} | {_bases_txt(p['bases'], nomes)} |")
             L.append("")
-        if not (faltas or variantes or r["conflitos_codigo"] or r["catalogo"] or r["uso_fora"] or r["problemas_bases"]):
+        if not (faltas or renom or variantes or r["conflitos_codigo"] or r["catalogo"] or r["uso_fora"] or r["problemas_bases"]):
             L.append("Sem divergências.")
             L.append("")
     return "\n".join(L).rstrip() + "\n"

@@ -123,3 +123,16 @@ def test_variacao_de_grafia_nao_vira_decisao():
     assert len(itens) == 1 and "1 valor(es)" in itens[0]
     md = rel.montar_markdown({"gerado_em": "x", "bases": {}}, [r], None)
     assert "Variações de maiúscula/espaço" in md and "`'SEDIR '` | 3005 | 2026 | `SEDIR`" in md
+
+
+def test_renomeacao_nao_vira_sugestao_de_incluir():
+    papel = _lista("papel")
+    linhas = {
+        "os_atual": [{"CodPapel": 1, "Papel": "ap 75gr"}],
+        "os_antiga": [{"CodPapel": 1, "Papel": "ap 75gr AA"}],
+    }
+    r = rel.analisar(papel, linhas, None, None)
+    assert all(p["renomeacao"] for p in r["presenca"])
+    assert not any("incluir" in i for i in rel.decisoes([r]))
+    md = rel.montar_markdown({"gerado_em": "x", "bases": {}}, [r], None)
+    assert "Renomeações no Access" in md and "Faltando em alguma base" not in md

@@ -7,7 +7,25 @@ Fontes medidas:
 - O export do cliente Access `analise-clients-access/Sagra Cliente - OS Atual/`, que traz as tabelas vinculadas, as consultas e o VBA.
 - O MySQL de produção, só para leitura.
 
-Nada foi gravado em nenhuma base.
+Nada foi gravado em nenhuma base durante o levantamento.
+
+### Status
+
+- **Fase 0 concluída em 03/12/2026.** Script `scripts/relatorio_cadastros_mdb.py`, só leitura.
+- **Fase 1 concluída em 03/12/2026, às 17:00.** Script `scripts/harmonizar_cadastros_mdb.py`.
+  - **Inclusões:** 21 em produção, nenhuma exclusão ou alteração:
+    - OS Atual: 4;
+    - Papelaria Atual: 7;
+    - Papelaria Antiga: 9;
+    - OS AntigaCore: 1 (`Livreto`).
+  - **Ensaio antes, em cópias:** linhas existentes, relacionamentos e consultas do Access ficaram intactos. A integridade referencial aceitou os nomes novos e recusou nome inexistente. O resultado em produção foi idêntico ao do ensaio.
+  - **Backup** das 4 MDBs em `backups/cadastros_mdb_20261203_170000/`. O registro das linhas incluídas está em `analise-clients-access/harmonizacao_producao_20261203_170000.json`.
+- **Decisões aplicadas:**
+  - **Conflitos de código:** não mexer.
+  - **Renomeações em papel e formatos** (mesmo código, nomes que nunca coexistem, como `ap 75gr` → `ap 75gr AA`): não incluídas, para não ressuscitar itens renomeados nas caixas do Access.
+  - **Itens só da web:** ficam na web e inativos. As situações `Grav. Concluída` e `Gravação Externa` foram inativadas em `tabSystemCatalog`.
+  - **Valores históricos** `Gravação (NÃO USAR)` e `SEFOC/GRAV`: ficam como estão.
+- **Próximo passo:** Fase 2.
 
 ---
 

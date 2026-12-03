@@ -1,12 +1,35 @@
 import { apiFetch, apiUrl } from "@/api/client";
 
 import type { OrcamentoEntrada, OrcamentoResponse } from "@/features/orcamento/types";
+import type { TechSpec } from "@/features/gerencia/techSpec";
+
+export interface OrcamentoRascunho {
+  techspec: TechSpec;
+  dados: {
+    Titulo: string;
+    TipoPublicacaoLink: string;
+    FormatoLink: string;
+    MaquinaLink: string;
+    Tiragem: number;
+    Pags: number;
+    PapelLink: string;
+    Cores: string;
+    FrenteVerso: boolean;
+    DescAcabamento: string;
+  };
+}
 
 export async function fetchOrcamentoOs(
   ano: number,
   osId: number,
+  rascunho?: OrcamentoRascunho,
 ): Promise<OrcamentoResponse> {
-  return apiFetch(`/orcamento/os/${ano}/${osId}`);
+  if (!rascunho) return apiFetch(`/orcamento/os/${ano}/${osId}`);
+  return apiFetch(`/orcamento/os/${ano}/${osId}/rascunho`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(rascunho),
+  });
 }
 
 export async function calcularOrcamento(

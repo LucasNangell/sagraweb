@@ -19,7 +19,7 @@ from services.orcamento_engine import (
     parse_cores_impressao,
     suggest_formato,
 )
-from services.os_componentes_service import load_componentes_for_os
+from services.os_especificacao_service import resolve_especificacao
 
 logger = logging.getLogger(__name__)
 
@@ -90,13 +90,17 @@ def _merge_acabamento_items(*groups: list | None) -> list[dict]:
             label = str(raw.get("label") or "").strip()
             if cid is None and not label:
                 continue
-            key = ("id", cid) if cid is not None else ("lab", normalize_text(label))
+            variacao_id = raw.get("variacao_id")
+            key = ("variacao", variacao_id) if variacao_id is not None else (("id", cid) if cid is not None else ("lab", normalize_text(label)))
             if key in seen:
                 continue
             seen.add(key)
             out: dict = {"label": label}
             if cid is not None:
                 out["catalog_id"] = cid
+            for field in ("variacao_id", "variacao_label", "obs"):
+                if raw.get(field) is not None:
+                    out[field] = raw[field]
             items.append(out)
     return items
 
@@ -111,6 +115,16 @@ def _acabamentos_from_flags(acab: dict, tipo: str) -> list[dict]:
             continue
         out.append({"label": label})
     return out
+
+
+def _flags_from_acabamentos(items: list[dict]) -> dict:
+    flags = _parse_acabamento("")
+    for item in items:
+        text = " ".join(str(item.get(field) or "") for field in ("label", "variacao_label", "obs"))
+        parsed = _parse_acabamento(text)
+        for key, value in parsed.items():
+            flags[key] = flags[key] or value
+    return flags
 
 
 def _is_color(cores: Optional[str]) -> bool:
@@ -147,8 +161,12 @@ def _componente_from_lote(
     insumos: list[dict],
     acabamentos_os: list | None = None,
 ) -> dict:
-    papel_nome = lote.get("papel_link") or lote.get("papel_desc") or fallback.get("PapelLink")
-    cores_nm = lote.get("impressao") or lote.get("cores_link") or lote.get("cores_desc") or fallback.get("Cores")
+    papel_nome = lote.get("papel_link") or lote.get("papel_desc")
+    if not any(key in lote for key in ("papel_link", "papel_desc")):
+        papel_nome = fallback.get("PapelLink")
+    cores_nm = lote.get("impressao") or lote.get("cores_link") or lote.get("cores_desc")
+    if not any(key in lote for key in ("impressao", "cores_link", "cores_desc")):
+        cores_nm = fallback.get("Cores")
     papel = match_papel(papel_nome, insumos)
     formato = str(lote.get("formato") or "").strip() or fallback.get("FormatoLink")
     menor, maior = _dimensoes(formato)
@@ -172,15 +190,15 @@ def _componente_from_lote(
         "tipo": tipo or "UNICO",
         "menor_mm": menor,
         "maior_mm": maior,
-        "paginas": int(lote.get("paginas") or fallback.get("Pags") or 1),
+        "paginas": int((lote.get("paginas") or 0) if "paginas" in lote else (fallback.get("Pags") or 1)),
         "cor": cor,
         "frente_verso": fv,
         "verso_cor": verso_cor,
         "impressao": impressao,
         "papel_codigo": (papel or {}).get("codigo"),
         "papel_nome_os": papel_nome,
-        "laminacao": acab["laminacao"] if (tipo or "").upper() in {"CAPA", "UNICO", ""} else False,
-        "laminacao_fv": acab["laminacao_fv"] if (tipo or "").upper() in {"CAPA", "UNICO", ""} else False,
+        "laminacao": acab["laminacao"],
+        "laminacao_fv": acab["laminacao_fv"],
         "espiral": acab["espiral"],
         "grampo": acab["grampo"],
         "cola": acab["cola"],
@@ -194,17 +212,20 @@ def _componente_from_lote(
     }
 
 
-def map_os_to_payload(ano: int, os_id: int, catalog: Optional[dict] = None) -> dict:
+def map_os_to_payload(ano: int, os_id: int, catalog: Optional[dict] = None, *, techspec: Optional[dict] = None, dados: Optional[dict] = None) -> dict:
     catalog = catalog or admin_svc.load_catalog()
     row = _os_details(ano, os_id)
-    acab = _parse_acabamento(row.get("DescAcabamento"))
+    if dados is not None:
+        row.update(dados)
     insumos = catalog["insumos"]
-    componentes_os = load_componentes_for_os(os_id, ano, ativos_only=True)
-    gerais: list = []
-    for c in componentes_os:
-        if c.get("acabamentos_gerais"):
-            gerais = list(c.get("acabamentos_gerais") or [])
-            break
+    if techspec is None:
+        techspec = resolve_especificacao(os_id, ano, det=row).get("techspec") or {}
+    componentes_os = techspec.get("componentes") or []
+    gerais = techspec.get("acabamentosGerais") or []
+    has_structured = bool(gerais) or any(
+        c.get("acabamentos") or any(l.get("acabamentos") for l in c.get("lotes") or [])
+        for c in componentes_os
+    )
     componentes: list[dict] = []
     for comp in componentes_os:
         lotes = comp.get("lotes") or [{}]
@@ -216,6 +237,9 @@ def map_os_to_payload(ano: int, os_id: int, catalog: Optional[dict] = None) -> d
                 comp.get("acabamentos"),
                 lote_dict.get("acabamentos"),
             )
+            acab = _flags_from_acabamentos(extra) if has_structured else _parse_acabamento(row.get("DescAcabamento"))
+            if not has_structured and tipo not in {"CAPA", "UNICO", ""}:
+                acab["laminacao"] = acab["laminacao_fv"] = False
             componentes.append(
                 _componente_from_lote(
                     nome=comp.get("nome") or tipo.title(),
@@ -228,6 +252,7 @@ def map_os_to_payload(ano: int, os_id: int, catalog: Optional[dict] = None) -> d
                 )
             )
     if not componentes:
+        acab = _parse_acabamento(row.get("DescAcabamento"))
         componentes.append(
             _componente_from_lote(
                 nome=row.get("TipoPublicacaoLink") or "Publicação",
@@ -533,9 +558,9 @@ def montar_oficio_preview(
     }
 
 
-def orcamento_da_os(ano: int, os_id: int) -> dict:
+def orcamento_da_os(ano: int, os_id: int, *, techspec: Optional[dict] = None, dados: Optional[dict] = None) -> dict:
     catalog = admin_svc.load_catalog()
-    payload = map_os_to_payload(ano, os_id, catalog)
+    payload = map_os_to_payload(ano, os_id, catalog, techspec=techspec, dados=dados)
     computed = calcular_payload(payload, catalog)
     try:
         from services.orcamento_realizado_service import comparativo_da_os

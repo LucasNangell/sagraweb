@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -14,6 +15,7 @@ import {
   downloadOrcamentoPdf,
   fetchOrcamentoOs,
   gerarOrcamentoPdf,
+  type OrcamentoRascunho,
 } from "@/api/orcamento";
 import type { OrcamentoEntrada, OrcamentoResponse } from "@/features/orcamento/types";
 
@@ -49,29 +51,38 @@ export function useOrcamentoEditor(opts: {
   ano?: string | number;
   id?: string | number;
   enabled?: boolean;
+  rascunho?: OrcamentoRascunho;
 }): OrcamentoEditorValue {
   const { anoN, idN, valid } = parseOrcamentoOsIds(opts.ano, opts.id);
   const enabled = Boolean(opts.enabled ?? true) && valid;
 
   const query = useQuery({
-    queryKey: ["orcamento", anoN, idN],
-    queryFn: () => fetchOrcamentoOs(anoN, idN),
+    queryKey: ["orcamento", anoN, idN, opts.rascunho ?? null],
+    queryFn: () => fetchOrcamentoOs(anoN, idN, opts.rascunho),
     enabled,
+    staleTime: opts.rascunho ? Infinity : 0,
   });
 
-  const [entrada, setEntrada] = useState<OrcamentoEntrada | null>(null);
+  const [entrada, setEntradaState] = useState<OrcamentoEntrada | null>(null);
   const [computed, setComputed] = useState<OrcamentoResponse | null>(null);
+  const entradaRef = useRef<OrcamentoEntrada | null>(null);
+  const setEntrada = useCallback((next: OrcamentoEntrada) => {
+    entradaRef.current = next;
+    setEntradaState(next);
+  }, []);
 
   useEffect(() => {
     if (query.data) {
       setEntrada(query.data.entrada);
       setComputed(query.data);
     }
-  }, [query.data]);
+  }, [query.data, setEntrada]);
 
   const recalc = useMutation({
     mutationFn: (payload: OrcamentoEntrada) => calcularOrcamento(payload),
-    onSuccess: (data) => setComputed(data),
+    onSuccess: (data, payload) => {
+      if (entradaRef.current === payload) setComputed(data);
+    },
   });
 
   const pdfMut = useMutation({
@@ -139,14 +150,16 @@ export function OrcamentoEditorProvider({
   ano,
   id,
   enabled,
+  rascunho,
   children,
 }: {
   ano?: string | number;
   id?: string | number;
   enabled?: boolean;
+  rascunho?: OrcamentoRascunho;
   children: ReactNode;
 }) {
-  const live = useOrcamentoEditor({ ano, id, enabled });
+  const live = useOrcamentoEditor({ ano, id, enabled, rascunho });
   return (
     <OrcamentoEditorContext.Provider value={live}>
       {children}

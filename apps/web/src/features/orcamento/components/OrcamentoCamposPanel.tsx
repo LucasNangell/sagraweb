@@ -12,6 +12,7 @@ import type {
 } from "@/features/orcamento/types";
 import {
   flagsFromImpressao,
+  formatAcabamentoLabel,
   IMPRESSAO_OPTIONS,
   impressaoFromFlags,
 } from "@/features/gerencia/techSpec";
@@ -27,6 +28,16 @@ export function formatOrcamentoBrl(n: number | undefined) {
 }
 
 export type OrcamentoCamposVariant = "page" | "compact";
+
+function acabamentoFlag(label: string): string | null {
+  const text = label.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (/lamin/.test(text)) return "laminacao";
+  if (/espiral|wire[\s-]?o/.test(text)) return "espiral";
+  if (/gramp/.test(text)) return "grampo";
+  if (/cola|hot\s*melt|lombada/.test(text)) return "cola";
+  if (/pvc|capa\s*plast/.test(text)) return "capa_pvc";
+  return null;
+}
 
 export function OrcamentoCamposPanel({
   variant = "page",
@@ -237,6 +248,7 @@ function ComponenteFields({
     comp.impressao?.trim() ||
     impressaoFromFlags(comp.cor, comp.frente_verso, comp.verso_cor);
   const inputClass = compact ? gerenciaInputClass : "mt-0.5 w-full rounded border px-2 py-1";
+  const outrosAcabamentos = (comp.acabamentos ?? []).filter((item) => !acabamentoFlag(item.label));
   return (
     <div
       className={cn(
@@ -340,13 +352,31 @@ function ComponenteFields({
               className={compact ? "size-4 shrink-0 rounded border-slate-300" : undefined}
               checked={Boolean(comp[key])}
               onChange={(e) => {
-                onChange({ ...comp, [key]: e.target.checked });
+                const checked = e.target.checked;
+                onChange({
+                  ...comp,
+                  [key]: checked,
+                  ...(!checked && key !== "laminacao_fv" && comp.acabamentos
+                    ? { acabamentos: comp.acabamentos.filter((item) => acabamentoFlag(item.label) !== key) }
+                    : {}),
+                });
               }}
             />
             {label}
           </label>
         ))}
       </div>
+      {outrosAcabamentos.length > 0 ? (
+        <p className="mt-2 text-xs text-slate-600">
+          Outros acabamentos: {outrosAcabamentos.map((item) => formatAcabamentoLabel({
+            ...item,
+            catalog_id: item.catalog_id ?? undefined,
+            variacao_id: item.variacao_id ?? undefined,
+            variacao_label: item.variacao_label ?? undefined,
+            obs: item.obs ?? undefined,
+          })).join(" · ")}
+        </p>
+      ) : null}
     </div>
   );
 }

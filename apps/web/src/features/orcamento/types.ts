@@ -35,7 +35,7 @@ export interface OrcamentoComponente {
   espiral_codigo?: string | null;
   verniz: number;
   faca_cliche: number;
-  acabamentos?: { catalog_id?: number; label: string }[];
+  acabamentos?: { catalog_id?: number | null; label: string; variacao_id?: number | null; variacao_label?: string | null; obs?: string | null }[];
 }
 
 export interface OrcamentoEntrada {

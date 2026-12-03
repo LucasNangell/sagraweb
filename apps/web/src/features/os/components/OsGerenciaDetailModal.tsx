@@ -666,6 +666,21 @@ export function OsGerenciaDetailModal({
             <OrcamentoEditorProvider
               ano={form.op_ano || row.ano}
               id={form.op_os || row.nr_os}
+              rascunho={{
+                techspec: techSpec,
+                dados: {
+                  Titulo: form.val_titulo,
+                  TipoPublicacaoLink: form.val_produto,
+                  FormatoLink: form.val_formato,
+                  MaquinaLink: form.val_maquina,
+                  Tiragem: Math.max(1, Number(form.val_tiragem) || Number(form.op_tiragem_final) || 1),
+                  Pags: Math.max(0, Number(form.val_pgs) || 0),
+                  PapelLink: form.val_papel,
+                  Cores: form.val_cores,
+                  FrenteVerso: form.chk_fv,
+                  DescAcabamento: form.txt_acabamento,
+                },
+              }}
               enabled={
                 section === "custos" &&
                 can("ctx_orcamento") &&

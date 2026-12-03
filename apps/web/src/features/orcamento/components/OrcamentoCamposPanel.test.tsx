@@ -128,4 +128,21 @@ describe("OrcamentoCamposPanel compact", () => {
     fireEvent.click(laminacao);
     expect(screen.getByRole("checkbox", { name: "Laminação F/V" })).toBeChecked();
   });
+
+  it("mostra acabamentos adicionais e remove o acabamento identificado ao desmarcá-lo", () => {
+    const data = stubOrcamentoResponse();
+    data.entrada.componentes[0]!.grampo = true;
+    data.entrada.componentes[0]!.acabamentos = [
+      { catalog_id: 22, label: "Grampo" },
+      { catalog_id: 33, label: "Vinco", variacao_label: "Vinco duplo" },
+    ];
+    const onEntradaChange = vi.fn();
+    render(<OrcamentoCamposPanel variant="compact" entrada={data.entrada} computed={data} onEntradaChange={onEntradaChange} />);
+    expect(screen.getByText("Outros acabamentos: Vinco duplo")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Grampo" }));
+    expect(onEntradaChange.mock.calls[0]![0].componentes[0]).toMatchObject({
+      grampo: false,
+      acabamentos: [{ catalog_id: 33, label: "Vinco", variacao_label: "Vinco duplo" }],
+    });
+  });
 });

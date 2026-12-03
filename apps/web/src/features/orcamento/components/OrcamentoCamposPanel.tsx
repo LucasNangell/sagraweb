@@ -47,6 +47,7 @@ export function OrcamentoCamposPanel({
   const inputClass = compact ? gerenciaInputClass : "mt-0.5 w-full rounded border px-2 py-1";
   const r = computed.resultado;
   const papeis = computed.opcoes?.papeis ?? [];
+  const alertasGerais = r.alertas.filter((alerta) => alerta !== "Papel não selecionado");
 
   const dados = (
     <div
@@ -140,9 +141,9 @@ export function OrcamentoCamposPanel({
   return (
     <div className="space-y-3">
       {pdfError ? <p className="text-xs text-red-700">{pdfError}</p> : null}
-      {r.alertas.length > 0 ? (
+      {alertasGerais.length > 0 ? (
         <div className="sagra-btn sagra-btn--warning sagra-btn--sm">
-          {r.alertas.join(" · ")}
+          {alertasGerais.join(" · ")}
         </div>
       ) : null}
       {recalcError ? <p className="text-xs text-red-700">{recalcError}</p> : null}
@@ -286,7 +287,14 @@ function ComponenteFields({
           />
         </label>
         <label className={compact ? cn(gerenciaLabelClass, "min-w-[8rem] flex-[2]") : undefined}>
-          Papel
+          <span className="flex flex-wrap items-center gap-1.5">
+            Papel
+            {!comp.papel_codigo || !papeis.some((papel) => papel.codigo === comp.papel_codigo) ? (
+              <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                Papel não selecionado
+              </span>
+            ) : null}
+          </span>
           <select
             className={inputClass}
             value={comp.papel_codigo ?? ""}

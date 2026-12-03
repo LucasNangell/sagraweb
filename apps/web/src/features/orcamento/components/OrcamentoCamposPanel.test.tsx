@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { OrcamentoCamposPanel } from "./OrcamentoCamposPanel";
@@ -42,5 +42,62 @@ describe("OrcamentoCamposPanel compact", () => {
     expect(within(detalhe as HTMLElement).getByText("Papel")).toBeInTheDocument();
     expect(within(detalhe as HTMLElement).queryByText(/Papel —/)).not.toBeInTheDocument();
     expect(within(detalhe as HTMLElement).queryByText("Cliques (Digital)")).not.toBeInTheDocument();
+  });
+
+  it("mostra um badge junto ao papel sem seleção e mantém outros alertas", () => {
+    const data = stubOrcamentoResponse();
+    data.resultado.alertas = ["Papel não selecionado", "Dimensões do formato não informadas."];
+    const onEntradaChange = vi.fn();
+    const { rerender } = render(
+      <OrcamentoCamposPanel
+        variant="compact"
+        entrada={data.entrada}
+        computed={data}
+        onEntradaChange={onEntradaChange}
+      />,
+    );
+
+    const badge = screen.getByText("Papel não selecionado");
+    const select = screen.getByRole("combobox", { name: /Papel/ });
+    expect(badge.closest("label")).toContainElement(select);
+    expect(badge.closest("button, .sagra-btn")).toBeNull();
+    expect(screen.getByText("Dimensões do formato não informadas.")).toBeInTheDocument();
+
+    fireEvent.change(select, { target: { value: "p26" } });
+    expect(onEntradaChange).toHaveBeenCalledWith({
+      ...data.entrada,
+      componentes: [{ ...data.entrada.componentes[0], papel_codigo: "p26" }],
+    });
+    const entradaSelecionada = onEntradaChange.mock.calls[0]![0];
+    rerender(
+      <OrcamentoCamposPanel
+        variant="compact"
+        entrada={entradaSelecionada}
+        computed={data}
+        onEntradaChange={onEntradaChange}
+      />,
+    );
+    expect(screen.queryByText("Papel não selecionado")).not.toBeInTheDocument();
+    expect(screen.getByText("Dimensões do formato não informadas.")).toBeInTheDocument();
+  });
+
+  it("identifica individualmente componentes sem papel disponível", () => {
+    const data = stubOrcamentoResponse();
+    data.entrada.componentes = [
+      { ...data.entrada.componentes[0]!, nome: "Capa", papel_codigo: "p26" },
+      { ...data.entrada.componentes[0]!, nome: "Miolo", papel_codigo: "inválido" },
+    ];
+    data.resultado.alertas = ["Papel não selecionado"];
+    render(
+      <OrcamentoCamposPanel
+        variant="compact"
+        entrada={data.entrada}
+        computed={data}
+        onEntradaChange={vi.fn()}
+      />,
+    );
+    const badge = screen.getByText("Papel não selecionado");
+    expect(badge.closest("label")?.parentElement?.parentElement).toHaveTextContent("Miolo");
+    expect(screen.getAllByText("Papel não selecionado")).toHaveLength(1);
   });
 });

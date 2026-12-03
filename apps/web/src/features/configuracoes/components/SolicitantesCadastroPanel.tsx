@@ -8,8 +8,6 @@ import {
   Save,
   Search,
   Trash2,
-  UserCheck,
-  UserMinus,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -45,6 +43,7 @@ import {
   type FiltroSolicitantes,
 } from "../solicitantesCadastro";
 import { ConfigErrorState, ConfigLoadingState, ConfigSubsection } from "./ConfigSectionLayout";
+import { StatusSwitch } from "./StatusSwitch";
 
 const LISTA_MAX = 300;
 
@@ -599,29 +598,13 @@ function DetalheSolicitante({
                 Gerar Cód. RS
               </button>
               {ehDeputado ? (
-                inativo ? (
-                  <button
-                    type="button"
-                    onClick={() => onModo("ativar")}
-                    disabled={bloqueado}
-                    className="sagra-btn sagra-btn--outline sagra-btn--sm"
-                    data-testid="solicitantes-ativar"
-                  >
-                    <UserCheck className="size-3.5" />
-                    Tornar ativo
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onModo("inativar")}
-                    disabled={bloqueado}
-                    className="sagra-btn sagra-btn--outline sagra-btn--sm"
-                    data-testid="solicitantes-inativar"
-                  >
-                    <UserMinus className="size-3.5" />
-                    Tornar inativo
-                  </button>
-                )
+                <StatusSwitch
+                  active={!inativo}
+                  disabled={bloqueado}
+                  label={`Situação de ${item.nome}`}
+                  onChange={() => onModo(inativo ? "ativar" : "inativar")}
+                  testId={inativo ? "solicitantes-ativar" : "solicitantes-inativar"}
+                />
               ) : null}
               {meta.pode_excluir ? (
                 <button

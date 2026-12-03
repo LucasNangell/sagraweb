@@ -1,0 +1,57 @@
+.config-status-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #475569;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.config-status-switch input {
+  position: relative;
+  width: 2rem;
+  height: 1.125rem;
+  flex-shrink: 0;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: #cbd5e1;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.config-status-switch input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 25%);
+  transition: transform 150ms ease;
+}
+
+.config-status-switch input:checked {
+  background: var(--primary-green, #00b142);
+}
+
+.config-status-switch input:checked::after {
+  transform: translateX(0.875rem);
+}
+
+.config-status-switch input:focus-visible {
+  outline: 2px solid #24344d;
+  outline-offset: 2px;
+}
+
+.config-status-switch:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.config-status-switch input:disabled {
+  cursor: not-allowed;
+}

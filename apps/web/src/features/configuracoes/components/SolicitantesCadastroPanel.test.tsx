@@ -164,7 +164,9 @@ describe("SolicitantesCadastroPanel", () => {
     api.ativarSolicitante.mockResolvedValue({ cod: "Dep-00002", substituido: null });
     renderPanel();
     await selecionar("ANA");
+    expect(screen.getByRole("switch", { name: "Situação de ANA" })).toBeChecked();
     fireEvent.click(screen.getByTestId("solicitantes-inativar"));
+    expect(api.inativarSolicitante).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Motivo do afastamento"), {
       target: { value: "Falecimento" },
     });
@@ -176,7 +178,9 @@ describe("SolicitantesCadastroPanel", () => {
     fireEvent.click(screen.getByLabelText("Incluir inativos"));
     await selecionar("BETO");
     expect(screen.getByText(/afastado por: Renúncia/)).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Situação de BETO" })).not.toBeChecked();
     fireEvent.click(screen.getByTestId("solicitantes-ativar"));
+    expect(api.ativarSolicitante).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("solicitantes-confirmar"));
     await waitFor(() =>
       expect(api.ativarSolicitante).toHaveBeenCalledWith("Deputado", "Dep-00002", {

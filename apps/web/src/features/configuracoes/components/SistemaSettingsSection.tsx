@@ -14,8 +14,6 @@ import {
   Scissors,
   Search,
   Tag,
-  ToggleLeft,
-  ToggleRight,
   Trash2,
   Users,
   Workflow,
@@ -57,6 +55,7 @@ import {
 import { MachineGroupsPanel } from "./MachineGroupsPanel";
 import { ProdutoEtapasPanel } from "./ProdutoEtapasPanel";
 import { SolicitantesCadastroPanel } from "./SolicitantesCadastroPanel";
+import { StatusSwitch } from "./StatusSwitch";
 import { toast } from "@/components/ui/toastStore";
 
 const CATEGORY_ICONS: Record<SystemCatalogCategoryKey, ReactNode> = {
@@ -466,16 +465,6 @@ function CatalogItemRow({
             >
               {item.label}
             </span>
-            <span
-              className={cn(
-                "rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-                item.active
-                  ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
-                  : "bg-slate-100 text-slate-500 ring-1 ring-slate-200",
-              )}
-            >
-              {item.active ? "Ativo" : "Inativo"}
-            </span>
             <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
               {item.source === "catalog" ? "Cadastrado" : "Em uso"}
             </span>
@@ -483,19 +472,12 @@ function CatalogItemRow({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
+          <StatusSwitch
+            active={item.active}
             disabled={pending}
-            onClick={onToggle}
-            title={item.active ? "Desativar" : "Ativar"}
-            className="inline-flex size-8 sagra-btn sagra-btn--outline sagra-btn--sm"
-          >
-            {item.active ? (
-              <ToggleRight className="size-4 text-emerald-600" aria-hidden />
-            ) : (
-              <ToggleLeft className="size-4 text-slate-400" aria-hidden />
-            )}
-          </button>
+            onChange={onToggle}
+            label={`Situação de ${item.label}`}
+          />
           <button
             type="button"
             disabled={pending || (item.in_use && item.id == null)}
@@ -612,19 +594,12 @@ function VariacoesPanel({ catalogId }: { catalogId: number }) {
                     {v.label}
                   </span>
                   <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
+                    <StatusSwitch
+                      active={v.active}
                       disabled={pending}
-                      onClick={() => void toggleMutation.mutate(v)}
-                      title={v.active ? "Desativar" : "Ativar"}
-                      className="inline-flex size-6 items-center justify-center rounded border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 disabled:opacity-50"
-                    >
-                      {v.active ? (
-                        <ToggleRight className="size-3.5 text-emerald-600" aria-hidden />
-                      ) : (
-                        <ToggleLeft className="size-3.5 text-slate-400" aria-hidden />
-                      )}
-                    </button>
+                      onChange={() => void toggleMutation.mutate(v)}
+                      label={`Situação da variação ${v.label}`}
+                    />
                     <button
                       type="button"
                       disabled={pending}

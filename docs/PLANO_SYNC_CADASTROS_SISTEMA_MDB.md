@@ -72,7 +72,8 @@ Consequência: um setor que exista só na AntigaCore aparece na caixa do Access.
 ### A3. O catálogo web já tem itens que não existem em nenhuma MDB
 - Situação `Grav. Concluída` (ativa) e `Gravação Externa` (ativa).
 - Setor `Gravação Externa` (inativo).
-- No MySQL ainda há andamentos com os setores `Gravação (NÃO USAR)`, `SEFOC/GRAV` e `SEDIR ` (com espaço no fim). Nenhum deles existe nas MDBs.
+- No MySQL ainda há andamentos com os setores `Gravação (NÃO USAR)` (1 linha, 2016) e `SEFOC/GRAV` (1 linha, 2012). Nenhum deles existe nas MDBs.
+- Variações só de maiúscula ou de espaço no fim (`SEDIR `, `Sielt`, `encam. De Docum.`) existem também dentro do Access, aos milhares. A integridade do Access aceita essas variações, porque compara sem diferenciar maiúsculas e ignora espaço no fim. Não são problema, mas a comparação da web precisa seguir a mesma regra.
 
 Se uma OS nova usar uma dessas situações, a gravação no MDB já falha hoje.
 

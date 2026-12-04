@@ -36,6 +36,7 @@ class OsDeletePhaseResult:
         self.executed = 0
         self.skipped_grace = 0
         self.skipped_present = 0
+        self.released = 0
         self.volume_alert = False
 
     def as_dict(self) -> Dict[str, Any]:
@@ -48,6 +49,7 @@ class OsDeletePhaseResult:
             "executed": self.executed,
             "skipped_grace": self.skipped_grace,
             "skipped_present": self.skipped_present,
+            "released": self.released,
             "volume_alert": self.volume_alert,
         }
 
@@ -615,6 +617,67 @@ class OsDeleteManager:
             cur.close()
 
     # ------------------------------------------------------------------
+    # Número reaproveitado pelo Access
+    # ------------------------------------------------------------------
+
+    def release_reused_tombstones(self, present: Dict[OsKey, str]) -> int:
+        """Libera o tombstone da OS cujo número voltou a existir no Access.
+
+        O Access numera a OS nova como o maior número + 1: excluídas a 2039 e a 2040 (as
+        últimas), as duas OS criadas em seguida também são 2039 e 2040. Como execute_delete
+        só grava deleted_os depois de conferir a ausência nos dois MDBs, o protocolo de volta
+        ao MDB é uma OS nova (ou restaurada) — o tombstone antigo bloquearia a OS inteira
+        para sempre (andamentos, protocolo e detalhes nunca chegariam ao MySQL).
+
+        Limpa o estado da OS excluída como a exclusão pela web (os_exclusao_service):
+        deleted_os, deleted_andamentos e a linha 'executed' de sync_os_pending_delete (que
+        impediria detectar uma nova exclusão do número). backup_os fica como histórico.
+        Erro: nada muda (o tombstone continua) e tenta de novo no próximo ciclo.
+        """
+        if not present:
+            return 0
+        conn = self._mysql()
+        cur = conn.cursor(buffered=True)
+        try:
+            cur.execute("SELECT nro, ano FROM deleted_os")
+            reaparecidas = []
+            for row in cur.fetchall() or []:
+                key = (int(row[0]), int(row[1]))
+                if key in present:
+                    reaparecidas.append(key)
+            if not reaparecidas:
+                return 0
+            for nro, ano in reaparecidas:
+                cur.execute(
+                    "DELETE FROM deleted_andamentos WHERE nro = %s AND ano = %s", (nro, ano)
+                )
+                cur.execute(
+                    "DELETE FROM sync_os_pending_delete "
+                    "WHERE nro = %s AND ano = %s AND status = 'executed'",
+                    (nro, ano),
+                )
+                cur.execute("DELETE FROM deleted_os WHERE nro = %s AND ano = %s", (nro, ano))
+            conn.commit()
+        except Exception as e:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            self._log_error("[OS_DEL] falha liberando tombstones de OS recriadas: %s", e)
+            return 0
+        finally:
+            cur.close()
+        for nro, ano in reaparecidas:
+            self._log_warning(
+                "[OS_DEL] OS %s/%s voltou a existir no MDB %s (número reaproveitado): "
+                "tombstone liberado",
+                nro,
+                ano,
+                present.get((nro, ano)),
+            )
+        return len(reaparecidas)
+
+    # ------------------------------------------------------------------
     # Fase principal
     # ------------------------------------------------------------------
 
@@ -630,6 +693,8 @@ class OsDeleteManager:
             result.aborted = True
             result.abort_reason = "mdb_read_failed"
             return result
+
+        result.released = self.release_reused_tombstones(present)
 
         cache = self.load_cache()
         if cache:

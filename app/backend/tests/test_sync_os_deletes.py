@@ -274,3 +274,61 @@ def test_audit_grace_skips_candidate():
     result = mgr.run_phase(_policies("on"))
     assert result.skipped_grace >= 1
     mgr.execute_delete.assert_not_called()
+
+
+def _mgr_com_tombstones(tombstones):
+    sync = MagicMock()
+    sync._svc_log = MagicMock()
+    mysql = MagicMock()
+    cur = MagicMock()
+    cur.fetchall.return_value = [tuple(t) for t in tombstones]
+    mysql.cursor.return_value = cur
+    sync.conn_mgr.get_mysql.return_value = mysql
+    return osdel.OsDeleteManager(sync), mysql, cur
+
+
+def test_numero_reaproveitado_no_access_libera_tombstone():
+    """Excluídas 2039/2040, o Access deu os mesmos números às OS seguintes:
+    o tombstone antigo não pode bloquear as OS novas."""
+    mgr, mysql, cur = _mgr_com_tombstones([(2039, 2026), (2040, 2026), (1845, 2026)])
+    present = {(2039, 2026): "OS_Atual", (2040, 2026): "OS_Atual", (2041, 2026): "OS_Atual"}
+
+    assert mgr.release_reused_tombstones(present) == 2
+
+    mysql.commit.assert_called_once()
+    feitos = [(str(c.args[0]), c.args[1] if len(c.args) > 1 else None) for c in cur.execute.call_args_list]
+    apagados = {(sql.split()[2], params) for sql, params in feitos if sql.startswith("DELETE")}
+    for key in ((2039, 2026), (2040, 2026)):
+        assert ("deleted_os", key) in apagados
+        assert ("deleted_andamentos", key) in apagados
+        assert ("sync_os_pending_delete", key) in apagados
+    # A OS que continua fora do MDB mantém o tombstone; backup_os nunca é tocado.
+    assert not any(params == (1845, 2026) for _, params in apagados)
+    assert not any("backup_os" in sql for sql, _ in feitos)
+    pend = [sql for sql, _ in feitos if "sync_os_pending_delete" in sql]
+    assert all("status = 'executed'" in sql for sql in pend)
+
+
+def test_sem_reaparecimento_nao_grava():
+    mgr, mysql, cur = _mgr_com_tombstones([(1845, 2026)])
+    assert mgr.release_reused_tombstones({(2041, 2026): "OS_Atual"}) == 0
+    mysql.commit.assert_not_called()
+    assert not any(str(c.args[0]).startswith("DELETE") for c in cur.execute.call_args_list)
+
+
+def test_falha_ao_liberar_mantem_tombstone_e_nao_quebra_a_fase():
+    mgr, mysql, cur = _mgr_com_tombstones([(2039, 2026)])
+    cur.execute.side_effect = [None, RuntimeError("lock wait timeout")]
+    assert mgr.release_reused_tombstones({(2039, 2026): "OS_Atual"}) == 0
+    mysql.rollback.assert_called_once()
+    mysql.commit.assert_not_called()
+
+
+def test_run_phase_libera_tombstone_antes_de_procurar_exclusoes():
+    mgr = _make_mgr(present={(2039, 2026): "OS_Atual"}, cache={(2039, 2026): "OS_Atual"})
+    mgr.release_reused_tombstones = MagicMock(return_value=1)
+    result = mgr.run_phase(_policies("on"))
+    mgr.release_reused_tombstones.assert_called_once_with({(2039, 2026): "OS_Atual"})
+    assert result.released == 1
+    assert result.as_dict()["released"] == 1
+    mgr.execute_delete.assert_not_called()

@@ -247,7 +247,7 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl }: Props
             onHistoryRowChange={setSelectedHistory}
             onEditingChange={setEditing}
             extraActions={emExecucao && imposicaoPdfUrl ? (
-              <button type="button" onClick={() => void enviarSielt()} disabled={sending || lock.acquiring || !ponto} className="rounded-md bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50">
+              <button type="button" onClick={() => void enviarSielt()} disabled={sending || lock.acquiring || !ponto} className="sagra-btn sagra-btn--update sagra-btn--sm">
                 {sending ? "Enviando…" : "SIELT"}
               </button>
             ) : null}

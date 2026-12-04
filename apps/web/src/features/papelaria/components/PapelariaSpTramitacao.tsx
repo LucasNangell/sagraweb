@@ -1,17 +1,51 @@
 import { cn } from "@sagra/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { useOsHistory } from "@/api/hooks/useOsHistory";
+import { useOsHistory, useOsHistoryMutations } from "@/api/hooks/useOsHistory";
+import { fetchOsHistory } from "@/api/os";
+import { toast } from "@/components/ui/toastStore";
+import { useAuthStore } from "@/features/auth/authStore";
 import { OsAndamentoEditor } from "@/features/os/components/OsAndamentoEditor";
+import { useOsEditLock } from "@/features/os/hooks/useOsEditLock";
+import { dedupeOsHistoryRows } from "@/features/os/osHistoryUtils";
 import type { OsHistoryRow, OsSearchRow } from "@/features/os/types";
 
 type Props = {
   row: OsSearchRow | null;
   className?: string;
+  imposicaoPdfUrl?: string | null;
 };
 
-export function PapelariaSpTramitacao({ row, className }: Props) {
+async function formatoPdf(url: string): Promise<string> {
+  const [pdfjs, worker] = await Promise.all([
+    import("pdfjs-dist"),
+    import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
+  ]);
+  if (!pdfjs.GlobalWorkerOptions.workerSrc) pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+  const task = pdfjs.getDocument({ url, withCredentials: true });
+  try {
+    const document = await task.promise;
+    const page = await document.getPage(1);
+    const viewport = page.getViewport({ scale: 1 });
+    const largura = Math.round(viewport.width * 25.4 / 72);
+    const altura = Math.round(viewport.height * 25.4 / 72);
+    const lados = [largura, altura].sort((a, b) => a - b);
+    for (const [nome, a, b] of [["A5", 148, 210], ["A4", 210, 297], ["A3", 297, 420]] as const) {
+      if (Math.abs(lados[0] - a) <= 1 && Math.abs(lados[1] - b) <= 1) return nome;
+    }
+    return `${largura}x${altura}mm`;
+  } finally {
+    void task.destroy();
+  }
+}
+
+export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl }: Props) {
   const historyQuery = useOsHistory(row?.ano ?? null, row?.nr_os ?? null);
+  const { addMutation } = useOsHistoryMutations(row?.ano ?? null, row?.nr_os ?? null);
+  const lock = useOsEditLock({ ano: row?.ano ?? null, id: row?.nr_os ?? null, origem: "andamento" });
+  const ponto = useAuthStore((state) => state.user?.ponto);
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
   const rows = useMemo(
     () => historyQuery.data ?? [],
     [historyQuery.data],
@@ -64,6 +98,29 @@ export function PapelariaSpTramitacao({ row, className }: Props) {
   }, [rows, selectedHistory]);
 
   const loading = Boolean(row) && historyQuery.isPending && rows.length === 0;
+  const emExecucao = rows[rows.length - 1]?.SituacaoLink?.trim().toLocaleLowerCase("pt-BR") === "em execução";
+  const enviarSielt = async () => {
+    if (!row || !imposicaoPdfUrl || sendingRef.current || !ponto) return;
+    sendingRef.current = true;
+    setSending(true);
+    try {
+      if (!await lock.acquire()) return;
+      const historico = dedupeOsHistoryRows(await fetchOsHistory(row.ano, row.nr_os));
+      if (historico[historico.length - 1]?.SituacaoLink?.trim().toLocaleLowerCase("pt-BR") !== "em execução") {
+        await historyQuery.refetch();
+        throw new Error("A SP não está mais em execução.");
+      }
+      const formato = await formatoPdf(imposicaoPdfUrl);
+      await addMutation.mutateAsync({ situacao: "Saída p/", setor: "SIELT", obs: formato, usuario: String(ponto), confirm_main_os_target: true });
+      toast.success("SP enviada para SIELT.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Falha ao enviar a SP para SIELT.");
+    } finally {
+      await lock.release();
+      sendingRef.current = false;
+      setSending(false);
+    }
+  };
   const testId = row
     ? `papelaria-sp-tramitacao-${row.nr_os}`
     : "papelaria-sp-tramitacao-empty";
@@ -189,6 +246,11 @@ export function PapelariaSpTramitacao({ row, className }: Props) {
             historyRow={selectedHistory}
             onHistoryRowChange={setSelectedHistory}
             onEditingChange={setEditing}
+            extraActions={emExecucao && imposicaoPdfUrl ? (
+              <button type="button" onClick={() => void enviarSielt()} disabled={sending || lock.acquiring || !ponto} className="rounded-md bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50">
+                {sending ? "Enviando…" : "SIELT"}
+              </button>
+            ) : null}
             compact
             presentation="panel"
           />

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 const searchRow = {
@@ -14,7 +14,28 @@ const searchRow = {
   andamento_ponto: "918713",
 };
 
+const mocks = vi.hoisted(() => ({
+  add: vi.fn(async () => ({})),
+  history: vi.fn(async () => [{ CodStatus: "2", SituacaoLink: "Em execução" }]),
+  size: { width: 595.2756, height: 841.8898 },
+}));
+
+vi.mock("@/api/os", () => ({
+  fetchOsHistory: mocks.history,
+}));
+vi.mock("@/features/auth/authStore", () => ({
+  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { ponto: "918713" } }),
+}));
+vi.mock("pdfjs-dist", () => ({
+  GlobalWorkerOptions: { workerSrc: "" },
+  getDocument: () => ({
+    promise: Promise.resolve({ getPage: async () => ({ getViewport: () => mocks.size }) }),
+    destroy: vi.fn(),
+  }),
+}));
+
 vi.mock("@/api/hooks/useOsHistory", () => ({
+  useOsHistoryMutations: () => ({ addMutation: { mutateAsync: mocks.add } }),
   useOsHistory: () => ({
     data: [
       {
@@ -38,7 +59,12 @@ vi.mock("@/api/hooks/useOsHistory", () => ({
     ],
     isPending: false,
     isFetching: false,
+    refetch: vi.fn(async () => ({})),
   }),
+}));
+
+vi.mock("@/features/os/hooks/useOsEditLock", () => ({
+  useOsEditLock: () => ({ acquire: async () => true, release: async () => {}, acquiring: false }),
 }));
 
 vi.mock("@/features/os/components/OsAndamentoEditor", () => ({
@@ -46,10 +72,12 @@ vi.mock("@/features/os/components/OsAndamentoEditor", () => ({
     historyRow,
     compact,
     presentation,
+    extraActions,
   }: {
     historyRow: { Observaçao?: string | null } | null;
     compact?: boolean;
     presentation?: string;
+    extraActions?: React.ReactNode;
   }) => (
     <div
       data-testid="papelaria-sp-andamento-editor"
@@ -62,6 +90,7 @@ vi.mock("@/features/os/components/OsAndamentoEditor", () => ({
       <button type="button" title="Excluir andamento selecionado">
         Excluir
       </button>
+      {extraActions}
       <button type="button">Novo</button>
       <button type="button">Editar</button>
     </div>
@@ -70,18 +99,49 @@ vi.mock("@/features/os/components/OsAndamentoEditor", () => ({
 
 import { PapelariaSpTramitacao } from "./PapelariaSpTramitacao";
 
-function renderTramitacao(row: typeof searchRow | null = searchRow) {
+function renderTramitacao(row: typeof searchRow | null = searchRow, imposicaoPdfUrl?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <PapelariaSpTramitacao row={row} />
+      <PapelariaSpTramitacao row={row} imposicaoPdfUrl={imposicaoPdfUrl} />
     </QueryClientProvider>,
   );
 }
 
 describe("PapelariaSpTramitacao layout fixo", () => {
+  it("envia para SIELT com o formato do PDF exibido", async () => {
+    mocks.add.mockClear();
+    renderTramitacao(searchRow, "/imposicao.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "SIELT" }));
+    await waitFor(() => expect(mocks.add).toHaveBeenCalledWith(expect.objectContaining({
+      situacao: "Saída p/", setor: "SIELT", obs: "A4", usuario: "918713",
+    })));
+  });
+
+  it("registra dimensões personalizadas do PDF", async () => {
+    mocks.add.mockClear();
+    mocks.size = { width: 450 * 72 / 25.4, height: 328 * 72 / 25.4 };
+    renderTramitacao(searchRow, "/imposicao.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "SIELT" }));
+    await waitFor(() => expect(mocks.add).toHaveBeenCalledWith(expect.objectContaining({ obs: "450x328mm" })));
+    mocks.size = { width: 595.2756, height: 841.8898 };
+  });
+
+  it("não registra saída se o andamento mudou", async () => {
+    mocks.add.mockClear();
+    mocks.history.mockResolvedValueOnce([{ CodStatus: "3", SituacaoLink: "Recebido" }]);
+    renderTramitacao(searchRow, "/imposicao.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "SIELT" }));
+    await waitFor(() => expect(mocks.history).toHaveBeenCalled());
+    expect(mocks.add).not.toHaveBeenCalled();
+  });
+
+  it("oculta o botão quando não há PDF de imposição", () => {
+    renderTramitacao();
+    expect(screen.queryByRole("button", { name: "SIELT" })).not.toBeInTheDocument();
+  });
   it("mostra placeholder sem SP selecionada", () => {
     renderTramitacao(null);
     expect(screen.getByTestId("papelaria-sp-tramitacao-empty")).toHaveTextContent(

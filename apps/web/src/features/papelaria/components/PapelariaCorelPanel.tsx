@@ -19,6 +19,7 @@ import {
   fetchPapelariaOsContext,
   finalizarCorelPapelariaOs,
   iniciarComparacaoCorelPapelariaOs,
+  papelariaJobFileUrl,
 } from "@/api/papelaria";
 import { fetchImposicaoVariantesOs, refazerImposicaoOs } from "@/api/imposicaoPerfil";
 import { fetchDeputadoLookup } from "@/api/auxLookups";
@@ -153,6 +154,7 @@ type Props = {
   formHost?: HTMLElement | null;
   /** Reserva o formulário para o host, mesmo antes do elemento existir. */
   dockForm?: boolean;
+  onImposicaoPdfChange?: (url: string | null) => void;
 };
 
 function buildPreviaTextual(
@@ -218,6 +220,7 @@ export function PapelariaCorelPanel({
   osAno,
   formHost = null,
   dockForm = false,
+  onImposicaoPdfChange,
 }: Props) {
   const anoNum = osAno ? parseInt(osAno, 10) : NaN;
   const nroNum = osId ? parseInt(osId, 10) : NaN;
@@ -452,6 +455,14 @@ export function PapelariaCorelPanel({
     Number.isFinite(nroNum) ? nroNum : null,
     contextReady,
   );
+
+  useEffect(() => {
+    if (!hasOs || !contextReady) return;
+    const timer = window.setInterval(() => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.email.proofFiles(anoNum, nroNum) });
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [hasOs, contextReady, anoNum, nroNum, queryClient]);
 
   const jobsQuery = useQuery({
     queryKey: queryKeys.papelaria.jobsOs(anoNum, nroNum),
@@ -1886,6 +1897,14 @@ export function PapelariaCorelPanel({
     hasOs && folderImposicaoName
       ? emailProofFileUrl(anoNum, nroNum, folderImposicaoName)
       : null;
+
+  const imposicaoPdfUrl = hasJobImposicaoPdf && activeJob
+    ? papelariaJobFileUrl(activeJob.id, "pdf")
+    : folderImposicaoPdfUrl;
+  useEffect(() => {
+    onImposicaoPdfChange?.(imposicaoPdfUrl);
+    return () => onImposicaoPdfChange?.(null);
+  }, [imposicaoPdfUrl, onImposicaoPdfChange]);
 
   useEffect(() => {
     if (viewMode !== "imposicao") return;

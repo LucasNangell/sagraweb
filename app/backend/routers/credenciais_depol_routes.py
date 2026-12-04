@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from services import credenciais_depol_service as svc
+from configuracoes_permissions import has_configuration_access
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/credenciais-depol", tags=["credenciais-depol"])
@@ -27,7 +28,7 @@ def _require_access(request: Request) -> None:
 
 def _require_admin(request: Request) -> None:
     p = _perms(request)
-    if p.get("sb_configuracoes") or p.get("sb_admin_ips"):
+    if has_configuration_access(p, "credenciais_depol"):
         return
     raise HTTPException(
         status_code=403,
@@ -40,8 +41,7 @@ def _require_modelos_media(request: Request) -> None:
     p = _perms(request)
     if (
         p.get("sb_credenciais_depol")
-        or p.get("sb_configuracoes")
-        or p.get("sb_admin_ips")
+        or has_configuration_access(p, "credenciais_depol")
     ):
         return
     raise HTTPException(status_code=403, detail="Sem permissão")

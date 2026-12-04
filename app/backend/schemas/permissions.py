@@ -66,5 +66,21 @@ class ClientPermissionsResponse(BaseModel):
     sb_manipular_imagem: bool = False
     sb_manutencao_gerencia: bool = False
     sb_manutencao_operador: bool = False
+    sb_admin_configuracoes: bool = False
+    cfg_analise: bool = False
+    cfg_email: bool = False
+    cfg_gerencia: bool = False
+    cfg_cotas_graf: bool = False
+    cfg_papelaria: bool = False
+    cfg_variaveis: bool = False
+    cfg_redes_sociais: bool = False
+    cfg_credenciais_depol: bool = False
+    cfg_caixas: bool = False
+    cfg_sistema: bool = False
+    cfg_custos: bool = False
+    cfg_orcamento: bool = False
+    cfg_paineis_setor: bool = False
+    cfg_sincronizacao: bool = False
+    cfg_desenvolvimento: bool = False
     sb_reiniciar_sistema: bool = False
     ponto: int | None = Field(None, description="Ponto autenticado na sessão (Fase B)")

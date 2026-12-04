@@ -320,6 +320,11 @@ def _is_public_api(path: str, method: str) -> bool:
 
 def _is_admin_api(path: str) -> bool:
 
+    # Configurações delegáveis são autorizadas por página + aba após resolver a ACL.
+    from configuracoes_permissions import configuration_api_tabs
+    if configuration_api_tabs(path):
+        return False
+
     # Config remota dos painéis OS: gate por ponto 918713 no handler, não MASTER_IP.
     if path == "/api/admin/painel" or path.startswith("/api/admin/painel/"):
 
@@ -649,6 +654,11 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
 
         request.state.sagra_session = session
         request.state.sagra_permissions = perms
+
+        from configuracoes_permissions import configuration_api_tabs, has_configuration_access
+        config_tabs = configuration_api_tabs(api_path, method)
+        if config_tabs and not is_master_client(request) and not has_configuration_access(perms, *config_tabs):
+            return _forbidden("Sem permissão para esta seção de configurações.")
 
         response = await call_next(request)
         _maybe_refresh_session(response, session)

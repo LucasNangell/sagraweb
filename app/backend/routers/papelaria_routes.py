@@ -153,7 +153,12 @@ def _require_papelaria_access(
         method="GET",
         get_client_permissions=get_client_permissions,
     )
-    if perms and bool(perms.get("sb_papelaria")):
+    from configuracoes_permissions import has_configuration_access
+    config_media = request.method == "GET" and (
+        ("/modelos/" in request.url.path and has_configuration_access(perms, "papelaria"))
+        or ("/redes/" in request.url.path and has_configuration_access(perms, "papelaria", "redes_sociais"))
+    )
+    if perms and (bool(perms.get("sb_papelaria")) or config_media):
         return session
     raise HTTPException(status_code=403, detail="Sem permissão para acessar Papelaria.")
 
@@ -162,23 +167,10 @@ def _require_import_access(
     request: Request,
     session: SessionData = Depends(require_session),
 ) -> SessionData:
-    if is_master_client(request):
-        return session
-    from routers.ip_admin_routes import get_client_permissions
+    from configuracoes_permissions import configuration_api_tabs, require_configuration_access
 
-    perms = resolve_effective_permissions(
-        request,
-        session,
-        path="/admin/configuracoes",
-        method="GET",
-        get_client_permissions=get_client_permissions,
-    )
-    if perms and (bool(perms.get("sb_configuracoes")) or bool(perms.get("sb_admin_ips"))):
-        return session
-    raise HTTPException(
-        status_code=403,
-        detail="Sem permissão para importar modelos de papelaria.",
-    )
+    tabs = configuration_api_tabs(request.url.path, request.method) or ("papelaria",)
+    return require_configuration_access(request, session, *tabs)
 
 
 # --- Modelos Corel (sem COM no servidor) ---

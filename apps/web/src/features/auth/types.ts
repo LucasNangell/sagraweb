@@ -29,6 +29,22 @@ export type PermissionKey =
   | "sb_dashboard_global"
   | "sb_dashboard_tablet"
   | "sb_admin_ips"
+  | "sb_admin_configuracoes"
+  | "cfg_analise"
+  | "cfg_email"
+  | "cfg_gerencia"
+  | "cfg_cotas_graf"
+  | "cfg_papelaria"
+  | "cfg_variaveis"
+  | "cfg_redes_sociais"
+  | "cfg_credenciais_depol"
+  | "cfg_caixas"
+  | "cfg_sistema"
+  | "cfg_custos"
+  | "cfg_orcamento"
+  | "cfg_paineis_setor"
+  | "cfg_sincronizacao"
+  | "cfg_desenvolvimento"
   | "sb_pcp"
   | "sb_usuarios"
   | "sb_active_computers"
@@ -85,6 +101,22 @@ export const PERMISSION_KEYS: PermissionKey[] = [
   "sb_dashboard_global",
   "sb_dashboard_tablet",
   "sb_admin_ips",
+  "sb_admin_configuracoes",
+  "cfg_analise",
+  "cfg_email",
+  "cfg_gerencia",
+  "cfg_cotas_graf",
+  "cfg_papelaria",
+  "cfg_variaveis",
+  "cfg_redes_sociais",
+  "cfg_credenciais_depol",
+  "cfg_caixas",
+  "cfg_sistema",
+  "cfg_custos",
+  "cfg_orcamento",
+  "cfg_paineis_setor",
+  "cfg_sincronizacao",
+  "cfg_desenvolvimento",
   "sb_pcp",
   "sb_usuarios",
   "sb_active_computers",
@@ -151,6 +183,22 @@ export interface PermissionsResponse {
   painel_setores?: string[];
   painel_setores_legacy_all?: boolean;
   sb_admin_ips?: boolean;
+  sb_admin_configuracoes?: boolean;
+  cfg_analise?: boolean;
+  cfg_email?: boolean;
+  cfg_gerencia?: boolean;
+  cfg_cotas_graf?: boolean;
+  cfg_papelaria?: boolean;
+  cfg_variaveis?: boolean;
+  cfg_redes_sociais?: boolean;
+  cfg_credenciais_depol?: boolean;
+  cfg_caixas?: boolean;
+  cfg_sistema?: boolean;
+  cfg_custos?: boolean;
+  cfg_orcamento?: boolean;
+  cfg_paineis_setor?: boolean;
+  cfg_sincronizacao?: boolean;
+  cfg_desenvolvimento?: boolean;
   sb_pcp?: boolean;
   sb_usuarios?: boolean;
   sb_active_computers?: boolean;

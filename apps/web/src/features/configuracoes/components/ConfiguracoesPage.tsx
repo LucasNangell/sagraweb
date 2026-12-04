@@ -19,6 +19,9 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { hasPermission } from "@/features/auth/permissions";
+import { useAuthStore } from "@/features/auth/authStore";
+
 import { BoxModelsSection } from "./BoxModelsSection";
 import { CotasGrafSettingsSection } from "./CotasGrafSettingsSection";
 import { CredenciaisDepolModelosSection } from "./CredenciaisDepolModelosSection";
@@ -157,8 +160,33 @@ const TAB_META: Record<
 };
 
 export function ConfiguracoesPage() {
-  const [activeTab, setActiveTab] = useState<ConfigTab>("analise");
-  const activeMeta = TAB_META[activeTab];
+  const permissions = useAuthStore((state) => state.permissions);
+  const [selectedTab, setActiveTab] = useState<ConfigTab>("analise");
+  const [openedTabs, setOpenedTabs] = useState<ConfigTab[]>([]);
+  const allowedTabs = (Object.keys(TAB_META) as ConfigTab[]).filter(
+    (tab) => hasPermission(permissions, "sb_admin_configuracoes") &&
+      hasPermission(permissions, `cfg_${tab}`),
+  );
+  const activeTab = allowedTabs.includes(selectedTab) ? selectedTab : allowedTabs[0];
+  const mountedTabs = allowedTabs.filter((tab) => tab === activeTab || openedTabs.includes(tab));
+  const activeMeta = activeTab ? TAB_META[activeTab] : null;
+  const panels: Record<ConfigTab, ReactNode> = {
+    analise: <PreAnaliseChecksSection />,
+    email: <EmailTemplatesSection />,
+    gerencia: <GerenciaSettingsSection />,
+    cotas_graf: <CotasGrafSettingsSection />,
+    papelaria: <><PapelariaProdutosAdminSection /><PapelariaWorkerQueueSection /></>,
+    variaveis: <PapelariaVariaveisSection />,
+    redes_sociais: <PapelariaRedesSection />,
+    credenciais_depol: <CredenciaisDepolModelosSection />,
+    caixas: <BoxModelsSection />,
+    sistema: <SistemaSettingsSection />,
+    custos: <CustosSettingsSection />,
+    orcamento: <OrcamentoSettingsSection />,
+    paineis_setor: <SetorPainelDefaultsPanel />,
+    sincronizacao: <SincronizacaoSettingsSection />,
+    desenvolvimento: <DesenvolvimentoSettingsSection />,
+  };
 
   return (
     <div className="configuracoes-page-shell flex h-full min-h-0 flex-1 flex-col overflow-hidden">
@@ -177,7 +205,7 @@ export function ConfiguracoesPage() {
             role="tablist"
             aria-label="Seções de configuração"
           >
-            {(Object.keys(TAB_META) as ConfigTab[]).map((tab) => {
+            {allowedTabs.map((tab) => {
               const meta = TAB_META[tab];
               const active = activeTab === tab;
               return (
@@ -186,7 +214,12 @@ export function ConfiguracoesPage() {
                   id={`config-tab-${tab}`}
                   active={active}
                   panelId={`config-panel-${tab}`}
-                  onClick={() => setActiveTab(tab)}
+                  onClick={() => {
+                    setOpenedTabs((previous) => Array.from(new Set([
+                      ...previous, ...(activeTab ? [activeTab] : []), tab,
+                    ])));
+                    setActiveTab(tab);
+                  }}
                 >
                   {meta.icon}
                   {meta.label}
@@ -196,7 +229,7 @@ export function ConfiguracoesPage() {
           </div>
         </header>
 
-        {activeMeta.hideIntro ? null : (
+        {!activeMeta || activeMeta.hideIntro ? null : (
           <div className="configuracoes-tab-intro shrink-0" role="note">
             <p className="flex items-center gap-2 text-xs font-semibold text-slate-800">
               {activeMeta.icon}
@@ -206,144 +239,23 @@ export function ConfiguracoesPage() {
           </div>
         )}
 
-        <div className="configuracoes-tab-panel pb-4">
+        {mountedTabs.map((tab) => (
           <div
+            key={tab}
             role="tabpanel"
-            id="config-panel-analise"
-            aria-labelledby="config-tab-analise"
-            hidden={activeTab !== "analise"}
-            className="configuracoes-tab-panel"
+            id={`config-panel-${tab}`}
+            aria-labelledby={`config-tab-${tab}`}
+            hidden={tab !== activeTab}
+            className="configuracoes-tab-panel pb-4"
           >
-            <PreAnaliseChecksSection />
+            {panels[tab]}
           </div>
-          <div
-            role="tabpanel"
-            id="config-panel-email"
-            aria-labelledby="config-tab-email"
-            hidden={activeTab !== "email"}
-            className="configuracoes-tab-panel"
-          >
-            <EmailTemplatesSection />
-          </div>
-          <div
-            role="tabpanel"
-            id="config-panel-gerencia"
-            aria-labelledby="config-tab-gerencia"
-            hidden={activeTab !== "gerencia"}
-            className="configuracoes-tab-panel"
-          >
-            <GerenciaSettingsSection />
-          </div>
-          <div
-            role="tabpanel"
-            id="config-panel-cotas-graf"
-            aria-labelledby="config-tab-cotas-graf"
-            hidden={activeTab !== "cotas_graf"}
-            className="configuracoes-tab-panel"
-          >
-            <CotasGrafSettingsSection />
-          </div>
-          <div
-            role="tabpanel"
-            id="config-panel-papelaria"
-            aria-labelledby="config-tab-papelaria"
-            hidden={activeTab !== "papelaria"}
-            className="configuracoes-tab-panel"
-          >
-            <PapelariaProdutosAdminSection />
-            <PapelariaWorkerQueueSection />
-          </div>
-          <div
-            role="tabpanel"
-            id="config-panel-variaveis"
-            aria-labelledby="config-tab-variaveis"
-            hidden={activeTab !== "variaveis"}
-            className="configuracoes-tab-panel"
-          >
-            {activeTab === "variaveis" ? <PapelariaVariaveisSection /> : null}
-          </div>
-          <div
-            role="tabpanel"
-            id="config-panel-redes_sociais"
-            aria-labelledby="config-tab-redes_sociais"
-            hidden={activeTab !== "redes_sociais"}
-            className="configuracoes-tab-panel"
-          >
-            {activeTab === "redes_sociais" ? <PapelariaRedesSection /> : null}
-          </div>
-          <div
-            role="tabpanel"
-            id="config-panel-credenciais_depol"
-            aria-labelledby="config-tab-credenciais_depol"
-            hidden={activeTab !== "credenciais_depol"}
-            className="configuracoes-tab-panel"
-          >
-            <CredenciaisDepolModelosSection />
-          </div>
-          <div
-            role="tabpanel"
-            id="config-panel-caixas"
-            aria-labelledby="config-tab-caixas"
-            hidden={activeTab !== "caixas"}
-            className="configuracoes-tab-panel"
-          >
-            <BoxModelsSection />
-          </div>
-          <div
-            role="tabpanel"
-            id="config-panel-sistema"
-            aria-labelledby="config-tab-sistema"
-            hidden={activeTab !== "sistema"}
-            className="configuracoes-tab-panel"
-          >
-            <SistemaSettingsSection />
-          </div>
-          <div
-            role="tabpanel"
-            id="config-panel-custos"
-            aria-labelledby="config-tab-custos"
-            hidden={activeTab !== "custos"}
-            className="configuracoes-tab-panel"
-          >
-            <CustosSettingsSection />
-          </div>
-          <div
-            role="tabpanel"
-            id="config-panel-orcamento"
-            aria-labelledby="config-tab-orcamento"
-            hidden={activeTab !== "orcamento"}
-            className="configuracoes-tab-panel"
-          >
-            <OrcamentoSettingsSection />
-          </div>
-          <div
-            role="tabpanel"
-            id="config-panel-paineis_setor"
-            aria-labelledby="config-tab-paineis_setor"
-            hidden={activeTab !== "paineis_setor"}
-            className="configuracoes-tab-panel"
-          >
-            {activeTab === "paineis_setor" ? <SetorPainelDefaultsPanel /> : null}
-          </div>
-          <div
-            role="tabpanel"
-            id="config-panel-sincronizacao"
-            aria-labelledby="config-tab-sincronizacao"
-            hidden={activeTab !== "sincronizacao"}
-            className="configuracoes-tab-panel"
-          >
-            <SincronizacaoSettingsSection />
-          </div>
-          <div
-            role="tabpanel"
-            id="config-panel-desenvolvimento"
-            aria-labelledby="config-tab-desenvolvimento"
-            hidden={activeTab !== "desenvolvimento"}
-            className="configuracoes-tab-panel"
-          >
-            <DesenvolvimentoSettingsSection />
-          </div>
-        </div>
+        ))}
+        {!activeTab && (
+          <p role="status" className="text-sm text-slate-600">
+            Nenhuma aba de configurações está liberada. Solicite a liberação ao administrador do sistema.
+          </p>
+        )}
       </div>
     </div>
   );

@@ -12,8 +12,6 @@ from .os_audit_service import log_andamento_added
 from datetime import datetime
 import glob
 from security.session_auth import SessionData, require_session
-from security.api_auth import is_master_client
-from security.user_permissions import resolve_effective_permissions
 from services.email_config_service import (
     DEFAULT_EWS_URL,
     DEFAULT_MAILBOX_CANDIDATES,
@@ -91,30 +89,9 @@ def require_email_admin_config_access(
     request: Request,
     session: SessionData = Depends(require_session),
 ) -> SessionData:
-    """Mesma regra de acesso da página admin/configuracoes."""
-    if is_master_client(request):
-        return session
-    from routers.ip_admin_routes import get_client_permissions
-
-    perms = resolve_effective_permissions(
-        request,
-        session,
-        path="/admin/configuracoes",
-        method="GET",
-        get_client_permissions=get_client_permissions,
-    )
-    if perms and bool(perms.get("sb_admin_ips")):
-        return session
-    logger.warning(
-        "Config Exchange global negada ponto=%s ip=%s path=%s",
-        session.ponto,
-        session.ip,
-        request.url.path,
-    )
-    raise HTTPException(
-        status_code=403,
-        detail="Sem permissão para alterar configurações globais de e-mail.",
-    )
+    """Configuração global restrita à aba E-mail."""
+    from configuracoes_permissions import require_configuration_access
+    return require_configuration_access(request, session, "email")
 
 def _get_os_folder_path(ano: int, id: int) -> Optional[str]:
     """Localiza a pasta da OS na rede (cache + timeout compartilhados)."""

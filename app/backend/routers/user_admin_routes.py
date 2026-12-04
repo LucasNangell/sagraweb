@@ -118,6 +118,22 @@ class UserPermissionsUpdate(BaseModel):
     sb_manipular_imagem: Optional[bool] = None
     sb_manutencao_gerencia: Optional[bool] = None
     sb_manutencao_operador: Optional[bool] = None
+    sb_admin_configuracoes: Optional[bool] = None
+    cfg_analise: Optional[bool] = None
+    cfg_email: Optional[bool] = None
+    cfg_gerencia: Optional[bool] = None
+    cfg_cotas_graf: Optional[bool] = None
+    cfg_papelaria: Optional[bool] = None
+    cfg_variaveis: Optional[bool] = None
+    cfg_redes_sociais: Optional[bool] = None
+    cfg_credenciais_depol: Optional[bool] = None
+    cfg_caixas: Optional[bool] = None
+    cfg_sistema: Optional[bool] = None
+    cfg_custos: Optional[bool] = None
+    cfg_orcamento: Optional[bool] = None
+    cfg_paineis_setor: Optional[bool] = None
+    cfg_sincronizacao: Optional[bool] = None
+    cfg_desenvolvimento: Optional[bool] = None
     sb_reiniciar_sistema: Optional[bool] = None
     auth_ativo: Optional[bool] = None
 

@@ -15,6 +15,7 @@ import type { PermissionKey } from "@/features/auth/types";
 export type PermissionScope = "ip" | "user" | "both";
 
 export type PermissionCategory =
+  | "configuracoes"
   | "menu"
   | "contexto"
   | "impressos"
@@ -44,6 +45,7 @@ export const PERMISSION_CATEGORIES: ReadonlyArray<{
   id: PermissionCategory;
   label: string;
 }> = [
+  { id: "configuracoes", label: "Configurações" },
   { id: "menu", label: "Menu lateral" },
   { id: "contexto", label: "Menu de contexto da OS" },
   { id: "impressos", label: "Impressos" },
@@ -87,6 +89,24 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionCatalogEntry> = [
   entry("ctx_prova_web", "PWeb", "Prova WEB", "contexto", "both", false),
   entry("ctx_comparar_versoes", "Cmp", "Comparar versões PDF", "contexto", "both", false),
 
+  // Configurações do sistema: página e abas liberadas individualmente.
+  entry("sb_admin_configuracoes", "Cfg", "Acessar a página de configurações", "configuracoes", "both", false, "Também é necessário habilitar as abas desejadas."),
+  entry("cfg_analise", "Cfg", "Aba Scripts de pré-análise", "configuracoes", "both", false),
+  entry("cfg_email", "Cfg", "Aba E-mail", "configuracoes", "both", false),
+  entry("cfg_gerencia", "Cfg", "Aba Gerência", "configuracoes", "both", false),
+  entry("cfg_cotas_graf", "Cfg", "Aba CotasGraf", "configuracoes", "both", false),
+  entry("cfg_papelaria", "Cfg", "Aba Papelaria", "configuracoes", "both", false),
+  entry("cfg_variaveis", "Cfg", "Aba Variáveis", "configuracoes", "both", false),
+  entry("cfg_redes_sociais", "Cfg", "Aba Redes sociais", "configuracoes", "both", false),
+  entry("cfg_credenciais_depol", "Cfg", "Aba Credenciais DEPOL", "configuracoes", "both", false),
+  entry("cfg_caixas", "Cfg", "Aba Caixas (Prova WEB)", "configuracoes", "both", false),
+  entry("cfg_sistema", "Cfg", "Aba Sistema", "configuracoes", "both", false),
+  entry("cfg_custos", "Cfg", "Aba Custos", "configuracoes", "both", false),
+  entry("cfg_orcamento", "Cfg", "Aba Orçamento", "configuracoes", "both", false),
+  entry("cfg_paineis_setor", "Cfg", "Aba Painéis por setor", "configuracoes", "both", false),
+  entry("cfg_sincronizacao", "Cfg", "Aba Sincronização", "configuracoes", "both", false),
+  entry("cfg_desenvolvimento", "Cfg", "Aba Desenvolvimento", "configuracoes", "both", false),
+
   // Menu lateral
   entry("sb_inicio", "Ini", "Início", "menu", "both", true),
   entry("sb_gerencia", "Ger", "Gerência", "menu", "both", true),
@@ -94,13 +114,13 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionCatalogEntry> = [
   entry("sb_analise", "Ana", "Análise", "menu", "both", true),
   entry("sb_papelaria", "Pap", "Papelaria", "menu", "both", true),
   entry("sb_usuario", "Usr", "Usuário", "menu", "both", true),
-  entry("sb_configuracoes", "Cfg", "Configurações", "menu", "both", true),
+  entry("sb_configuracoes", "Cfg", "Configurações da interface antiga", "outros", "both", true),
   entry("sb_relatorio", "Rel", "Relatórios", "menu", "both", true),
   entry("sb_dashboard_setor", "Dsh", "Painel de setor", "paineis", "both", true),
   entry(
     "sb_admin_ips",
     "Adm",
-    "Controle de Acesso — Terminais (e páginas admin)",
+    "Controle de Acesso — Terminais e mensagens administrativas",
     "outros",
     "both",
     false,

@@ -9,7 +9,7 @@ export const Route = createFileRoute("/_authenticated/admin/configuracoes")({
 
 function ConfiguracoesRoute() {
   return (
-    <AuthGuard requiredPermission="sb_admin_ips">
+    <AuthGuard requiredPermission="sb_admin_configuracoes">
       <ConfiguracoesPage />
     </AuthGuard>
   );

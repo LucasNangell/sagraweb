@@ -117,7 +117,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Configurações",
     to: "/admin/configuracoes",
     icon: Settings,
-    permission: "sb_admin_ips",
+    permission: "sb_admin_configuracoes",
   },
   {
     label: "Painéis OS",
@@ -217,7 +217,7 @@ export const ROUTE_PERMISSIONS: Record<string, PermissionKey> = {
   "/usuarios": "sb_usuarios",
   "/admin/ips": "sb_admin_ips",
   "/admin/mensagens": "sb_admin_ips",
-  "/admin/configuracoes": "sb_admin_ips",
+  "/admin/configuracoes": "sb_admin_configuracoes",
 };
 
 function normalizeRoutePath(path: string): string {

@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 
 from database import Database
+from configuracoes_permissions import CONFIG_PERMISSION_KEYS
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +91,7 @@ _USER_PERMISSIONS_EXTRA_COLUMNS: tuple[tuple[str, str], ...] = (
     ("sb_manipular_imagem", "TINYINT(1) DEFAULT 0"),
     ("sb_manutencao_gerencia", "TINYINT(1) DEFAULT 0"),
     ("sb_manutencao_operador", "TINYINT(1) DEFAULT 0"),
+    *((key, "TINYINT(1) NOT NULL DEFAULT 0") for key in CONFIG_PERMISSION_KEYS),
     ("sb_reiniciar_sistema", "TINYINT(1) DEFAULT 0"),
     ("ctx_prova_web", "TINYINT(1) DEFAULT 0"),
     ("ctx_comparar_versoes", "TINYINT(1) DEFAULT 0"),

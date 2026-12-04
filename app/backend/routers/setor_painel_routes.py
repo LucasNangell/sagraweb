@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from database import db
-from security.api_auth import require_master_ip
+from routers.admin_system_routes import require_admin_config_access
 from security.session_auth import SessionData, require_session
 
 logger = logging.getLogger(__name__)
@@ -82,7 +82,7 @@ def fetch_user_fornecedor(ponto: int | str) -> bool:
 
 @router.get(
     "/api/admin/setor-painel-defaults",
-    dependencies=[Depends(require_master_ip)],
+    dependencies=[Depends(require_admin_config_access)],
 )
 async def list_setor_painel_defaults():
     rows = db.execute_query(
@@ -99,7 +99,7 @@ async def list_setor_painel_defaults():
 
 @router.get(
     "/api/admin/setor-painel-defaults/{setor}",
-    dependencies=[Depends(require_master_ip)],
+    dependencies=[Depends(require_admin_config_access)],
 )
 async def get_setor_painel_default_admin(setor: str):
     normalized = _normalize_setor(setor)
@@ -109,7 +109,7 @@ async def get_setor_painel_default_admin(setor: str):
 
 @router.put(
     "/api/admin/setor-painel-defaults/{setor}",
-    dependencies=[Depends(require_master_ip)],
+    dependencies=[Depends(require_admin_config_access)],
 )
 async def put_setor_painel_default_admin(setor: str, body: SetorPainelPayloadBody):
     normalized = _normalize_setor(setor)

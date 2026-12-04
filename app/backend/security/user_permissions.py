@@ -8,6 +8,7 @@ import logging
 from typing import Any, Callable, Optional, TYPE_CHECKING
 
 from database import db
+from configuracoes_permissions import CONFIG_PERMISSION_KEYS
 from painel_permissions import (
     LEGACY_DASHBOARD_SETOR_KEY,
     PAINEL_SETORES_KEY,
@@ -71,6 +72,7 @@ _PERMISSION_BOOL_KEYS = (
     "sb_manipular_imagem",
     "sb_manutencao_gerencia",
     "sb_manutencao_operador",
+    *CONFIG_PERMISSION_KEYS,
     "sb_reiniciar_sistema",
 )
 

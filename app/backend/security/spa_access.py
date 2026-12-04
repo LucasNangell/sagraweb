@@ -41,7 +41,7 @@ SPA_ROUTE_PERMISSIONS: dict[str, str] = {
     "/usuarios": "sb_usuarios",
     "/admin/ips": "sb_admin_ips",
     "/admin/mensagens": "sb_admin_ips",
-    "/admin/configuracoes": "sb_admin_ips",
+    "/admin/configuracoes": "sb_admin_configuracoes",
     "/admin/paineis": "__PAINEL_CONFIG_ADMIN__",
     "/impressao/requisicao": "ctx_imprimir_ficha",
 }

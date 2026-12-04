@@ -7,6 +7,7 @@ from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, EmailStr, Field
+from configuracoes_permissions import configuration_api_tabs, require_configuration_access
 
 from security.api_auth import is_master_client
 from security.session_auth import SessionData, require_session
@@ -24,7 +25,10 @@ def require_admin_config_access(
     request: Request,
     session: SessionData = Depends(require_session),
 ) -> SessionData:
-    """MASTER_IP ou usuário autenticado com sb_admin_ips (mesma regra da página)."""
+    """Exige a página e a aba; mensagens administrativas mantêm sua ACL própria."""
+    tabs = configuration_api_tabs(request.url.path, request.method)
+    if tabs:
+        return require_configuration_access(request, session, *tabs)
     if is_master_client(request):
         return session
     from routers.ip_admin_routes import get_client_permissions

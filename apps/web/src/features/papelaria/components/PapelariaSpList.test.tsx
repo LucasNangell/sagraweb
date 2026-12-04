@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PAPELARIA_SP_SITUACOES_KEY } from "../papelariaSpSituacoesPrefs";
+
+import { PapelariaSpList } from "./PapelariaSpList";
 
 const searchRow = {
   nr_os: 6100,
@@ -10,6 +12,7 @@ const searchRow = {
   produto: "Timbrado",
   solicitante: "Fulano",
   tiragem: 1500,
+  maquina: "Digital Colorida",
   situacao: "Em execução",
   setor: "SEFOC",
   last_update: "2026-11-18",
@@ -18,7 +21,7 @@ const searchRow = {
 
 vi.mock("@/api/hooks/useOsSearch", () => ({
   useOsSearch: () => ({
-    data: { data: [searchRow] },
+    data: { data: [searchRow, { ...searchRow, nr_os: 6101, maquina: null }] },
     isLoading: false,
     isError: false,
     refetch: vi.fn(),
@@ -29,20 +32,6 @@ vi.mock("@/api/hooks/useAuxLookups", () => ({
   useSituacoesLookup: () => ({ data: ["Em execução"], isLoading: false }),
   useSetoresLookup: () => ({ data: ["SEFOC"], isLoading: false }),
 }));
-
-const statusResumo = vi.hoisted(() => ({
-  items: [] as Array<Record<string, unknown>>,
-}));
-
-vi.mock("@/api/papelaria", () => ({
-  fetchPapelariaSpStatusResumo: vi.fn(async () => statusResumo),
-}));
-
-vi.mock("@/hooks/useSagraWebSocket", () => ({
-  useSagraWebSocket: () => ({ status: "connected" }),
-}));
-
-import { PapelariaSpList } from "./PapelariaSpList";
 
 function renderList(selected: typeof searchRow | null = null) {
   const client = new QueryClient({
@@ -55,7 +44,7 @@ function renderList(selected: typeof searchRow | null = null) {
   );
 }
 
-describe("PapelariaSpList colunas Prova/Imposição", () => {
+describe("PapelariaSpList", () => {
   beforeEach(() => {
     localStorage.setItem(
       PAPELARIA_SP_SITUACOES_KEY,
@@ -63,63 +52,28 @@ describe("PapelariaSpList colunas Prova/Imposição", () => {
     );
   });
 
-  it("mostra o estado do servidor: prova aprovada e imposição pendente", async () => {
-    statusResumo.items = [
-      {
-        ano: 2026,
-        nro: 6100,
-        prova: { phase: "approved", versao: 2, count: 2 },
-        imposicao: { phase: "pending", job_id: null },
-      },
-    ];
+  it("exibe a máquina da OP e usa um travessão quando ela não foi informada", () => {
     renderList();
-    const prova = await screen.findByTestId("papelaria-sp-prova-6100");
-    await waitFor(() =>
-      expect(prova.querySelector('[data-icon="check"]')).not.toBeNull(),
+    const row = within(screen.getByTestId("papelaria-sp-row-6100-2026"));
+    const rowWithoutMachine = within(
+      screen.getByTestId("papelaria-sp-row-6101-2026"),
     );
-    expect(prova).toHaveTextContent("2");
-    const imposicao = screen.getByTestId("papelaria-sp-imposicao-6100");
-    expect(imposicao.querySelector('[data-icon="alert"]')).not.toBeNull();
+    expect(row.getByRole("cell", { name: "Digital Colorida" })).toBeVisible();
+    expect(rowWithoutMachine.getByRole("cell", { name: "—" })).toBeVisible();
   });
 
-  it("mostra loading quando outro usuário está processando", async () => {
-    statusResumo.items = [
-      {
-        ano: 2026,
-        nro: 6100,
-        prova: { phase: "approved", versao: 1 },
-        imposicao: { phase: "processing", por: "123456" },
-      },
-    ];
-    renderList();
-    const imposicao = await screen.findByTestId("papelaria-sp-imposicao-6100");
-    await waitFor(() =>
-      expect(imposicao.querySelector('[data-icon="loader"]')).not.toBeNull(),
-    );
-    expect(imposicao.getAttribute("title")).toContain("123456");
-  });
-});
-
-describe("PapelariaSpList coluna Tiragem", () => {
-  beforeEach(() => {
-    statusResumo.items = [];
-    localStorage.setItem(
-      PAPELARIA_SP_SITUACOES_KEY,
-      JSON.stringify(["Em execução"]),
-    );
-  });
-
-  it("mostra Tiragem entre Solicitante e Prova", () => {
+  it("mostra Máquina após Tiragem e omite as colunas Prova e Imposição", () => {
     renderList();
     const headers = screen.getAllByRole("columnheader").map((el) => el.textContent);
-    const solicitante = headers.indexOf("Solicitante");
-    const situacao = headers.indexOf("Situação");
-    const tiragem = headers.indexOf("Tiragem");
-    const prova = headers.indexOf("Prova");
-    expect(solicitante).toBeGreaterThanOrEqual(0);
-    expect(situacao).toBe(solicitante + 1);
-    expect(tiragem).toBe(situacao + 1);
-    expect(prova).toBe(tiragem + 1);
+    expect(headers).toEqual([
+      "Nr SP",
+      "Ano",
+      "Produto",
+      "Solicitante",
+      "Situação",
+      "Tiragem",
+      "Máquina",
+    ]);
     expect(screen.getByTestId("papelaria-sp-tiragem-6100")).toHaveTextContent(
       "1.500",
     );

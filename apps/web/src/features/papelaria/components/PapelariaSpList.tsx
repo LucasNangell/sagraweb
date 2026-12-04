@@ -1,35 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  Check,
-  Clock,
-  Loader2,
-  Send,
-  Settings2,
-  X,
-} from "lucide-react";
+import { useMemo, useState } from "react";
+import { Loader2, Settings2, X } from "lucide-react";
 import { cn } from "@sagra/ui";
 
-import { fetchPapelariaSpStatusResumo } from "@/api/papelaria";
 import { useOsSearch } from "@/api/hooks/useOsSearch";
 import { useSituacoesLookup } from "@/api/hooks/useAuxLookups";
-import { queryKeys } from "@/api/query-keys";
 import { MultiSelect } from "@/components/ui/multi-select";
-import { useAuthStore } from "@/features/auth/authStore";
 import { defaultOsFilters } from "@/features/os/osFiltersStore";
-import { useSagraWebSocket } from "@/hooks/useSagraWebSocket";
-import { authenticatedWsPath } from "@/lib/websocket";
 import type { OsSearchFilters, OsSearchRow } from "@/features/os/types";
 import { sameOsRow } from "../papelariaSelection";
-import {
-  isSpStatusInFlight,
-  papelariaSpStatusKey,
-  resolveSpImposicaoCell,
-  resolveSpProvaCell,
-  type PapelariaSpStatusResumoItem,
-  type SpPipelineIcon,
-} from "../papelariaSpPipelineUi";
 import {
   loadPapelariaSpSituacoes,
   savePapelariaSpSituacoes,
@@ -41,19 +19,6 @@ type Props = {
   onSelect: (row: OsSearchRow) => void;
   className?: string;
 };
-
-/** Eventos WS que mudam Prova/Imposição de uma SP (de qualquer usuário). */
-type SpStatusWsMessage = {
-  type?: string;
-  action?: string;
-  ano?: number;
-  nro?: number;
-  id?: number;
-};
-
-const STATUS_REFRESH_DEBOUNCE_MS = 600;
-const STATUS_POLL_IDLE_MS = 30_000;
-const STATUS_POLL_IN_FLIGHT_MS = 5_000;
 
 export function buildPapelariaSpFilters(situacoes: string[]): OsSearchFilters {
   return {
@@ -75,7 +40,7 @@ export function buildPapelariaSpFilters(situacoes: string[]): OsSearchFilters {
 }
 
 const LIST_COLUMNS =
-  "grid grid-cols-[calc(4ch+0.85rem)_calc(4ch+0.85rem)_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(4.5rem,0.7fr)_3.5rem_6.25rem] items-center";
+  "grid grid-cols-[calc(4ch+0.85rem)_calc(4ch+0.85rem)_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(4.5rem,0.7fr)_minmax(4.5rem,1fr)] items-center";
 
 function formatTiragem(value: string | number | null | undefined): string {
   if (value == null || String(value).trim() === "") return "—";
@@ -85,65 +50,6 @@ function formatTiragem(value: string | number | null | undefined): string {
     );
   }
   return String(value).trim();
-}
-
-function PipelineIcon({
-  icon,
-  label,
-  muted = false,
-}: {
-  icon: SpPipelineIcon;
-  label: string;
-  muted?: boolean;
-}) {
-  const common = "size-3.5 shrink-0";
-  if (icon === "alert") {
-    return (
-      <AlertTriangle
-        className={cn(common, "text-amber-500")}
-        aria-label={label}
-        data-icon="alert"
-      />
-    );
-  }
-  if (icon === "clock") {
-    return (
-      <Clock
-        className={cn(common, "text-amber-600")}
-        aria-label={label}
-        data-icon="clock"
-      />
-    );
-  }
-  if (icon === "loader") {
-    return (
-      <Loader2
-        className={cn(
-          common,
-          "animate-spin",
-          muted ? "text-neutral-400" : "text-secondary-blue",
-        )}
-        aria-label={label}
-        data-icon="loader"
-      />
-    );
-  }
-  if (icon === "send") {
-    return (
-      <Send
-        className={cn(common, "text-secondary-blue")}
-        aria-label={label}
-        data-icon="send"
-      />
-    );
-  }
-  return (
-    <Check
-      className={cn(common, "text-emerald-600")}
-      aria-label={label}
-      data-icon="check"
-    />
-  );
 }
 
 export function PapelariaSpList({
@@ -165,93 +71,6 @@ export function PapelariaSpList({
   const searchEnabled = situacoes.length > 0;
   const searchQuery = useOsSearch(filters, searchEnabled);
   const rows = searchQuery.data?.data ?? [];
-
-  const statusItems = useMemo(
-    () => rows.map((row) => ({ ano: row.ano, nro: row.nr_os })),
-    [rows],
-  );
-  const statusFingerprint = useMemo(
-    () =>
-      statusItems
-        .map((item) => `${item.ano}-${item.nro}`)
-        .sort()
-        .join("|"),
-    [statusItems],
-  );
-
-  const queryClient = useQueryClient();
-  const statusQuery = useQuery({
-    queryKey: queryKeys.papelaria.spStatusResumo(statusFingerprint || "empty"),
-    queryFn: () => fetchPapelariaSpStatusResumo(statusItems),
-    enabled: statusItems.length > 0,
-    // Estado é do servidor (compartilhado): com algo processando, consulta
-    // mais rápido; o WebSocket antecipa as mudanças feitas por qualquer usuário.
-    refetchInterval: (query) =>
-      query.state.data?.items.some(isSpStatusInFlight)
-        ? STATUS_POLL_IN_FLIGHT_MS
-        : STATUS_POLL_IDLE_MS,
-    staleTime: 2_000,
-  });
-
-  const listedKeys = useMemo(
-    () =>
-      new Set(
-        statusItems.map((item) => papelariaSpStatusKey(item.ano, item.nro)),
-      ),
-    [statusItems],
-  );
-  const listedKeysRef = useRef(listedKeys);
-  listedKeysRef.current = listedKeys;
-  const refreshTimerRef = useRef<number | null>(null);
-
-  const scheduleStatusRefresh = useCallback(() => {
-    if (refreshTimerRef.current != null) return;
-    refreshTimerRef.current = window.setTimeout(() => {
-      refreshTimerRef.current = null;
-      void queryClient.invalidateQueries({
-        queryKey: ["papelaria", "spStatusResumo"],
-      });
-    }, STATUS_REFRESH_DEBOUNCE_MS);
-  }, [queryClient]);
-
-  useEffect(
-    () => () => {
-      if (refreshTimerRef.current != null) {
-        window.clearTimeout(refreshTimerRef.current);
-      }
-    },
-    [],
-  );
-
-  const ponto = useAuthStore((s) => s.user?.ponto);
-  useSagraWebSocket<SpStatusWsMessage>({
-    path: authenticatedWsPath(ponto != null ? String(ponto) : null),
-    enabled: statusItems.length > 0,
-    onMessage: (data) => {
-      const type = data?.type;
-      if (
-        type !== "papelaria_job_update" &&
-        type !== "papelaria_sp_activity" &&
-        type !== "system_update"
-      ) {
-        return;
-      }
-      const nro = data.nro ?? data.id;
-      if (typeof data.ano !== "number" || typeof nro !== "number") return;
-      if (!listedKeysRef.current.has(papelariaSpStatusKey(data.ano, nro))) {
-        return;
-      }
-      scheduleStatusRefresh();
-    },
-  });
-
-  const statusBySp = useMemo(() => {
-    const map: Record<string, PapelariaSpStatusResumoItem> = {};
-    for (const item of statusQuery.data?.items ?? []) {
-      map[papelariaSpStatusKey(item.ano, item.nro)] = item as PapelariaSpStatusResumoItem;
-    }
-    return map;
-  }, [statusQuery.data]);
 
   const openSettings = () => {
     setDraftSituacoes(situacoes);
@@ -341,24 +160,11 @@ export function PapelariaSpList({
                 <div className="px-2 py-1.5 font-semibold" role="columnheader">Solicitante</div>
                 <div className="px-2 py-1.5 font-semibold" role="columnheader">Situação</div>
                 <div className="px-2 py-1.5 text-right font-semibold" role="columnheader">Tiragem</div>
-                <div className="px-1 py-1.5 text-center font-semibold" role="columnheader">
-                  Prova
-                </div>
-                <div className="whitespace-nowrap px-1 py-1.5 text-center font-semibold" role="columnheader">
-                  Imposição
-                </div>
+                <div className="px-2 py-1.5 font-semibold" role="columnheader">Máquina</div>
             </div>
               {rows.map((row) => {
                 const isSelected = sameOsRow(selected, row);
-                const key = papelariaSpStatusKey(row.ano, row.nr_os);
-                const resumo = statusBySp[key];
-                // Sem resumo do servidor ainda: não inventar "pendente".
-                const provaCell = resumo
-                  ? resolveSpProvaCell(resumo.prova)
-                  : null;
-                const imposicaoCell = resumo
-                  ? resolveSpImposicaoCell(resumo.imposicao)
-                  : null;
+                const maquina = row.maquina?.trim();
                 return (
                   <PapelariaSpContextMenu
                     key={`${row.ano}-${row.nr_os}`}
@@ -414,50 +220,11 @@ export function PapelariaSpList({
                         {formatTiragem(row.tiragem)}
                       </div>
                       <div
-                        className="px-1 py-1.5 text-center"
-                        title={provaCell?.label}
+                        className="min-w-0 truncate px-2 py-1.5"
+                        title={maquina || undefined}
                         role="cell"
-                        data-testid={`papelaria-sp-prova-${row.nr_os}`}
                       >
-                        {provaCell ? (
-                          <span className="inline-flex items-center justify-center gap-0.5">
-                            {provaCell.versao != null ? (
-                              <span className="font-mono text-[10px] font-semibold text-neutral-700">
-                                {provaCell.versao}
-                              </span>
-                            ) : null}
-                            <PipelineIcon
-                              icon={provaCell.icon}
-                              label={provaCell.label}
-                              muted={provaCell.muted}
-                            />
-                          </span>
-                        ) : statusQuery.isError ? (
-                          <span className="text-[10px] text-neutral-400" title="Falha ao carregar status">
-                            —
-                          </span>
-                        ) : (
-                          <Loader2
-                            className="mx-auto size-3 animate-spin text-neutral-300"
-                            aria-label="Carregando status"
-                          />
-                        )}
-                      </div>
-                      <div
-                        className="px-1 py-1.5 text-center"
-                        title={imposicaoCell?.label || undefined}
-                        role="cell"
-                        data-testid={`papelaria-sp-imposicao-${row.nr_os}`}
-                      >
-                        {imposicaoCell?.icon ? (
-                          <span className="inline-flex items-center justify-center">
-                            <PipelineIcon
-                              icon={imposicaoCell.icon}
-                              label={imposicaoCell.label}
-                              muted={imposicaoCell.muted}
-                            />
-                          </span>
-                        ) : null}
+                        {maquina || "—"}
                       </div>
                     </div>
                   </PapelariaSpContextMenu>

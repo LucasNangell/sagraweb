@@ -9,6 +9,7 @@ export interface OsSearchRow {
   produto?: string | null;
   /** Tiragem de tabDetalhesServico, preenchida por GET /api/os/search. */
   tiragem?: string | number | null;
+  maquina?: string | null;
   formato?: string | null;
   setor?: string | null;
   data_entrada?: string | null;

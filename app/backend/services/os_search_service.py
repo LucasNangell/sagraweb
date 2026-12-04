@@ -944,9 +944,9 @@ def _enrich_rows_with_details(
         return rows
     by_key: Dict[tuple, Dict[str, Any]] = {}
     fields = (
-        ("titulo", "produto", "tiragem")
+        ("titulo", "produto", "tiragem", "maquina")
         if slim
-        else ("titulo", "produto", "formato", "tiragem")
+        else ("titulo", "produto", "formato", "tiragem", "maquina")
     )
     select_formato = "" if slim else ",\n            d.FormatoLink AS formato"
     for chunk in _chunks(pairs, OS_SEARCH_IN_CHUNK):
@@ -959,7 +959,8 @@ def _enrich_rows_with_details(
             d.AnoProtocoloLinkDet AS ano,
             d.Titulo AS titulo,
             d.TipoPublicacaoLink AS produto,
-            d.Tiragem AS tiragem
+            d.Tiragem AS tiragem,
+            d.MaquinaLink AS maquina
             {select_formato}
         FROM tabDetalhesServico AS d
         WHERE (d.NroProtocoloLinkDet, d.AnoProtocoloLinkDet) IN ({placeholders})
@@ -1347,6 +1348,7 @@ def _execute_home_fetch_all(
         "d.TipoPublicacaoLink AS produto" if need_details_join else "NULL AS produto"
     )
     tiragem_select = "d.Tiragem AS tiragem" if need_details_join else "NULL AS tiragem"
+    maquina_select = "d.MaquinaLink AS maquina" if need_details_join else "NULL AS maquina"
     order_clause = _build_os_search_order_clause(
         sort_by,
         sort_dir,
@@ -1370,6 +1372,7 @@ def _execute_home_fetch_all(
         p.EntregPrazoLink AS prioridade,
         {produto_select},
         {tiragem_select},
+        {maquina_select},
         NULL AS formato,
         p.DataEntrada AS data_entrada,
         p.EntregData AS data_entrega,
@@ -1986,6 +1989,7 @@ def execute_os_search(
     )
     formato_select = "d.FormatoLink AS formato" if need_details_join else "NULL AS formato"
     tiragem_select = "d.Tiragem AS tiragem" if need_details_join else "NULL AS tiragem"
+    maquina_select = "d.MaquinaLink AS maquina" if need_details_join else "NULL AS maquina"
 
     sub_os_scalar = _sub_os_count_scalar_sql()
 
@@ -2012,6 +2016,7 @@ def execute_os_search(
         {produto_select},
         {formato_select},
         {tiragem_select},
+        {maquina_select},
         p.DataEntrada AS data_entrada,
         p.EntregData AS data_entrega,
         p.EntregPeriodo AS entreg_periodo,

@@ -178,6 +178,7 @@ class TestOsSearchDetailsEnrich:
                 "produto": "Impresso",
                 "formato": "A4",
                 "tiragem": 1500,
+                "maquina": "Digital Colorida",
             }
         ]
         rows = [
@@ -188,6 +189,7 @@ class TestOsSearchDetailsEnrich:
                 "produto": None,
                 "formato": None,
                 "tiragem": None,
+                "maquina": None,
             }
         ]
         out = _enrich_rows_with_details(rows)
@@ -195,8 +197,10 @@ class TestOsSearchDetailsEnrich:
         assert out[0]["produto"] == "Impresso"
         assert out[0]["formato"] == "A4"
         assert out[0]["tiragem"] == 1500
+        assert out[0]["maquina"] == "Digital Colorida"
         sql = str(mock_db.execute_query.call_args.args[0])
         assert "d.Tiragem AS tiragem" in sql
+        assert "d.MaquinaLink AS maquina" in sql
 
 
 class TestOsSearchMaterializedAndamento:

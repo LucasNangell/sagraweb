@@ -85,9 +85,6 @@ export function PapelariaPage() {
     handleSelect(row);
   };
 
-  // Colunas Prova/Imposição da lista vêm só do servidor (compartilhadas entre
-  // usuários): jobs, andamento, pasta Sefoc e atividades em andamento.
-
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto md:h-full md:overflow-hidden">
       <div

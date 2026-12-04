@@ -7,7 +7,7 @@ Padrão medido nas MDBs de produção (6.635 OS de 2024–2026):
 - mais de uma variação no mesmo componente: ``valor + valor`` ("AP 120g + 1 folha CF 170g");
 - ``PapelLink``/``Cores`` com o valor único ou "Diversos"/"Diversas"; com papel único o
   ``PapelDescricao`` não repete o papel (só anotações livres); ``CoresDescricao`` só tem linhas
-  quando há mais de uma cor ou quando os componentes diferem na cor/impressão;
+  quando há mais de uma cor (a impressão N/M é só da Web e nunca vai ao Access);
 - linhas livres ("Imprimir em A4>", "1ª e 4ª capas em Policromia") são do usuário do Access.
 
 Garantias (o Access é a referência; a Web só muda o que o usuário mudou):
@@ -43,11 +43,16 @@ from services.os_legacy_parse import (
     DEFAULT_CATALOGS,
     PAPEL_DIVERSOS,
     LegacyCatalogs,
+    _IMPRESSAO_RE,
     _match_label,
+    cor_do_catalogo,
+    is_diversos,
     norm_key,
     normalize_crlf,
+    papel_do_catalogo,
     papel_key,
     parse_cores_value,
+    parse_impressao,
     split_component_values,
     split_memo_lines,
     techspec_from_legacy,
@@ -58,6 +63,26 @@ GENERICO = ""  # chave do componente genérico (linhas sem rótulo)
 
 
 _SLOT = {"CAPA": 0, "MIOLO": 1, "ENCARTE": 2}
+
+
+def _cores_textos(comp: Dict[str, Any], cat: LegacyCatalogs) -> List[str]:
+    """Cores de um componente para o CoresDescricao, sem a impressão (N/M), que é só da Web:
+    cor do catálogo; senão o texto livre de cor; senão a cor deduzida da impressão."""
+    out: List[str] = []
+    for lote in comp.get("lotes") or []:
+        link = str(lote.get("cores_link") or "").strip()
+        desc = str(lote.get("cores_desc") or "").strip()
+        if link and not is_diversos(link):
+            out.append(cat.cor_canonica(link) or link)
+        elif desc and not is_diversos(desc):
+            out.append(desc)
+        else:
+            imp = parse_impressao(lote.get("impressao"))
+            if imp:
+                cor = "Policromia" if imp[0] >= 4 or imp[1] >= 4 else "Preto" if imp[0] == 1 else ""
+                if cor:
+                    out.append(cat.cor_canonica(cor) or cor)
+    return _unique(out)
 
 
 class _Comp:
@@ -84,13 +109,20 @@ class _Tipo:
     def valores(self, comp: Dict[str, Any]) -> List[str]:
         if self.papel:
             return _comp_papeis(comp, self.cat)
-        return _unique(t for t, _, _ in _comp_cores(comp, self.cat))
+        return _cores_textos(comp, self.cat)
 
     def valor_sig(self, texto: str) -> Any:
         if self.papel:
             return papel_key(self.cat.papel_canonico(texto) or texto)
+        # A impressão (N/M) é só da Web: não diferencia nem altera a cor gravada no Access.
         p = parse_cores_value(texto, self.cat)
-        return (norm_key(p["cores_link"] or p["cores_desc"] or texto), p["impressao"])
+        if p["cores_link"]:
+            return norm_key(p["cores_link"])
+        return norm_key(_IMPRESSAO_RE.sub(" ", p["cores_desc"] or texto))
+
+    def conhecido(self, texto: str) -> bool:
+        """Item do catálogo (o nome pode ter " + ", como a cor "PB + Pantone")."""
+        return papel_do_catalogo(texto, self.cat) if self.papel else cor_do_catalogo(texto, self.cat)
 
     def comp_sig(self, valores: List[str]) -> Any:
         sigs = [self.valor_sig(v) for v in valores]
@@ -215,7 +247,7 @@ def _patch_memo(
         hits.append(key)
         if key is None:
             continue
-        tokens.setdefault(key, []).extend(split_component_values(hit.value))
+        tokens.setdefault(key, []).extend(split_component_values(hit.value, tipo.conhecido))
         if key not in prefixos and hit.value:
             pos = line.rfind(hit.value)
             if pos > 0:

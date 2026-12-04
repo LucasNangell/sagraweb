@@ -24,7 +24,7 @@ import threading
 import time
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -330,12 +330,39 @@ COMPONENTE_VALORES_SEP = " + "
 _VALORES_SEP_RE = re.compile(r"\s*;\s*|\s+\+\s*|\s*\+\s+")
 
 
-def split_component_values(value: Any) -> List[str]:
-    """Valores (variações) de um componente numa linha do memo, na ordem em que aparecem."""
+def split_component_values(value: Any, conhecido: Optional[Callable[[str], bool]] = None) -> List[str]:
+    """Valores (variações) de um componente numa linha do memo, na ordem em que aparecem.
+
+    ``conhecido``: diz se um texto é um item do catálogo. Partes vizinhas cuja junção com
+    " + " é um item do catálogo (a cor "PB + Pantone") ficam juntas — não são duas variações.
+    """
     text = str(value or "").strip()
     if not text:
         return []
-    return [p.strip() for p in _VALORES_SEP_RE.split(text) if p.strip()]
+    partes = [p.strip() for p in _VALORES_SEP_RE.split(text) if p.strip()]
+    if conhecido is None or len(partes) < 2:
+        return partes
+    out: List[str] = []
+    i = 0
+    while i < len(partes):
+        fim = i + 1
+        for j in range(len(partes), i + 1, -1):  # a junção mais longa primeiro
+            if conhecido(COMPONENTE_VALORES_SEP.join(partes[i:j])):
+                fim = j
+                break
+        out.append(COMPONENTE_VALORES_SEP.join(partes[i:fim]))
+        i = fim
+    return out
+
+
+def cor_do_catalogo(text: Any, catalogs: "LegacyCatalogs") -> bool:
+    """O texto, sem a impressão N/M, é uma cor do catálogo."""
+    resto = _IMPRESSAO_RE.sub(" ", _POLIC_BARRA_RE.sub("policromia", str(text or "")))
+    return bool(catalogs.cor_canonica(" ".join(resto.split())))
+
+
+def papel_do_catalogo(text: Any, catalogs: "LegacyCatalogs") -> bool:
+    return bool(catalogs.papel_canonico(str(text or "").strip()))
 
 
 def lote_papel_value(lote: Dict[str, Any]) -> str:
@@ -541,10 +568,10 @@ def techspec_from_legacy(
             # "CF 250g + AP 90g" (ou "; ") → um lote por variação; papel e cor pareados pela ordem.
             papel_vals: List[Optional[str]] = []
             for v in papeis:
-                papel_vals.extend(split_component_values(v) or [None])
+                papel_vals.extend(split_component_values(v, lambda t: papel_do_catalogo(t, cat)) or [None])
             cores_vals: List[Optional[str]] = []
             for v in cores:
-                cores_vals.extend(split_component_values(v) or [None])
+                cores_vals.extend(split_component_values(v, lambda t: cor_do_catalogo(t, cat)) or [None])
             for lidx in range(1, max(len(papel_vals), len(cores_vals)) + 1):
                 pv = papel_vals[min(lidx, len(papel_vals)) - 1]
                 lote = _new_lote(f"legado-{idx}-{lidx}")

@@ -62,7 +62,7 @@ def test_os_nova_uma_linha_por_componente_e_variacoes_com_mais():
         "PapelLink": "Diversos",
         "PapelDescricao": "Capa: Couché Fosco 250gr\r\nMiolo: ap 75gr AA + Couché Fosco 115gr B\r\nEncarte: Opaline 120gr",
         "Cores": "Diversas",
-        "CoresDescricao": "Capa: Policromia 4/0\r\nMiolo: Preto 1/1 + Policromia 4/4\r\nEncarte: Pantone 2/0",
+        "CoresDescricao": "Capa: Policromia\r\nMiolo: Preto + Policromia\r\nEncarte: Pantone",
     }
 
 
@@ -75,13 +75,40 @@ def test_papel_e_cor_unicos_sem_descricao():
     assert (r["PapelLink"], r["PapelDescricao"], r["Cores"], r["CoresDescricao"]) == ("ap 90gr", None, "Preto", None)
 
 
-def test_cor_unica_com_impressoes_diferentes_especifica_os_componentes():
+def test_impressao_e_so_da_web_nunca_vai_ao_access():
+    """Mesma cor com impressões diferentes = uma cor só no Access (sem "4/0", "4/4")."""
     r = gerar(spec(
         comp("Capa", "CAPA", lote("Couché Fosco 250gr", "Policromia", "4/0")),
         comp("Miolo", "MIOLO", lote("Couché Fosco 115gr B", "Policromia", "4/4")),
     ))
-    assert r["Cores"] == "Policromia"
-    assert r["CoresDescricao"] == "Capa: Policromia 4/0\r\nMiolo: Policromia 4/4"
+    assert (r["Cores"], r["CoresDescricao"]) == ("Policromia", None)
+
+
+def test_mudar_so_a_impressao_nao_mexe_nas_cores():
+    atual = {"PapelLink": "Diversos", "PapelDescricao": "Capa: CF 250g\r\nMiolo: AP 90g",
+             "Cores": "Diversas", "CoresDescricao": "Capa: Policromia/0\r\nMiolo: PB"}
+    aberta = spec(comp("Capa", "CAPA", lote("Couché Fosco 250gr", "Policromia", "4/0")),
+                  comp("Miolo", "MIOLO", lote("ap 90gr", "Preto", "1/1")))
+    nova = copy.deepcopy(aberta)
+    nova["componentes"][0]["lotes"][0]["impressao"] = "4/4"
+    nova["componentes"][1]["lotes"][0]["impressao"] = "1/0"
+    r = gerar(nova, antes=aberta, atual=atual)
+    assert (r["Cores"], r["CoresDescricao"]) == ("Diversas", "Capa: Policromia/0\r\nMiolo: PB")
+
+
+def test_cor_do_catalogo_com_mais_no_nome_e_uma_cor_so():
+    cat = LegacyCatalogs.build(["ap 90gr", "Couché Fosco 250gr"], ["Policromia", "Preto", "Pantone", "PB + Pantone"])
+    atual = {"PapelLink": "Diversos", "PapelDescricao": "Capa: CF 250g\r\nMiolo: AP 90g",
+             "Cores": "Diversas", "CoresDescricao": "Capa: Policromia frente\r\nMiolo: PB + Pantone 1/1"}
+    lido = techspec_from_legacy(atual, catalogs=cat).techspec
+    miolo = [c for c in lido["componentes"] if c["tipo"] == "MIOLO"][0]
+    assert [l["cores_link"] for l in miolo["lotes"]] == ["PB + Pantone"]
+    aberta = spec(comp("Capa", "CAPA", lote("Couché Fosco 250gr", "Policromia", "4/0")),
+                  comp("Miolo", "MIOLO", lote("ap 90gr", "Preto", "1/1")))
+    nova = copy.deepcopy(aberta)
+    nova["componentes"][1]["lotes"][0].update(cores_link="PB + Pantone", impressao="1/1")
+    r = build_legacy_descricoes(nova, antes=aberta, atual={**atual, "CoresDescricao": "Capa: Policromia frente\r\nMiolo: PB"}, catalogs=cat)
+    assert r["CoresDescricao"] == "Capa: Policromia frente\r\nMiolo: PB + Pantone"
 
 
 def test_componentes_na_ordem_capa_miolo_encarte():
@@ -155,7 +182,7 @@ def test_nova_variacao_mantem_a_grafia_do_access():
     # "CF 250g " (com o espaço final), "Ap 75g" e "PB" ficam como o usuário do Access escreveu.
     assert r["PapelDescricao"] == "Capa: CF 250g \r\nMiolo: Ap 75g + Opaline 120gr"
     assert r["Cores"] == "Diversas"
-    assert r["CoresDescricao"] == "Capa: Policromia\r\nMiolo: PB + Pantone 2/0"
+    assert r["CoresDescricao"] == "Capa: Policromia\r\nMiolo: PB + Pantone"
 
 
 def test_variacao_que_a_web_nao_detalha_continua_no_texto():
@@ -165,7 +192,7 @@ def test_variacao_que_a_web_nao_detalha_continua_no_texto():
     _miolo(novo)["lotes"].append(lote("Opaline 120gr", "Pantone", "2/0"))
     r = gerar(novo, antes=antes, atual=atual)
     assert r["PapelDescricao"] == "Capa Supremo 300g\r\nMiolo: AP 120g + 1 folha CF 170g + Opaline 120gr"
-    assert r["CoresDescricao"] == "Capa Policromia 4/0\r\nMiolo PB Frente + 1 página Cor + Pantone 2/0"
+    assert r["CoresDescricao"] == "Capa Policromia 4/0\r\nMiolo PB Frente + 1 página Cor + Pantone"
 
 
 def test_rotulo_e_anotacao_do_access_ficam_quando_outro_componente_muda():
@@ -175,7 +202,7 @@ def test_rotulo_e_anotacao_do_access_ficam_quando_outro_componente_muda():
     for l in _miolo(novo)["lotes"]:
         l.update(cores_link="Pantone", cores_desc="", impressao="2/0")
     r = gerar(novo, antes=antes, atual=atual)
-    assert r["CoresDescricao"] == "1ª e 4ª capa: Policromina\r\nMiolo: Pantone 2/0"
+    assert r["CoresDescricao"] == "1ª e 4ª capa: Policromina\r\nMiolo: Pantone"
 
 
 def test_componente_removido_sai_do_texto():
@@ -219,7 +246,7 @@ def test_cor_so_em_texto_livre_mantem_diversas():
         l.update(cores_link="Pantone", cores_desc="", impressao="2/0")
     r = gerar(novo, antes=antes, atual=atual)
     assert r["Cores"] == "Diversas"
-    assert r["CoresDescricao"] == "1º, 3º e 4º capas em Policromia\r\nMiolo: Pantone 2/0"
+    assert r["CoresDescricao"] == "1º, 3º e 4º capas em Policromia\r\nMiolo: Pantone"
 
 
 def test_papel_so_no_texto_salvar_sem_mudar_mantem_diversos():
@@ -256,8 +283,9 @@ def test_texto_gerado_relido_volta_aos_mesmos_componentes():
     r = gerar(novo)
     relido = techspec_from_legacy(r, catalogs=CAT).techspec
     miolo = _miolo(relido)
-    assert [(l["papel_link"], l["cores_link"], l["impressao"]) for l in miolo["lotes"]] == [
-        ("ap 75gr AA", "Preto", "1/1"), ("Couché Fosco 115gr B", "Policromia", "4/4"),
+    # A impressão não vai ao Access: relido, volta papel e cor de cada variação.
+    assert [(l["papel_link"], l["cores_link"]) for l in miolo["lotes"]] == [
+        ("ap 75gr AA", "Preto"), ("Couché Fosco 115gr B", "Policromia"),
     ]
 
 

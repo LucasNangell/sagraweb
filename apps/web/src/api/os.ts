@@ -943,6 +943,11 @@ export interface SaveOsPayload {
   Mult4?: boolean;
   /** Ausente = não altera as mídias da OS (tabMidiaDigital). */
   MidiaDigital?: { tipos: string[]; descricao: string | null } | null;
+  /**
+   * Especificação como o editor a abriu (só em edição). Não é gravada: o backend compara
+   * com `TechSpec` para reescrever no PapelDescricao/CoresDescricao só o que o usuário mudou.
+   */
+  TechSpecOriginal?: SaveOsPayload["TechSpec"];
   TechSpec?: {
     version?: number;
     acabamentosGerais?: Array<{

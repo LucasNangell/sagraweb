@@ -324,6 +324,20 @@ def parse_cores_value(value: Any, catalogs: LegacyCatalogs) -> Dict[str, Any]:
     return out
 
 
+# Variações de um componente na mesma linha do memo. O Access escreve "AP 120g + 1 folha CF 170g"
+# / "PB + cor especial"; a Web antiga gravava "A; B". "+" entre números ("4+4") não separa.
+COMPONENTE_VALORES_SEP = " + "
+_VALORES_SEP_RE = re.compile(r"\s*;\s*|\s+\+\s*|\s*\+\s+")
+
+
+def split_component_values(value: Any) -> List[str]:
+    """Valores (variações) de um componente numa linha do memo, na ordem em que aparecem."""
+    text = str(value or "").strip()
+    if not text:
+        return []
+    return [p.strip() for p in _VALORES_SEP_RE.split(text) if p.strip()]
+
+
 def lote_papel_value(lote: Dict[str, Any]) -> str:
     link = str(lote.get("papel_link") or "").strip()
     if link and not is_diversos(link):
@@ -524,17 +538,21 @@ def techspec_from_legacy(
             lotes: List[Dict[str, Any]] = []
             papeis = [v for v in papel_by.get(key, []) if v] or [None]
             cores = [v for v in cores_by.get(key, []) if v] or [None]
-            # "CF 250g; AP 90g" → um lote por papel.
+            # "CF 250g + AP 90g" (ou "; ") → um lote por variação; papel e cor pareados pela ordem.
             papel_vals: List[Optional[str]] = []
             for v in papeis:
-                papel_vals.extend([p.strip() for p in v.split(";") if p.strip()] if v else [None])
-            for lidx, pv in enumerate(papel_vals, start=1):
+                papel_vals.extend(split_component_values(v) or [None])
+            cores_vals: List[Optional[str]] = []
+            for v in cores:
+                cores_vals.extend(split_component_values(v) or [None])
+            for lidx in range(1, max(len(papel_vals), len(cores_vals)) + 1):
+                pv = papel_vals[min(lidx, len(papel_vals)) - 1]
                 lote = _new_lote(f"legado-{idx}-{lidx}")
                 if pv:
                     lote.update(parse_papel_value(pv, cat))
                 else:
                     lote.update(fallback_papel)
-                cv = cores[min(lidx, len(cores)) - 1]
+                cv = cores_vals[min(lidx, len(cores_vals)) - 1]
                 cparsed = parse_cores_value(cv, cat) if cv else fallback_cores
                 lote.update({k: v for k, v in cparsed.items() if k != "frente_verso"})
                 # F/V do Access é da OS inteira; a capa só herda quando é o único componente.

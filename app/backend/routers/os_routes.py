@@ -219,7 +219,43 @@ class TechSpecPayload(BaseModel):
     acabamentosGerais: List[TechSpecAcabamentoPayload] = Field(default_factory=list)
 
 
-def _apply_legacy_detalhes(data: "SaveOSRequest", old_det: Optional[dict]) -> None:
+def _apply_legacy_descricoes(
+    data: "SaveOSRequest", old_det: Optional[dict], nro: Optional[int], ano: Optional[int]
+) -> None:
+    """PapelDescricao/CoresDescricao por componente no padrão do Access (flag legacy_descricoes).
+
+    Edição: compara ``TechSpec`` com ``TechSpecOriginal`` (como o editor abriu a OS) e só a
+    linha do componente que o usuário mudou é reescrita no texto gravado. Sem
+    ``TechSpecOriginal`` (cliente antigo/outra origem) não mexe em nada. Qualquer falha mantém
+    o que veio da tela (o save nunca é bloqueado).
+    """
+    if not data.TechSpec or not data.TechSpec.componentes:
+        return
+    if old_det and data.TechSpecOriginal is None:
+        return
+    try:
+        from services.os_legacy_descricoes import CAMPOS_DESCRICOES, build_legacy_descricoes
+        from services.os_legacy_parse import load_legacy_catalogs
+
+        antes = data.TechSpecOriginal if old_det else None
+        base = old_det or {c: getattr(data, c, None) for c in CAMPOS_DESCRICOES}
+        campos = build_legacy_descricoes(
+            data.TechSpec, antes=antes, atual=base, catalogs=load_legacy_catalogs()
+        )
+    except Exception:
+        logger.exception("Descrições legadas OS %s/%s: falha; mantendo o que veio da tela", nro, ano)
+        return
+    for campo, valor in campos.items():
+        if valor is not None:
+            setattr(data, campo, valor)
+
+
+def _apply_legacy_detalhes(
+    data: "SaveOSRequest",
+    old_det: Optional[dict],
+    nro: Optional[int] = None,
+    ano: Optional[int] = None,
+) -> None:
     """Gera papel/cores/acabamentos legados (padrão Access) e normaliza memos para CRLF."""
     from config_manager import config_manager
     from services.os_legacy_format import legacy_detalhes_updates
@@ -244,6 +280,8 @@ def _apply_legacy_detalhes(data: "SaveOSRequest", old_det: Optional[dict]) -> No
     )
     for field, value in updates.items():
         setattr(data, field, value)
+    if not enabled and config_manager.is_legacy_descricoes():
+        _apply_legacy_descricoes(data, old_det, nro, ano)
 
 
 class ProtocoloEntregaPayload(BaseModel):
@@ -462,6 +500,9 @@ class SaveOSRequest(BaseModel):
 
     Calculos: Optional[CalculosPayload] = None
     TechSpec: Optional[TechSpecPayload] = None
+    # Especificação como o editor abriu a OS (só em edição; não é gravada): base para
+    # reescrever no PapelDescricao/CoresDescricao apenas o componente que o usuário mudou.
+    TechSpecOriginal: Optional[TechSpecPayload] = None
     MidiaDigital: Optional[MidiaDigitalPayload] = None
 
 
@@ -990,7 +1031,12 @@ def save_os(data: SaveOSRequest, request: Request):
             ))
 
         # --- PAPEL / CORES / ACABAMENTOS NO PADRÃO DO ACCESS ---
-        _apply_legacy_detalhes(data, old_det if isinstance(old_det, dict) else None)
+        _apply_legacy_detalhes(
+            data,
+            old_det if isinstance(old_det, dict) else None,
+            final_id if is_update else None,
+            current_year if is_update else None,
+        )
 
         # --- CAMPOS TAB DETALHES ---
         calc_fields = compute_detalhes_calc_fields(

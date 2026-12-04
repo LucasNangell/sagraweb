@@ -427,3 +427,32 @@ describe("nota de repetição ao duplicar", () => {
     );
   });
 });
+
+describe("especificação de abertura (TechSpecOriginal)", () => {
+  const aberta = {
+    version: 1 as const,
+    componentes: [],
+    acabamentosGerais: [],
+  };
+
+  it("edição envia como a OS foi aberta, sem alterar", () => {
+    const payload = formToSavePayload(
+      createEmptyGerenciaForm(),
+      { ano: "2026", id: "120" },
+      "1234",
+      undefined,
+      null,
+      { techSpecOriginal: aberta },
+    );
+    expect(payload.TechSpecOriginal).toBe(aberta);
+  });
+
+  it("OS nova ou duplicada não envia", () => {
+    for (const params of [{ action: "new" as const }, { ano: "2026", id: "120", action: "duplicate" as const }]) {
+      const payload = formToSavePayload(createEmptyGerenciaForm(), params, "1234", undefined, null, {
+        techSpecOriginal: aberta,
+      });
+      expect(payload).not.toHaveProperty("TechSpecOriginal");
+    }
+  });
+});

@@ -23,6 +23,7 @@ from __future__ import annotations
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from services.os_legacy_parse import (
+    COMPONENTE_VALORES_SEP,
     CORES_DIVERSAS,
     CRLF,
     DEFAULT_CATALOGS,
@@ -39,6 +40,7 @@ from services.os_legacy_parse import (
     parse_cores_value,
     parse_impressao,
     parse_papel_value,
+    split_component_values,
     split_labeled_lines,
     split_memo_lines,
     techspec_from_legacy,
@@ -310,12 +312,23 @@ def _cores_entries(spec: Dict[str, Any], cat: LegacyCatalogs) -> Dict[str, List[
     return out
 
 
+def _cores_diferem_por_componente(textos_por_comp: Sequence[Tuple[Dict[str, Any], List[str]]]) -> bool:
+    """Componentes nomeados com cor/impressão diferentes ("Capa: Policromia 4/0" x "Miolo:
+    Policromia 4/4"). Com uma cor só, o Access escreve uma linha por componente nesse caso."""
+    assinaturas = {
+        tuple(norm_key(t) for t in ts)
+        for comp, ts in textos_por_comp
+        if ts and not _is_generico(comp)
+    }
+    return len(assinaturas) > 1
+
+
 def _cores_sig_match(atual_spec: Dict[str, Any], spec: Dict[str, Any], cat: LegacyCatalogs) -> bool:
     old = _cores_entries(atual_spec, cat)
     new = _cores_entries(spec, cat)
     old_set = {c for es in old.values() for c, _ in es}
     new_set = {c for es in new.values() for c, _ in es}
-    if len(old_set) == 1 and old_set == new_set and len(old) <= 1:
+    if len(old_set) == 1 and old_set == new_set and len(old) <= 1 and not _impressoes_por_componente(new):
         # Access com uma cor só para a OS: impressões por componente não estão no texto.
         return True
     if set(old) != set(new):
@@ -328,6 +341,13 @@ def _cores_sig_match(atual_spec: Dict[str, Any], spec: Dict[str, Any], cat: Lega
             if c_old != c_new or (i_old and i_old != i_new):
                 return False
     return True
+
+
+def _impressoes_por_componente(entries: Dict[str, List[Tuple[str, str]]]) -> bool:
+    """A Web tem impressões diferentes entre componentes (texto do Access sem linhas não as tem)."""
+    if len(entries) < 2:
+        return False
+    return len({tuple(i for _, i in es) for es in entries.values()}) > 1
 
 
 def _same_obs(entrada_memo: Any, atual_memo: Any, labels: Sequence[str]) -> bool:
@@ -383,7 +403,7 @@ def build_legacy_detalhes(
         com_papel = [(c, ps) for c, ps in papeis_por_comp if ps]
         atual_map = _labeled_map(
             atual.get("PapelDescricao"), labels,
-            lambda ln: (ln.raw, {papel_key(v) for v in ln.value.split(";") if v.strip()}),
+            lambda ln: (ln.raw, {papel_key(v) for v in split_component_values(ln.value)}),
         )
         for comp, ps in com_papel:
             reuse = None
@@ -394,9 +414,9 @@ def build_legacy_detalhes(
             if reuse is not None:
                 papel_lines.append(reuse)
             elif _is_generico(comp) or (len(com_papel) == 1 and not nomeados):
-                papel_lines.append("; ".join(ps))
+                papel_lines.append(COMPONENTE_VALORES_SEP.join(ps))
             else:
-                papel_lines.append(f"{componente_label(comp)}: {'; '.join(ps)}")
+                papel_lines.append(f"{componente_label(comp)}: {COMPONENTE_VALORES_SEP.join(ps)}")
         if papel_link is not None and len(todos_papeis) == 1 and not papel_lines:
             papel_lines.append(todos_papeis[0])
     if papel_link is None:
@@ -424,7 +444,9 @@ def build_legacy_detalhes(
         entrada.get("CoresDescricao", atual.get("CoresDescricao")), labels, cores_value_keys
     )
     cores_lines: List[str] = []
-    precisa_linhas = cores_link == CORES_DIVERSAS or (len(impressoes) > 1 and len(nomeados) > 1)
+    precisa_linhas = cores_link == CORES_DIVERSAS or (
+        len(nomeados) > 1 and _cores_diferem_por_componente(textos_por_comp)
+    )
     if cores_link is not None and precisa_linhas:
         com_cor = [(c, ts) for c, ts in textos_por_comp if ts]
 
@@ -434,7 +456,7 @@ def build_legacy_detalhes(
 
         atual_map = _labeled_map(
             atual.get("CoresDescricao"), labels,
-            lambda ln: (ln.raw, [_cores_sig(v) for v in ln.value.split(";") if v.strip()]),
+            lambda ln: (ln.raw, [_cores_sig(v) for v in split_component_values(ln.value)]),
         )
         for comp, ts in com_cor:
             reuse = None
@@ -448,9 +470,9 @@ def build_legacy_detalhes(
             if reuse is not None:
                 cores_lines.append(reuse)
             elif _is_generico(comp) or not nomeados:
-                cores_lines.append("; ".join(ts))
+                cores_lines.append(COMPONENTE_VALORES_SEP.join(ts))
             else:
-                cores_lines.append(f"{componente_label(comp)}: {'; '.join(ts)}")
+                cores_lines.append(f"{componente_label(comp)}: {COMPONENTE_VALORES_SEP.join(ts)}")
     if cores_link is None:
         out["Cores"] = None
         out["CoresDescricao"] = None

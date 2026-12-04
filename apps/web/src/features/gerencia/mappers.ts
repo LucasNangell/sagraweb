@@ -46,7 +46,7 @@ export function formToSavePayload(
   ponto: string,
   techSpec?: TechSpec,
   setorAndamento?: string | null,
-  options: { includeMidia?: boolean } = {},
+  options: { includeMidia?: boolean; techSpecOriginal?: TechSpec | null } = {},
 ): SaveOsPayload {
   const isEdit = isGerenciaEditMode(params);
   const spec = ensureGenericoComponentes(
@@ -145,6 +145,9 @@ export function formToSavePayload(
     },
 
     TechSpec: spec,
+    ...(isEdit && options.techSpecOriginal
+      ? { TechSpecOriginal: options.techSpecOriginal }
+      : {}),
 
     PontoUsuario: ponto,
     ...(isEdit

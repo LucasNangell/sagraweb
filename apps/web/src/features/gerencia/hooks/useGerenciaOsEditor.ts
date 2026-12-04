@@ -605,7 +605,8 @@ export function useGerenciaOsEditor({
         ponto,
         safeSpec,
         setorAndamento,
-        { includeMidia: midiaCarregada },
+        // Como a OS foi aberta: o backend só reescreve nas descrições do Access o que mudou.
+        { includeMidia: midiaCarregada, techSpecOriginal: techSpecSnapshot },
       );
       const result = await saveOs(payload);
       if (result.status === "ok") {
@@ -626,7 +627,7 @@ export function useGerenciaOsEditor({
     } finally {
       setSaving(false);
     }
-  }, [applyLoadedState, aux.formatos, form, midiaCarregada, ponto, search, techSpec, validateForSave]);
+  }, [applyLoadedState, aux.formatos, form, midiaCarregada, ponto, search, techSpec, techSpecSnapshot, validateForSave]);
 
   return {
     form,

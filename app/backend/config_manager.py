@@ -46,6 +46,9 @@ DEFAULT_CONFIG = {
     "sync_andamentos_enabled": False,
     # Papel/cores/acabamentos legados gerados no backend a partir dos componentes (padrão Access).
     "legacy_format_v2": False,
+    # Só PapelDescricao/CoresDescricao (+ PapelLink/Cores) no padrão do Access, editando o texto
+    # no lugar (services/os_legacy_descricoes.py). Ignorado quando legacy_format_v2 está ligado.
+    "legacy_descricoes": False,
     "server_host": "10.1.1.73",
     "server_port": 8050,
     "api_external_url": "http://127.0.0.1:8050",
@@ -113,6 +116,7 @@ DOTENV_BOOL_KEYS = {
     "sync_andamentos_enabled": "SYNC_ANDAMENTOS_ENABLED",
     "mdb_sync_async_enabled": "MDB_SYNC_ASYNC_ENABLED",
     "legacy_format_v2": "LEGACY_FORMAT_V2",
+    "legacy_descricoes": "LEGACY_DESCRICOES",
 }
 
 
@@ -233,6 +237,10 @@ class ConfigManager:
     def is_legacy_format_v2(self) -> bool:
         """True = PapelLink/Cores/descrições/DescAcabamento gerados no backend a partir do TechSpec."""
         return _parse_bool(self.get("legacy_format_v2"), default=False)
+
+    def is_legacy_descricoes(self) -> bool:
+        """True = PapelDescricao/CoresDescricao por componente ("Capa: ...") no padrão do Access."""
+        return _parse_bool(self.get("legacy_descricoes"), default=False)
 
     def is_mdb_write_enabled(self) -> bool:
         """Dual-write para Access — desligado quando MYSQL_ONLY=true."""

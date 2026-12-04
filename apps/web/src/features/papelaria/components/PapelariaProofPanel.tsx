@@ -104,6 +104,7 @@ type Props = {
   /** PDF Digital de imposição na pasta Sefoc (quando não há job ativo). */
   folderImposicaoPdfUrl?: string | null;
   folderImposicaoLabel?: string | null;
+  preferFolderImposicao?: boolean;
   onCancelJob?: (jobId: number) => void;
   cancelPending?: boolean;
   onApproveProva?: (jobId: number) => void;
@@ -185,6 +186,7 @@ export function PapelariaProofPanel({
   folderProofLabel = null,
   folderImposicaoPdfUrl = null,
   folderImposicaoLabel = null,
+  preferFolderImposicao = false,
   onCancelJob,
   cancelPending = false,
   onApproveProva,
@@ -354,7 +356,7 @@ export function PapelariaProofPanel({
     provaStatus?.phase === "approved" &&
     (provaStatus.versao == null || versaoExibida == null || provaStatus.versao === versaoExibida);
   const jobImposicaoPdfUrl =
-    readyImposicaoPdf && activeJob
+    readyImposicaoPdf && activeJob && !preferFolderImposicao
       ? papelariaJobFileUrl(activeJob.id, "pdf")
       : "";
   const imposicaoPdfUrl = jobImposicaoPdfUrl || folderImposicaoPdfUrl || "";

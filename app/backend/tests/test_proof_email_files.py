@@ -91,6 +91,27 @@ class TestListProofPdfFiles:
         assert result["imposicao_suggested"] == "Digital/06225_Digit_10Up_A3.pdf"
         assert {f["name"] for f in result["files"]} == {"prova.pdf"}
 
+    def test_offset_suggested_is_latest_and_independent_of_digital(self, monkeypatch, tmp_path):
+        from services import proof_files_service as svc
+
+        sefoc = tmp_path / "Sefoc"
+        offset = sefoc / "Offset"
+        digital = sefoc / "Digital"
+        offset.mkdir(parents=True)
+        digital.mkdir()
+        older = offset / "antigo.pdf"
+        newer = offset / "novo.pdf"
+        older.write_bytes(b"%PDF-old")
+        newer.write_bytes(b"%PDF-new")
+        (digital / "digital.pdf").write_bytes(b"%PDF-digital")
+        os.utime(older, (1_700_000_000, 1_700_000_000))
+        os.utime(newer, (1_800_000_000, 1_800_000_000))
+        monkeypatch.setattr(svc, "_sefoc_dir", lambda _a, _o: str(sefoc))
+
+        result = svc.list_proof_pdf_files(2026, 6225)
+        assert result["imposicao_offset_suggested"] == "Offset/novo.pdf"
+        assert result["imposicao_suggested"] == "Digital/digital.pdf"
+
     def test_suggested_prefers_highest_prova_sefoc_over_mtime(self, monkeypatch, tmp_path):
         from services import proof_files_service as svc
 

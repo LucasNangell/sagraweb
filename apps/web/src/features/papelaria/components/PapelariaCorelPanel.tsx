@@ -155,6 +155,7 @@ type Props = {
   /** Reserva o formulário para o host, mesmo antes do elemento existir. */
   dockForm?: boolean;
   onImposicaoPdfChange?: (url: string | null) => void;
+  onImposicaoOffsetPdfChange?: (url: string | null) => void;
 };
 
 function buildPreviaTextual(
@@ -221,6 +222,7 @@ export function PapelariaCorelPanel({
   formHost = null,
   dockForm = false,
   onImposicaoPdfChange,
+  onImposicaoOffsetPdfChange,
 }: Props) {
   const anoNum = osAno ? parseInt(osAno, 10) : NaN;
   const nroNum = osId ? parseInt(osId, 10) : NaN;
@@ -1865,7 +1867,8 @@ export function PapelariaCorelPanel({
   const hasFolderProof = (proofFilesQuery.data?.files.length ?? 0) > 0;
   const folderImposicaoName =
     proofFilesQuery.data?.imposicao_suggested ?? null;
-  const hasFolderImposicao = Boolean(folderImposicaoName);
+  const folderOffsetName = proofFilesQuery.data?.imposicao_offset_suggested ?? null;
+  const hasFolderImposicao = Boolean(folderImposicaoName || folderOffsetName);
   const hasJobProof = Boolean(
     activeJob &&
       activeJob.status === "completed" &&
@@ -1887,16 +1890,23 @@ export function PapelariaCorelPanel({
     isWaitingImposicaoApogee(activeJob) || Boolean(listWaitingApogeeJob);
   // PDF já na Digital encerra o loading visual / pipeline, mesmo se o job
   // ainda não foi atualizado pelo poll.
-  const waitingApogee = waitingApogeeRaw && !hasFolderImposicao;
+  const waitingApogee = waitingApogeeRaw && !folderImposicaoName;
   const hasImposicaoPdf = hasJobImposicaoPdf || hasFolderImposicao;
   const folderProofPdfUrl =
     hasOs && folderProofName
       ? emailProofFileUrl(anoNum, nroNum, folderProofName)
       : null;
+  const folderOffsetPdfUrl = hasOs && folderOffsetName
+    ? emailProofFileUrl(anoNum, nroNum, folderOffsetName)
+    : null;
   const folderImposicaoPdfUrl =
     hasOs && folderImposicaoName
       ? emailProofFileUrl(anoNum, nroNum, folderImposicaoName)
       : null;
+  const preferOffset = Boolean(
+    folderOffsetPdfUrl &&
+    contextQuery.data?.andamento?.situacao?.trim().toLocaleLowerCase("pt-BR") === "aguard. juntada",
+  );
 
   const imposicaoPdfUrl = hasJobImposicaoPdf && activeJob
     ? papelariaJobFileUrl(activeJob.id, "pdf")
@@ -1905,6 +1915,11 @@ export function PapelariaCorelPanel({
     onImposicaoPdfChange?.(imposicaoPdfUrl);
     return () => onImposicaoPdfChange?.(null);
   }, [imposicaoPdfUrl, onImposicaoPdfChange]);
+
+  useEffect(() => {
+    onImposicaoOffsetPdfChange?.(folderOffsetPdfUrl);
+    return () => onImposicaoOffsetPdfChange?.(null);
+  }, [folderOffsetPdfUrl, onImposicaoOffsetPdfChange]);
 
   useEffect(() => {
     if (viewMode !== "imposicao") return;
@@ -2412,8 +2427,9 @@ export function PapelariaCorelPanel({
             onViewModeChange={setViewMode}
             folderProofPdfUrl={folderProofPdfUrl}
             folderProofLabel={folderProofName}
-            folderImposicaoPdfUrl={folderImposicaoPdfUrl}
-            folderImposicaoLabel={folderImposicaoName}
+            folderImposicaoPdfUrl={preferOffset ? folderOffsetPdfUrl : folderImposicaoPdfUrl || folderOffsetPdfUrl}
+            folderImposicaoLabel={preferOffset ? folderOffsetName : folderImposicaoName || folderOffsetName}
+            preferFolderImposicao={preferOffset}
             onCancelJob={handleCancelJob}
             cancelPending={cancelJobMutation.isPending}
             onApproveProva={handleApproveProva}

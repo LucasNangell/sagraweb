@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const searchRow = {
   nr_os: 6100,
@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   add: vi.fn(async () => ({})),
   history: vi.fn(async () => [{ CodStatus: "2", SituacaoLink: "Em execução" }]),
   size: { width: 595.2756, height: 841.8898 },
+  situacao: "Em execução",
+  pdf: vi.fn(),
 }));
 
 vi.mock("@/api/os", () => ({
@@ -28,10 +30,13 @@ vi.mock("@/features/auth/authStore", () => ({
 }));
 vi.mock("pdfjs-dist", () => ({
   GlobalWorkerOptions: { workerSrc: "" },
-  getDocument: () => ({
+  getDocument: (options: { url: string }) => {
+    mocks.pdf(options.url);
+    return {
     promise: Promise.resolve({ getPage: async () => ({ getViewport: () => mocks.size }) }),
     destroy: vi.fn(),
-  }),
+    };
+  },
 }));
 
 vi.mock("@/api/hooks/useOsHistory", () => ({
@@ -49,7 +54,7 @@ vi.mock("@/api/hooks/useOsHistory", () => ({
       },
       {
         CodStatus: "2",
-        SituacaoLink: "Em execução",
+        SituacaoLink: mocks.situacao,
         SetorLink: "SEFOC",
         Data: "2026-11-18",
         Ponto: "918713",
@@ -99,18 +104,63 @@ vi.mock("@/features/os/components/OsAndamentoEditor", () => ({
 
 import { PapelariaSpTramitacao } from "./PapelariaSpTramitacao";
 
-function renderTramitacao(row: typeof searchRow | null = searchRow, imposicaoPdfUrl?: string) {
+function renderTramitacao(row: typeof searchRow | null = searchRow, imposicaoPdfUrl?: string, imposicaoOffsetPdfUrl?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <PapelariaSpTramitacao row={row} imposicaoPdfUrl={imposicaoPdfUrl} />
+      <PapelariaSpTramitacao row={row} imposicaoPdfUrl={imposicaoPdfUrl} imposicaoOffsetPdfUrl={imposicaoOffsetPdfUrl} />
     </QueryClientProvider>,
   );
 }
 
 describe("PapelariaSpTramitacao layout fixo", () => {
+  beforeEach(() => {
+    mocks.situacao = "Em execução";
+    mocks.add.mockClear();
+    mocks.pdf.mockClear();
+    mocks.history.mockReset();
+    mocks.history.mockResolvedValue([{ CodStatus: "2", SituacaoLink: "Em execução" }]);
+  });
+
+  it("envia para Gravação quando aguardando juntada e há PDF Offset", async () => {
+    mocks.situacao = "Aguard. Juntada";
+    mocks.history.mockResolvedValue([{ CodStatus: "2", SituacaoLink: "Aguard. Juntada" }]);
+    renderTramitacao(searchRow, "/digital.pdf", "/offset.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "Gravação" }));
+    await waitFor(() => expect(mocks.add).toHaveBeenCalledWith(expect.objectContaining({
+      situacao: "Saída p/", setor: "Gravação", obs: "A4", usuario: "918713",
+    })));
+    expect(mocks.pdf).toHaveBeenCalledWith("/offset.pdf");
+  });
+
+  it("mostra Gravação quando o PDF Offset aparece", () => {
+    mocks.situacao = "Aguard. Juntada";
+    const { rerender } = renderTramitacao(searchRow, "/digital.pdf");
+    expect(screen.queryByRole("button", { name: "Gravação" })).not.toBeInTheDocument();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    rerender(
+      <QueryClientProvider client={client}>
+        <PapelariaSpTramitacao row={searchRow} imposicaoPdfUrl="/digital.pdf" imposicaoOffsetPdfUrl="/offset.pdf" />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Gravação" })).toBeInTheDocument();
+  });
+
+  it("não mostra Gravação se houver apenas PDF Digital", () => {
+    mocks.situacao = "Aguard. Juntada";
+    renderTramitacao(searchRow, "/digital.pdf");
+    expect(screen.queryByRole("button", { name: "Gravação" })).not.toBeInTheDocument();
+  });
+
+  it("não envia para Gravação se a situação tiver mudado", async () => {
+    mocks.situacao = "Aguard. Juntada";
+    renderTramitacao(searchRow, undefined, "/offset.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "Gravação" }));
+    await waitFor(() => expect(mocks.history).toHaveBeenCalled());
+    expect(mocks.add).not.toHaveBeenCalled();
+  });
   it("envia para SIELT com o formato do PDF exibido", async () => {
     mocks.add.mockClear();
     renderTramitacao(searchRow, "/imposicao.pdf");

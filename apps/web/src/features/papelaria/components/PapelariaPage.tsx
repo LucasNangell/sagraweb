@@ -24,6 +24,7 @@ export function PapelariaPage() {
   /** Só preenche o formulário/visualização após clique na lista de SPs. */
   const [selected, setSelected] = useState<OsSearchRow | null>(null);
   const [imposicaoPdfUrl, setImposicaoPdfUrl] = useState<string | null>(null);
+  const [imposicaoOffsetPdfUrl, setImposicaoOffsetPdfUrl] = useState<string | null>(null);
   const [formHost, setFormHost] = useState<HTMLDivElement | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>("lista");
   const [folderBrowserOpen, setFolderBrowserOpen] = useState(false);
@@ -70,6 +71,7 @@ export function PapelariaPage() {
 
   const handleSelect = (row: OsSearchRow) => {
     setImposicaoPdfUrl(null);
+    setImposicaoOffsetPdfUrl(null);
     setPapelariaNavigationContext({
       nr_os: row.nr_os,
       ano: row.ano,
@@ -134,6 +136,7 @@ export function PapelariaPage() {
             <PapelariaSpTramitacao
               row={selected}
               imposicaoPdfUrl={imposicaoPdfUrl}
+              imposicaoOffsetPdfUrl={imposicaoOffsetPdfUrl}
               className="min-h-[220px] min-w-0 flex-1 md:min-h-0 md:flex-[1.4]"
             />
             <div
@@ -156,6 +159,7 @@ export function PapelariaPage() {
             formHost={formHost}
             dockForm
             onImposicaoPdfChange={setImposicaoPdfUrl}
+            onImposicaoOffsetPdfChange={setImposicaoOffsetPdfUrl}
           />
         </div>
       </div>

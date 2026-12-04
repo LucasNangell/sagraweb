@@ -132,6 +132,7 @@ export interface EmailProofFilesResponse {
   /** PDFs Digital/*_Digit_*Up_*.pdf (imposição Apogee), nomes relativos. */
   imposicao_files?: EmailProofFileEntry[];
   imposicao_suggested?: string | null;
+  imposicao_offset_suggested?: string | null;
 }
 
 export interface SaveEmailMhtResult {

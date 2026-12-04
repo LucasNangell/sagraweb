@@ -194,6 +194,7 @@ def list_proof_pdf_files(ano: int, os_id: int) -> dict[str, Any]:
     imposicao_suggested: Optional[str] = None
     best_imposicao_mtime: Optional[tuple[float, str]] = None
     best_digit_mtime: Optional[tuple[float, str]] = None
+    offset_suggested: Optional[tuple[float, str]] = None
 
     if sefoc_path:
         pattern = os.path.join(sefoc_path, "*.pdf")
@@ -265,6 +266,18 @@ def list_proof_pdf_files(ano: int, os_id: int) -> dict[str, Any]:
         elif best_imposicao_mtime is not None:
             imposicao_suggested = best_imposicao_mtime[1]
 
+        offset_dir = os.path.join(sefoc_path, "Offset")
+        for pdf_path in glob.glob(os.path.join(offset_dir, "*.pdf")):
+            if not os.path.isfile(pdf_path):
+                continue
+            try:
+                mtime = os.path.getmtime(pdf_path)
+            except OSError:
+                continue
+            relative = f"Offset/{os.path.basename(pdf_path)}"
+            if offset_suggested is None or mtime > offset_suggested[0]:
+                offset_suggested = (mtime, relative)
+
     files.sort(key=lambda item: item["name"].lower())
     imposicao_files.sort(key=lambda item: item["name"].lower())
 
@@ -275,6 +288,7 @@ def list_proof_pdf_files(ano: int, os_id: int) -> dict[str, Any]:
         "suggested": suggested,
         "imposicao_files": imposicao_files,
         "imposicao_suggested": imposicao_suggested,
+        "imposicao_offset_suggested": offset_suggested[1] if offset_suggested else None,
     }
 
 

@@ -14,6 +14,7 @@ type Props = {
   row: OsSearchRow | null;
   className?: string;
   imposicaoPdfUrl?: string | null;
+  imposicaoOffsetPdfUrl?: string | null;
 };
 
 async function formatoPdf(url: string): Promise<string> {
@@ -39,7 +40,7 @@ async function formatoPdf(url: string): Promise<string> {
   }
 }
 
-export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl }: Props) {
+export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposicaoOffsetPdfUrl }: Props) {
   const historyQuery = useOsHistory(row?.ano ?? null, row?.nr_os ?? null);
   const { addMutation } = useOsHistoryMutations(row?.ano ?? null, row?.nr_os ?? null);
   const lock = useOsEditLock({ ano: row?.ano ?? null, id: row?.nr_os ?? null, origem: "andamento" });
@@ -98,23 +99,25 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl }: Props
   }, [rows, selectedHistory]);
 
   const loading = Boolean(row) && historyQuery.isPending && rows.length === 0;
-  const emExecucao = rows[rows.length - 1]?.SituacaoLink?.trim().toLocaleLowerCase("pt-BR") === "em execução";
-  const enviarSielt = async () => {
-    if (!row || !imposicaoPdfUrl || sendingRef.current || !ponto) return;
+  const situacaoAtual = rows[rows.length - 1]?.SituacaoLink?.trim().toLocaleLowerCase("pt-BR");
+  const setorDestino = situacaoAtual === "em execução" ? "SIELT" : situacaoAtual === "aguard. juntada" ? "Gravação" : null;
+  const pdfDestino = setorDestino === "Gravação" ? imposicaoOffsetPdfUrl : imposicaoPdfUrl;
+  const enviar = async () => {
+    if (!row || !setorDestino || !pdfDestino || sendingRef.current || !ponto) return;
     sendingRef.current = true;
     setSending(true);
     try {
       if (!await lock.acquire()) return;
       const historico = dedupeOsHistoryRows(await fetchOsHistory(row.ano, row.nr_os));
-      if (historico[historico.length - 1]?.SituacaoLink?.trim().toLocaleLowerCase("pt-BR") !== "em execução") {
+      if (historico[historico.length - 1]?.SituacaoLink?.trim().toLocaleLowerCase("pt-BR") !== situacaoAtual) {
         await historyQuery.refetch();
-        throw new Error("A SP não está mais em execução.");
+        throw new Error("A situação da SP mudou. Atualize o andamento antes de enviar.");
       }
-      const formato = await formatoPdf(imposicaoPdfUrl);
-      await addMutation.mutateAsync({ situacao: "Saída p/", setor: "SIELT", obs: formato, usuario: String(ponto), confirm_main_os_target: true });
-      toast.success("SP enviada para SIELT.");
+      const formato = await formatoPdf(pdfDestino);
+      await addMutation.mutateAsync({ situacao: "Saída p/", setor: setorDestino, obs: formato, usuario: String(ponto), confirm_main_os_target: true });
+      toast.success(`SP enviada para ${setorDestino}.`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Falha ao enviar a SP para SIELT.");
+      toast.error(error instanceof Error ? error.message : "Falha ao enviar a SP.");
     } finally {
       await lock.release();
       sendingRef.current = false;
@@ -246,9 +249,9 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl }: Props
             historyRow={selectedHistory}
             onHistoryRowChange={setSelectedHistory}
             onEditingChange={setEditing}
-            extraActions={emExecucao && imposicaoPdfUrl ? (
-              <button type="button" onClick={() => void enviarSielt()} disabled={sending || lock.acquiring || !ponto} className="sagra-btn sagra-btn--update sagra-btn--sm">
-                {sending ? "Enviando…" : "SIELT"}
+            extraActions={setorDestino && pdfDestino ? (
+              <button type="button" onClick={() => void enviar()} disabled={sending || lock.acquiring || !ponto} className="sagra-btn sagra-btn--update sagra-btn--sm">
+                {sending ? "Enviando…" : setorDestino}
               </button>
             ) : null}
             compact

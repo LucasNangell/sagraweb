@@ -120,7 +120,8 @@ def normalize_spa_path(path: str) -> str:
 
 def is_exempt_path(path: str) -> bool:
     lower = path.lower()
-    if lower in ("/health", "/sagra/health"):
+    # /health/live: sonda do watchdog e do iniciar-api (sem sessão, sem DB).
+    if lower in ("/health", "/sagra/health", "/health/live", "/sagra/health/live"):
         return True
     if "client_" in lower:
         return True

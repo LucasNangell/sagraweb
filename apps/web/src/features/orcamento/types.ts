@@ -26,6 +26,8 @@ export interface OrcamentoComponente {
   impressao?: string | null;
   papel_codigo?: string | null;
   papel_nome_os?: string | null;
+  /** Como o papel de Detalhes Técnicos virou insumo: vínculo da aba Custos, aproximação ou escolha manual. */
+  papel_origem?: OrcamentoPapelOrigem | null;
   laminacao: boolean;
   laminacao_fv: boolean;
   espiral: boolean;
@@ -76,6 +78,30 @@ export interface OrcamentoPessoalDetalhe {
   capped?: boolean;
 }
 
+export type OrcamentoPapelOrigem = "vinculo" | "aproximado" | "manual";
+
+export interface OrcamentoPapelVinculo {
+  rotulo: string;
+  origem?: OrcamentoPapelOrigem | string | null;
+  insumo_codigo?: string | null;
+  insumo_especificacao?: string | null;
+  preco_unitario?: number | null;
+}
+
+export interface OrcamentoAcabamentoCusteado {
+  vinculo_id?: number | null;
+  acabamento: string;
+  catalog_id?: number | null;
+  variacao_id?: number | null;
+  insumo_codigo?: string | null;
+  insumo_especificacao?: string | null;
+  regra: string;
+  fator: number;
+  preco_unitario: number;
+  valor: number;
+  cobrado_em_outro_componente?: boolean;
+}
+
 export interface OrcamentoComponenteResultado {
   nome: string;
   tipo: string;
@@ -84,6 +110,9 @@ export interface OrcamentoComponenteResultado {
   cor: boolean;
   papel_codigo?: string | null;
   papel_especificacao?: string | null;
+  papel_vinculo?: OrcamentoPapelVinculo | null;
+  acabamentos_custeados?: OrcamentoAcabamentoCusteado[];
+  custo_vinculos?: number;
   a4_equivalentes: number;
   folhas_matriz: number;
   custo_papel: number;

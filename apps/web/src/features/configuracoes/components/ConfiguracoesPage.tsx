@@ -159,9 +159,15 @@ const TAB_META: Record<
   },
 };
 
-export function ConfiguracoesPage() {
+function isConfigTab(value: string | undefined): value is ConfigTab {
+  return Boolean(value) && Object.prototype.hasOwnProperty.call(TAB_META, value as string);
+}
+
+export function ConfiguracoesPage({ initialTab }: { initialTab?: string } = {}) {
   const permissions = useAuthStore((state) => state.permissions);
-  const [selectedTab, setActiveTab] = useState<ConfigTab>("analise");
+  const [selectedTab, setActiveTab] = useState<ConfigTab>(() =>
+    isConfigTab(initialTab) ? initialTab : "analise",
+  );
   const [openedTabs, setOpenedTabs] = useState<ConfigTab[]>([]);
   const allowedTabs = (Object.keys(TAB_META) as ConfigTab[]).filter(
     (tab) => hasPermission(permissions, "sb_admin_configuracoes") &&

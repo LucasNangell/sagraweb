@@ -1540,7 +1540,7 @@ export function GerenciaCustosSection({
     return (
       <div className="space-y-4">
         {body}
-        <OrcamentoCamposEmbed variant="compact" />
+        <OrcamentoCamposEmbed variant="compact" readOnly />
         <PermissionGate permission="ctx_orcamento">
           <div className="flex justify-end">
             <OrcamentoCotaHeaderButton ano={form.op_ano} osId={form.op_os} />

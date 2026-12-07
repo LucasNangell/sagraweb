@@ -55,6 +55,7 @@ class ComponenteOrcamento(BaseModel):
     impressao: Optional[str] = None
     papel_codigo: Optional[str] = None
     papel_nome_os: Optional[str] = None
+    papel_origem: Optional[str] = None
     laminacao: bool = False
     laminacao_fv: bool = False
     espiral: bool = False

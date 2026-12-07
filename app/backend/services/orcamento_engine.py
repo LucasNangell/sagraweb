@@ -124,6 +124,26 @@ def match_papel(nome: Optional[str], insumos: list[dict]) -> Optional[dict]:
     return None
 
 
+def resolver_papel(
+    nome: Optional[str],
+    insumos: list[dict],
+    vinculos_papel: Optional[dict] = None,
+) -> tuple[Optional[dict], Optional[str]]:
+    """Papel da OS → insumo. Vínculo da aba Custos primeiro; senão busca aproximada.
+
+    Retorna (insumo, origem) com origem ``vinculo``, ``aproximado`` ou None.
+    """
+    if not nome or not str(nome).strip():
+        return None, None
+    vinc = (vinculos_papel or {}).get(normalize_text(nome))
+    if vinc:
+        item = insumo_by_codigo(insumos, vinc.get("insumo_codigo"))
+        if item and item.get("categoria") == "papel":
+            return item, "vinculo"
+    item = match_papel(nome, insumos)
+    return (item, "aproximado") if item else (None, None)
+
+
 def insumo_by_codigo(insumos: list[dict], codigo: Optional[str]) -> Optional[dict]:
     if not codigo:
         return None
@@ -222,16 +242,168 @@ def _component_format(comp: dict, formatos: list[dict]) -> dict:
     }
 
 
+# Categoria de custo antigo (por palavra-chave) que um acabamento vinculado substitui.
+_ACAB_LEGADO_RE = (
+    ("laminacao", re.compile(r"lamin", re.IGNORECASE)),
+    ("espiral", re.compile(r"espiral|wire[\s-]?o", re.IGNORECASE)),
+    ("grampo", re.compile(r"gramp", re.IGNORECASE)),
+    ("cola", re.compile(r"cola|hot\s*melt|lombada", re.IGNORECASE)),
+    ("capa_pvc", re.compile(r"pvc|capa\s*pl[aá]st", re.IGNORECASE)),
+)
+_REGRA_LEGADO = {
+    "laminacao_bopp": "laminacao",
+    "cola_lombada": "cola",
+    "grampo": "grampo",
+    "espiral": "espiral",
+    "capa_pvc": "capa_pvc",
+}
+# Regras cobradas uma vez por OS (acabamento geral repetido em capa e miolo não dobra).
+_REGRAS_POR_OS = frozenset({"grampo", "espiral", "capa_pvc", "por_exemplar", "fixo_por_os"})
+
+
+def _int0(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _vinculos_do_item(item: dict, vinculos: list[dict], tecnologia: str) -> list[dict]:
+    """Vínculos ativos do item: os da variação escolhida têm prioridade sobre os gerais."""
+    cid = _int0(item.get("catalog_id"))
+    if cid <= 0:
+        return []
+    vid = _int0(item.get("variacao_id"))
+    candidatos = [
+        v for v in vinculos
+        if _int0(v.get("catalog_id")) == cid
+        and v.get("ativo", True)
+        and str(v.get("tecnologia") or "qualquer") in {"qualquer", tecnologia}
+    ]
+    if vid:
+        especificos = [v for v in candidatos if _int0(v.get("variacao_id")) == vid]
+        if especificos:
+            return especificos
+    return [v for v in candidatos if not _int0(v.get("variacao_id"))]
+
+
+def _custear_vinculos_acabamento(
+    comp: dict,
+    *,
+    vinculos: Optional[list[dict]],
+    insumos: list[dict],
+    params: dict,
+    tecnologia: str,
+    tiragem: int,
+    paginas: int,
+    total_paginas: float,
+    a4_eq: float,
+    folhas_matriz: float,
+    rendimento: float,
+    cobrados: Optional[set],
+) -> dict:
+    """Custo dos acabamentos escolhidos em Detalhes Técnicos via vínculos da aba Custos.
+
+    Sem vínculo aplicável, o item segue pela regra antiga (palavra-chave + parâmetros).
+    """
+    vazio = {"total": 0.0, "itens": [], "substituidos": set(), "alertas": []}
+    if not vinculos:
+        return vazio
+    itens: list[dict] = []
+    substituidos: set[str] = set()
+    alertas: list[str] = []
+    total = 0.0
+    for item in comp.get("acabamentos") or []:
+        if not isinstance(item, dict):
+            continue
+        aplicaveis = _vinculos_do_item(item, vinculos, tecnologia)
+        resolvidos: list[tuple[dict, dict]] = []
+        for v in aplicaveis:
+            insumo = insumo_by_codigo(insumos, v.get("insumo_codigo"))
+            if insumo is None:
+                alertas.append(
+                    f"Insumo {v.get('insumo_codigo') or '?'} do acabamento "
+                    f"{item.get('label') or ''} indisponível; usada a regra antiga"
+                )
+                continue
+            resolvidos.append((v, insumo))
+        if not resolvidos:
+            continue
+        rotulo = str(item.get("label") or "").strip()
+        if item.get("variacao_label"):
+            rotulo = f"{rotulo} {str(item['variacao_label']).strip()}".strip()
+        texto = " ".join(str(item.get(k) or "") for k in ("label", "variacao_label", "obs"))
+        for flag, regex in _ACAB_LEGADO_RE:
+            if regex.search(texto):
+                substituidos.add(flag)
+        for v, insumo in resolvidos:
+            regra = str(v.get("regra") or "")
+            if regra in _REGRA_LEGADO:
+                substituidos.add(_REGRA_LEGADO[regra])
+            preco = _preco_insumo(insumo, tecnologia)
+            fator = _f(v.get("fator"), 1.0)
+            valor = 0.0
+            if regra == "laminacao_bopp":
+                metros = _f(params.get("bopp_metros"), 1500) or 1500
+                fv = 2.0 if _b(comp.get("laminacao_fv")) else 1.0
+                valor = (a4_eq / (rendimento or 8)) / metros * preco * fv * fator
+            elif regra == "cola_lombada":
+                if paginas > _f(params.get("cola_min_paginas"), 70):
+                    denom = _f(params.get("cola_exemplares"), 10000) * _f(params.get("cola_paginas_ref"), 180)
+                    if denom > 0:
+                        valor = (_f(params.get("cola_kg"), 25) * total_paginas / denom) * preco * fator
+            elif regra == "grampo":
+                if paginas <= _f(params.get("grampo_max_paginas"), 80):
+                    valor = _f(params.get("grampos_por_exemplar"), 2) * tiragem * preco * fator
+            elif regra in {"espiral", "capa_pvc", "por_exemplar"}:
+                valor = tiragem * preco * fator
+            elif regra == "por_folha_matriz":
+                valor = folhas_matriz * preco * fator
+            elif regra == "por_a4":
+                valor = a4_eq * preco * fator
+            elif regra == "fixo_por_os":
+                valor = preco * fator
+            else:
+                alertas.append(f"Regra \"{regra}\" desconhecida no acabamento {rotulo}")
+                continue
+            repetido = False
+            if regra in _REGRAS_POR_OS and cobrados is not None:
+                chave = ("vinculo", v.get("id"))
+                repetido = chave in cobrados
+                cobrados.add(chave)
+            if not repetido:
+                total += valor
+            itens.append(
+                {
+                    "vinculo_id": v.get("id"),
+                    "acabamento": rotulo,
+                    "catalog_id": _int0(item.get("catalog_id")),
+                    "variacao_id": _int0(item.get("variacao_id")) or None,
+                    "insumo_codigo": insumo.get("codigo"),
+                    "insumo_especificacao": insumo.get("especificacao"),
+                    "regra": regra,
+                    "fator": fator,
+                    "preco_unitario": preco,
+                    "valor": 0.0 if repetido else valor,
+                    "cobrado_em_outro_componente": repetido,
+                }
+            )
+    return {"total": total, "itens": itens, "substituidos": substituidos, "alertas": alertas}
+
+
 def _calc_componente(
     comp: dict,
     *,
     tiragem: int,
     tecnologia: str,
     catalog: dict,
+    cobrados: Optional[set] = None,
 ) -> dict:
     params = catalog["parametros"]
     insumos = catalog["insumos"]
     formatos = catalog["formatos"]
+    vinculos = catalog.get("vinculos") or {}
+    vinculos_ativos = bool(vinculos.get("ativo"))
     fmt = _component_format(comp, formatos)
     fator = fmt["fator_a4"]
     paginas = max(int(_f(comp.get("paginas"), 1)), 1)
@@ -245,6 +417,17 @@ def _calc_componente(
         fv = _b(comp.get("frente_verso"))
         verso_cor = _b(comp.get("verso_cor")) if fv else False
     papel = insumo_by_codigo(insumos, comp.get("papel_codigo"))
+    papel_origem = comp.get("papel_origem") if papel else None
+    if papel is not None and not papel_origem:
+        papel_origem = "manual"
+    if papel is None and not comp.get("papel_codigo") and vinculos_ativos:
+        # Payload sem código (ex.: recálculo): só o vínculo explícito resolve aqui,
+        # para não mudar o resultado de quem não cadastrou vínculos.
+        vinc = (vinculos.get("papel") or {}).get(normalize_text(comp.get("papel_nome_os")))
+        if vinc:
+            achado = insumo_by_codigo(insumos, vinc.get("insumo_codigo"))
+            if achado and achado.get("categoria") == "papel":
+                papel, papel_origem = achado, "vinculo"
     preco_folha = _preco_insumo(papel, tecnologia)
 
     total_paginas = tiragem * paginas
@@ -325,11 +508,39 @@ def _calc_componente(
         pvc = insumo_by_codigo(insumos, params.get("capa_pvc_codigo") or "c9")
         custo_pvc = tiragem * _preco_insumo(pvc, tecnologia)
 
+    custeio = _custear_vinculos_acabamento(
+        comp,
+        vinculos=vinculos.get("acabamento") if vinculos_ativos else None,
+        insumos=insumos,
+        params=params,
+        tecnologia=tecnologia,
+        tiragem=tiragem,
+        paginas=paginas,
+        total_paginas=total_paginas,
+        a4_eq=a4_eq,
+        folhas_matriz=folhas_matriz,
+        rendimento=rendimento,
+        cobrados=cobrados,
+    )
+    substituidos = custeio["substituidos"]
+    if "laminacao" in substituidos:
+        custo_laminacao = 0.0
+    if "cola" in substituidos:
+        custo_cola = 0.0
+    if "grampo" in substituidos:
+        custo_grampo = 0.0
+    if "espiral" in substituidos:
+        custo_espiral = 0.0
+    if "capa_pvc" in substituidos:
+        custo_pvc = 0.0
+    custo_vinculos = custeio["total"]
+
     custo_verniz = _f(comp.get("verniz"))
     custo_faca = _f(comp.get("faca_cliche"))
     custo_extras = custo_verniz + custo_faca
     custo_acabamento = (
-        custo_laminacao + custo_cola + custo_grampo + custo_espiral + custo_pvc + custo_extras
+        custo_laminacao + custo_cola + custo_grampo + custo_espiral + custo_pvc
+        + custo_extras + custo_vinculos
     )
 
     material_linhas: list[dict] = []
@@ -346,6 +557,23 @@ def _calc_componente(
     _add_material(material_linhas, "Capa PVC", custo_pvc)
     _add_material(material_linhas, "Verniz", custo_verniz)
     _add_material(material_linhas, "Faca / clichê", custo_faca)
+    for linha in custeio["itens"]:
+        if not linha["cobrado_em_outro_componente"]:
+            _add_material(
+                material_linhas,
+                f"{linha['acabamento']} — {linha['insumo_especificacao'] or linha['insumo_codigo']}",
+                linha["valor"],
+            )
+
+    alertas: list[str] = []
+    if not papel:
+        alertas.append("Papel não selecionado")
+    elif vinculos_ativos and papel_origem == "aproximado":
+        alertas.append(
+            f"Papel \"{comp.get('papel_nome_os') or ''}\" sem vínculo na aba Custos "
+            f"(usado {papel.get('codigo')} por aproximação)"
+        )
+    alertas.extend(custeio["alertas"])
 
     return {
         "nome": comp.get("nome") or tipo.title(),
@@ -357,6 +585,13 @@ def _calc_componente(
         "frente_verso": fv,
         "papel_codigo": (papel or {}).get("codigo"),
         "papel_especificacao": (papel or {}).get("especificacao"),
+        "papel_vinculo": {
+            "rotulo": comp.get("papel_nome_os") or "",
+            "origem": papel_origem,
+            "insumo_codigo": (papel or {}).get("codigo"),
+            "insumo_especificacao": (papel or {}).get("especificacao"),
+            "preco_unitario": preco_folha if papel else None,
+        },
         "a4_equivalentes": a4_eq,
         "folhas_matriz": folhas_matriz,
         "acerto": acerto,
@@ -371,7 +606,10 @@ def _calc_componente(
         "custo_espiral": custo_espiral,
         "custo_pvc": custo_pvc,
         "custo_extras": custo_extras,
+        "custo_vinculos": custo_vinculos,
         "custo_acabamento": custo_acabamento,
+        "acabamentos_custeados": custeio["itens"],
+        "acabamentos_legado_substituidos": sorted(substituidos),
         "material_linhas": material_linhas,
         "laminacao": _b(comp.get("laminacao")),
         "grampo": _b(comp.get("grampo")),
@@ -379,7 +617,7 @@ def _calc_componente(
         "espiral": _b(comp.get("espiral")),
         "capa_pvc": _b(comp.get("capa_pvc")),
         "acabamentos": list(comp.get("acabamentos") or []),
-        "alertas": [] if papel else ["Papel não selecionado"],
+        "alertas": alertas,
     }
 
 
@@ -714,12 +952,18 @@ def calcular(payload: dict, catalog: dict) -> dict:
     if not componentes:
         raise ValueError("Informe ao menos um componente.")
 
+    cobrados_digital: set = set()
+    cobrados_offset: set = set()
     digital_rows = [
-        _calc_componente(c, tiragem=tiragem, tecnologia="digital", catalog=catalog_local)
+        _calc_componente(
+            c, tiragem=tiragem, tecnologia="digital", catalog=catalog_local, cobrados=cobrados_digital
+        )
         for c in componentes
     ]
     offset_rows = [
-        _calc_componente(c, tiragem=tiragem, tecnologia="offset", catalog=catalog_local)
+        _calc_componente(
+            c, tiragem=tiragem, tecnologia="offset", catalog=catalog_local, cobrados=cobrados_offset
+        )
         for c in componentes
     ]
     digital = _consolidar("digital", digital_rows, catalog_local, tiragem)

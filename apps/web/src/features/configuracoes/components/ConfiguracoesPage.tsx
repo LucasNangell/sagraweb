@@ -130,13 +130,13 @@ const TAB_META: Record<
   custos: {
     label: "Custos",
     description:
-      "Cadastro de funções da gráfica e custo de mão de obra (custo mensal → custo/hora automático).",
+      "Mão de obra (custo mensal → custo/hora) e matéria-prima: preços dos insumos e vínculos de papel e acabamento usados no orçamento.",
     icon: <Wallet className="size-3.5" aria-hidden />,
   },
   orcamento: {
     label: "Orçamento",
     description:
-      "Alíquotas, cliques, formatos e textos do ofício usados no cálculo Digital/Offset. Preços de material vêm do estoque.",
+      "Alíquotas, cliques, formatos e textos do ofício usados no cálculo Digital/Offset. Preços de material e vínculos ficam na aba Custos.",
     icon: <Calculator className="size-3.5" aria-hidden />,
   },
   paineis_setor: {

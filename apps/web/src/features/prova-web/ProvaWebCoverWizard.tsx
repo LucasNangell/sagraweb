@@ -67,6 +67,7 @@ export interface ProvaWebCoverWizardProps {
   formatoLarguraMm?: number | null;
   formatoAlturaMm?: number | null;
   cropSource?: ProvaWebCropSource;
+  preserveInitialConfig?: boolean;
   /** Oculta o painel de crop mm da capa (Lab: evita duplicar com o painel do miolo). */
   hideCropPanel?: boolean;
 }
@@ -83,10 +84,12 @@ export function ProvaWebCoverWizard({
   formatoLarguraMm = null,
   formatoAlturaMm = null,
   cropSource,
+  preserveInitialConfig = false,
   hideCropPanel = false,
 }: ProvaWebCoverWizardProps) {
   const [assignRole, setAssignRole] = useState<CoverRole>("cover-front");
   const seededMetaRef = useRef(false);
+  const skipInitialRecalcRef = useRef(preserveInitialConfig);
 
   const capaMeta = useProvaWebCropMeta(ano, osId, capaPath, { cropSource });
   const mioloMeta = useProvaWebCropMeta(ano, osId, mioloPath, { cropSource });
@@ -150,6 +153,7 @@ export function ProvaWebCoverWizard({
   useEffect(() => {
     if (!capaMeta.data || seededMetaRef.current) return;
     seededMetaRef.current = true;
+    if (preserveInitialConfig) return;
     const layout = value.layout || suggestedLayout;
     const target =
       layout === "spread" && faceW && faceH
@@ -186,6 +190,10 @@ export function ProvaWebCoverWizard({
   // Recalc center-fill quando lombada/orelhas/layout mudam (só se crop ainda auto).
   useEffect(() => {
     if (!seededMetaRef.current || !mediaW || !mediaH || !spreadTarget) return;
+    if (skipInitialRecalcRef.current) {
+      skipInitialRecalcRef.current = false;
+      return;
+    }
     if (!isAutoFillableCrop(value.crop)) return;
     if (hasAutoDetectedCrop(value.crop)) return;
     const next = centeredCropMm(

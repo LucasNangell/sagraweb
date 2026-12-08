@@ -298,6 +298,7 @@ export function ProvaWebSpiralWizard({
           ano={ano}
           osId={osId}
           relativePath={pdfPath}
+          autoSeedCrop={!(initial?.crop || initialCropJson?.unico || initialCropJson?.miolo)}
           title="Crop (mm)"
           crop={crop}
           onChange={stableCrop}
@@ -323,6 +324,7 @@ export function ProvaWebSpiralWizard({
             ano={ano}
             osId={osId}
             relativePath={capaPath}
+            autoSeedCrop={!(initial?.capa?.crop || initialCropJson?.capa?.crop)}
             title="Crop da capa (mm)"
             crop={capaCrop}
             onChange={stableCapaCrop}

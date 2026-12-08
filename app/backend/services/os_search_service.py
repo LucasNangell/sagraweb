@@ -1331,6 +1331,7 @@ def _enrich_operacional_from_live(
         ]
         previous: Dict[Tuple[int, int], List[Dict[str, Any]]] = {}
         pending = partials
+        visited = set(pending)
         while pending:
             next_pending = []
             for chunk in _chunks(pending, OS_SEARCH_IN_CHUNK):
@@ -1358,10 +1359,11 @@ def _enrich_operacional_from_live(
                         field: record.get(field) for field in
                         ('situacao', 'setor', 'last_update', 'observacao', 'andamento_usuario')
                     })
+                    pointer = (key[0], key[1], record.get('cod_status'))
                     if (str(record.get('situacao') or '').strip().lower().startswith('saída parcial')
-                            and record.get('cod_status')
-                            and (key[0], key[1], record['cod_status']) not in pending):
-                        next_pending.append((key[0], key[1], record['cod_status']))
+                            and pointer[2] and pointer not in visited):
+                        visited.add(pointer)
+                        next_pending.append(pointer)
             pending = next_pending
         for row in rows:
             history = previous.get((row.get('nr_os'), row.get('ano')), [])

@@ -1070,9 +1070,10 @@ class TestProvaReview:
         assert result["prova_revisao"] == svc.PROVA_REVISAO_DISCARDED
         assert result["tem_arquivo_pdf"] is False
 
-    def test_approve_registra_andamento_e_token(self, monkeypatch):
+    def test_approve_registra_andamento_e_token(self, monkeypatch, tmp_path):
         from services import papelaria_jobs_service as svc
 
+        monkeypatch.setattr(svc, "resolve_os_papelaria_dir", lambda *_a, **_k: str(tmp_path))
         job_state = self._job_dict()
         calls: dict = {"movement": None, "token": None, "preview": False}
 

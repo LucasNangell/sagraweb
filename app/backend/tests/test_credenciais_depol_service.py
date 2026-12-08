@@ -417,7 +417,7 @@ def test_resolve_svg_path_rejects_other_files(monkeypatch, tmp_path):
 
 def test_require_admin_ok():
     request = MagicMock()
-    request.state.sagra_permissions = {"sb_configuracoes": True}
+    request.state.sagra_permissions = {"sb_admin_configuracoes": True, "cfg_credenciais_depol": True}
     routes._require_admin(request)
 
 

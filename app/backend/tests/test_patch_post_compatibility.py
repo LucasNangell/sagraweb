@@ -30,7 +30,7 @@ def client(monkeypatch):
         "security.user_permissions.resolve_effective_permissions",
         lambda *args, **kwargs: {"sb_analise": True},
     )
-    return TestClient(app)
+    return TestClient(app, client=("127.0.0.1", 50000))
 
 
 @pytest.mark.parametrize("module,template,path,guard", CASES)

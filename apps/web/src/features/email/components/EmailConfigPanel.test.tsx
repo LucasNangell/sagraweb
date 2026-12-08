@@ -5,26 +5,27 @@ import { EmailConfigPanel } from "./EmailConfigPanel";
 
 const mutateAsyncMock = vi.fn();
 
-vi.mock("@/api/hooks/useEmailQueries", () => ({
-  useEmailConfig: () => ({
-    data: {
-      ponto: "USR",
-      ews_url: "https://ce.camara.leg.br/EWS/Exchange.asmx",
-      verify_ssl: false,
-      max_items_per_folder: 20,
-      refresh_interval_sec: 5,
-      only_unread: true,
-      monitored_targets: [
-        {
-          mailbox: "sepim.deapa@camara.leg.br",
-          folders: [{ id: "f-1", name: "Entrada de Provas", parent: "Inbox" }],
-        },
-      ],
-      send_mailbox_os_lt_5000: "sepim.deapa@camara.leg.br",
-      send_mailbox_os_gte_5000: "papelaria.deapa@camara.leg.br",
-      configured: true,
+// React Query keeps the data reference stable between renders.
+const loadedConfig = {
+  ponto: "USR",
+  ews_url: "https://ce.camara.leg.br/EWS/Exchange.asmx",
+  verify_ssl: false,
+  max_items_per_folder: 20,
+  refresh_interval_sec: 5,
+  only_unread: true,
+  monitored_targets: [
+    {
+      mailbox: "sepim.deapa@camara.leg.br",
+      folders: [{ id: "f-1", name: "Entrada de Provas", parent: "Inbox" }],
     },
-  }),
+  ],
+  send_mailbox_os_lt_5000: "sepim.deapa@camara.leg.br",
+  send_mailbox_os_gte_5000: "papelaria.deapa@camara.leg.br",
+  configured: true,
+};
+
+vi.mock("@/api/hooks/useEmailQueries", () => ({
+  useEmailConfig: () => ({ data: loadedConfig }),
   useEmailConfigMutations: () => ({
     connectMutation: { isPending: false, mutateAsync: vi.fn() },
     foldersMutation: { isPending: false, mutateAsync: vi.fn() },

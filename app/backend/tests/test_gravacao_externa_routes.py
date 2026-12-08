@@ -20,7 +20,15 @@ def gravacao_client(monkeypatch):
 
     from routers.api import app
 
-    return TestClient(app)
+    monkeypatch.setattr(
+        "services.user_registered_ips_service.user_ip_is_registered",
+        lambda ponto, ip: ponto in (918713, 333333) and ip == "127.0.0.1",
+    )
+    monkeypatch.setattr(
+        "security.user_permissions.resolve_effective_permissions",
+        lambda *_: {"sb_gravacao_externa": True},
+    )
+    return TestClient(app, client=("127.0.0.1", 50000))
 
 
 def _auth_cookies(ponto: int = 918713) -> dict[str, str]:

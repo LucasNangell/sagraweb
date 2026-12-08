@@ -34,7 +34,7 @@ class _NoWsManager:
 def _client():
     app = FastAPI()
     app.include_router(painel_remote_routes.router)
-    return TestClient(app)
+    return TestClient(app, client=("127.0.0.1", 50000))
 
 
 def _cookies(ponto: int = 918713) -> dict[str, str]:
@@ -295,7 +295,11 @@ def test_post_update_keeps_api_middleware_and_admin_guard(kind, body, monkeypatc
     app.add_middleware(APIAccessMiddleware)
     monkeypatch.setattr(
         "security.user_permissions.resolve_effective_permissions",
-        lambda *args, **kwargs: {},
+        lambda *args, **kwargs: {"sb_dashboard_setor": True},
+    )
+    monkeypatch.setattr(
+        "services.user_registered_ips_service.user_ip_is_registered",
+        lambda ponto, ip: ponto in (918713, 222222) and ip == "127.0.0.1",
     )
     monkeypatch.setattr(
         painel_remote_routes.svc, "upsert_config",
@@ -304,7 +308,7 @@ def test_post_update_keeps_api_middleware_and_admin_guard(kind, body, monkeypatc
     monkeypatch.setattr(painel_remote_routes.svc, "upsert_instance", lambda *args, **kwargs: None)
     monkeypatch.setattr(painel_remote_routes.svc, "update_instance_profile", lambda cid, **kwargs: {"clientId": cid})
     monkeypatch.setattr(painel_remote_routes.svc, "push_config_update", lambda *args, **kwargs: None)
-    client = TestClient(app)
+    client = TestClient(app, client=("127.0.0.1", 50000))
     path = f"/api/admin/painel/{kind}/client-abc-1234/atualizar"
 
     assert client.post(path, json=body).status_code == 403
@@ -417,7 +421,7 @@ def test_two_panels_same_computer_listed_separately(monkeypatch):
         ("client-pc1-1234", 1),
         ("client-pc1-1234-p2", 2),
     ]
-    assert {row["ip"] for row in rows} == {"testclient"}
+    assert {row["ip"] for row in rows} == {"127.0.0.1"}
 
 
 def test_bye_removes_panel_from_list(monkeypatch):
@@ -436,7 +440,7 @@ def test_ws_and_http_presence_merge_into_one_row(monkeypatch):
         @staticmethod
         def get_painel_instances():
             return [
-                {"clientId": "client-mix-1234", "route": "setor", "sector": "SEFOC", "ip": "127.0.0.1", "slot": 1}
+                {"clientId": "client-mix-1234", "route": "setor", "sector": "SEFOC", "ip": "10.12.0.10", "slot": 1}
             ]
 
     monkeypatch.setattr(painel_remote_routes.svc, "upsert_instance", lambda *a, **k: None)
@@ -448,7 +452,7 @@ def test_ws_and_http_presence_merge_into_one_row(monkeypatch):
     assert len(rows) == 1
     assert rows[0]["via"] == "ws"
     # IP do hello HTTP (resolvido pelo proxy) prevalece sobre o do socket.
-    assert rows[0]["ip"] == "testclient"
+    assert rows[0]["ip"] == "127.0.0.1"
 
 
 def test_presence_expires_after_ttl():

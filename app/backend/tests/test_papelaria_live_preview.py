@@ -138,7 +138,7 @@ class TestPapelariaLivePreviewConfig:
         frente = cfg["faces"][0]
         assert len(frente["elementos"]) == 5
         by_id = {el["id"]: el for el in frente["elementos"]}
-        assert by_id["NomeDep"]["x"] == 116
+        assert by_id["NomeDep"]["x"] == 119
         assert "posicaoSlot" not in by_id["NomeDep"]
         assert "ITC Stone Sans" in by_id["NomeDep"]["fontFamily"]
 

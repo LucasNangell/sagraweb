@@ -21,6 +21,7 @@ def test_dev_local_uses_direct_api(fresh_config_manager):
     env = {
         "ENV": "development",
         "SAGRA_PUBLIC_WEB_BASE": "",
+        "SAGRA_SERVER_PORT": "8001",
     }
     with patch.dict(os.environ, env, clear=False):
         cm.config.pop("public_web_base", None)

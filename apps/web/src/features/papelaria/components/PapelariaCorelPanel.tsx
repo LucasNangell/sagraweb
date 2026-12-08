@@ -84,6 +84,7 @@ import type { ExtraEditorMeta } from "./PapelariaTextoEditor";
 
 import { PapelariaModelosLista, resumoListaModelos } from "./PapelariaModelosLista";
 import { PapelariaProofPanel } from "./PapelariaProofPanel";
+import { PapelariaSpPrimaryActions } from "./PapelariaSpPrimaryActions";
 import {
   estiloInicial,
   lembrarRedes,
@@ -2118,6 +2119,21 @@ export function PapelariaCorelPanel({
           {ctx.os.cores && <span>Cores: {ctx.os.cores}</span>}
           {ctx.os.frente_verso && <span>F/V: {ctx.os.frente_verso}</span>}
         </div>
+        <PapelariaSpPrimaryActions
+          produto={produtoOs}
+          corelEditMode={corelEditMode}
+          disabled={
+            !selectedModelId ||
+            modelDetailQuery.isLoading ||
+            folderCheckPending ||
+            abrirCorelMutation.isPending ||
+            isJobGenerating
+          }
+          digitalPending={createDigitalJobMutation.isPending}
+          finalizarPending={finalizeCorelMutation.isPending}
+          onTimbradoDigital={handleTimbradoA4Digital}
+          onFinalizarCorel={handleFinalizarCorel}
+        />
         {ctx.warnings.length > 0 && (
           <ul className="mt-2 space-y-1 text-[11px] text-amber-700">
             {ctx.warnings.map((w) => (
@@ -2301,7 +2317,7 @@ export function PapelariaCorelPanel({
                         {corelEditMode ? (
                           <p className="mt-3 text-[10px] leading-relaxed text-neutral-600">
                             Após editar no CorelDRAW e exportar o PDF de prova na pasta Sefoc,
-                            use Finalizar na barra de ações para montar a visualização e aprovar.
+                            use Finalizar no cabeçalho da OS para montar a visualização e aprovar.
                           </p>
                         ) : null}
                       </>
@@ -2378,7 +2394,7 @@ export function PapelariaCorelPanel({
                   {corelEditMode ? (
                     <p className="mt-3 text-[10px] leading-relaxed text-neutral-600">
                       Após editar no CorelDRAW e exportar o PDF de prova na pasta Sefoc,
-                      use Finalizar na barra de ações para montar a visualização e aprovar.
+                      use Finalizar no cabeçalho da OS para montar a visualização e aprovar.
                     </p>
                   ) : null}
                 </div>

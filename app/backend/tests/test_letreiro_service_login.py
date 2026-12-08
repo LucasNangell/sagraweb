@@ -1,10 +1,13 @@
 """Conta de serviço do Letreiro: login sem senha em qualquer IP interno, escopo restrito."""
 
+import time
+
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from routers import auth_routes, ip_admin_routes
+from routers.letreiro_routes import ADMIN_SAM
 from routers.api import AccessControlMiddleware
 from security.api_auth import APIAccessMiddleware
 from security.letreiro_service import (
@@ -12,6 +15,8 @@ from security.letreiro_service import (
     is_letreiro_api_route,
     letreiro_service_pontos,
 )
+
+from security.session_auth import SESSION_COOKIE_NAME, SessionData, create_session_token
 
 SERVICE_PONTO = 654321
 OTHER_PONTO = 50001
@@ -68,6 +73,14 @@ def letreiro(monkeypatch, session_secret):
     def os_search_post():
         return {"ok": True}
 
+    @app.post("/api/letreiro/heartbeat")
+    def heartbeat():
+        return {"ok": True}
+
+    @app.get("/api/letreiro/instances")
+    def admin_instances():
+        return {"ok": True}
+
     def make_client(ip=CLIENT_IP):
         return TestClient(
             app, client=(ip, 50000), base_url="https://intranet.example", follow_redirects=False,
@@ -96,6 +109,37 @@ def test_sessao_do_letreiro_nao_acessa_outras_rotas(letreiro):
 
     assert client.get("/api/protected", headers=LETREIRO_UA).status_code == 403
     assert client.post("/api/os/search", headers=LETREIRO_UA).status_code == 403
+
+
+def test_widget_preserva_heartbeat_e_rejeita_administracao(letreiro):
+    client, _, _ = letreiro
+    assert client.post("/api/auth/session", json={"ponto": SERVICE_PONTO}, headers=LETREIRO_UA).status_code == 200
+    assert client.post("/api/letreiro/heartbeat").status_code == 200
+    assert client.get("/api/letreiro/instances").status_code == 403
+
+
+def test_administracao_exige_sessao_da_conta_humana_do_administrador(letreiro, monkeypatch):
+    client, _, _ = letreiro
+    admin_ponto = int(ADMIN_SAM.removeprefix("p_"))
+    monkeypatch.setattr(
+        "services.user_registered_ips_service.user_ip_is_registered", lambda *_: True,
+    )
+    monkeypatch.setattr(
+        "security.user_permissions.resolve_effective_permissions",
+        lambda *_: {"sb_dashboard_setor": True},
+    )
+    for ponto, expected in ((OTHER_PONTO, 403), (admin_ponto, 200)):
+        token = create_session_token(SessionData(ponto, "Pessoa", CLIENT_IP, int(time.time())))
+        client.cookies.set(SESSION_COOKIE_NAME, token)
+        response = client.get("/api/letreiro/instances")
+        assert response.status_code == expected, response.text
+
+
+def test_sessao_do_letreiro_perde_leitura_quando_conta_e_desativada(letreiro):
+    client, users, _ = letreiro
+    assert client.post("/api/auth/session", json={"ponto": SERVICE_PONTO}, headers=LETREIRO_UA).status_code == 200
+    users[SERVICE_PONTO]["AuthAtivo"] = 0
+    assert client.get("/api/os/search").status_code == 403
 
 
 def test_conta_de_servico_fora_do_letreiro_continua_exigindo_senha(letreiro):
@@ -147,7 +191,7 @@ def test_pontos_de_servico_configuraveis(monkeypatch):
         ("/api/email/inbox-os", "GET", True),
         ("/api/os/2026/1/details", "GET", True),
         ("/api/os/2026/1/path", "GET", True),
-        ("/api/letreiro/heartbeat", "POST", True),
+        ("/api/letreiro/instances", "GET", False),
         ("/api/os/search", "POST", False),
         ("/api/os/2026/1/andamentos", "GET", False),
         ("/api/os/searchx", "GET", False),

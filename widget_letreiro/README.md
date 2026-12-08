@@ -43,6 +43,11 @@ Config local: `%APPDATA%\SagraLetreiro\config.json`. Log: `%LOCALAPPDATA%\SagraL
 
 ## Administração: ações do client
 
+A administração requer uma sessão SAGRA da conta humana autorizada. Na estação
+de administração, use o ponto dessa conta com o IP cadastrado para login de
+intranet. A conta de serviço do widget continua disponível para a fila e a
+consulta de OS. A configuração remota do widget não deve conter senhas.
+
 Na aba Computadores, alterne entre as listas de computadores e de usuários. Cada computador aparece uma vez pelo nome da máquina, e cada usuário aparece uma vez pelo username do Windows (sem diferenciar maiúsculas ou o prefixo de domínio). Nome e setor acompanham o usuário. As sessões existentes continuam disponíveis para selecionar uma combinação específica.
 
 Ao criar ou salvar um grupo, a lista escolhida determina seus membros: computadores acompanham as sessões online da máquina, e usuários acompanham as sessões online da conta em qualquer máquina. Grupos antigos continuam apontando para as combinações salvas até serem alterados. Na linha do terminal, quatro cliques rápidos no marcador `C:\>` (ou `PS>`) exibem as ações do client. A API do servidor deve ser atualizada antes do painel para permitir salvar esses grupos e dados de usuário.

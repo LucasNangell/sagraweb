@@ -76,8 +76,7 @@ def is_letreiro_session(session: Optional["SessionData"]) -> bool:
 
 def is_letreiro_api_route(api_path: str, method: str) -> bool:
     norm = (api_path or "").rstrip("/") or "/"
-    if norm.startswith("/api/letreiro/") or norm == "/api/letreiro":
-        return True
+    # O transporte público do widget é tratado separadamente pelo middleware.
     if (method or "GET").upper() != "GET":
         return False
     if norm in ("/api/auth/me", "/api/permissions"):

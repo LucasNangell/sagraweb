@@ -492,7 +492,12 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
                 SESSION_ERROR_INVALID,
             )
 
-        from security.public_access import AUTH_MODE_LOCAL, staff_session_matches_origin
+        from security.public_access import (
+            AUTH_MODE_LOCAL,
+            AUTH_MODE_LOCAL_PASSWORD,
+            AUTH_MODE_PASSWORD,
+            staff_session_matches_origin,
+        )
 
         from security.letreiro_service import (
             AUTH_MODE_LETREIRO,
@@ -538,12 +543,26 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
 
 
 
-        from security.user_permissions import has_any_user_permission, resolve_effective_permissions
+        from security.user_permissions import (
+            has_any_user_permission,
+            resolve_effective_permissions,
+            staff_account_is_active,
+        )
+
+        if api_path == "/api/letreiro" or api_path.startswith("/api/letreiro/"):
+            from routers.letreiro_routes import is_letreiro_admin
+
+            # As rotas públicas do widget já passaram pela lista de método e caminho.
+            staff_modes = (AUTH_MODE_LOCAL, AUTH_MODE_LOCAL_PASSWORD, AUTH_MODE_PASSWORD)
+            if session.auth_mode not in staff_modes or not is_letreiro_admin(f"p_{session.ponto}"):
+                return _forbidden("Acesso restrito ao administrador do letreiro.")
 
         if is_letreiro_session(session):
             if not is_letreiro_api_route(api_path, method):
                 logger.warning("API 403: sessão do Letreiro fora do escopo ip=%s path=%s", client_ip, path)
                 return _forbidden("A sessão do Letreiro não dá acesso a esta função.")
+            if not staff_account_is_active(session.ponto):
+                return _forbidden("Sessão inválida ou conta desativada.", SESSION_ERROR_INVALID)
             request.state.sagra_session = session
             request.state.sagra_permissions = letreiro_service_permissions(client_ip)
             response = await call_next(request)

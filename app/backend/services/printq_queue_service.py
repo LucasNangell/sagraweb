@@ -43,11 +43,19 @@ def read_printq_queue(path=None):
                 "print": plate_get("Print"),
             })
         starts = []
+        plate_starts = {}
         for event in ticket.findall(f"{namespace}History/{namespace}Event"):
             text = _value(event, "Text", namespace) or ""
             event_time = _value(event, "Time", namespace)
+            started = re.fullmatch(r"\((.*)\) Started", text)
             if event_time and re.search(r"\) Started$", text):
                 starts.append(event_time)
+            if event_time and started:
+                plate_starts.setdefault(started.group(1), []).append(event_time)
+        for plate in paths:
+            plate_name = plate["name"]
+            matches = plate_starts.get(plate_name, [])
+            plate["started_at"] = min(matches) if matches and sum(p["name"] == plate_name for p in paths) == 1 else None
         tickets.append({
             "name": name,
             "status": get("Status"),

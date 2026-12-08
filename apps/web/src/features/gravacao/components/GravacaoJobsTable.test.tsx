@@ -4,6 +4,21 @@ import { order, ticket } from "../testFixtures";
 import { GravacaoJobsTable } from "./GravacaoJobsTable";
 
 describe("lista de OSs em Gravação", () => {
+  it("mostra início e término por chapa quando disponíveis", () => {
+    const paths = [
+      { ...ticket.paths[0]!, started_at: "2026-11-30T09:55:00", printed_at: "2026-11-30T10:00:00" },
+      { ...ticket.paths[1]!, started_at: null, printed_at: null },
+    ];
+    render(<GravacaoJobsTable orders={[order]} tickets={[{ ...ticket, paths }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Chapas da OS 1234/2026" }));
+    const table = screen.getByRole("table", { name: `Chapas do trabalho ${ticket.name}` });
+    const rows = within(table).getAllByRole("row");
+    expect(within(rows[0]!).getByText("Início")).toBeTruthy();
+    expect(within(rows[0]!).getByText("Término")).toBeTruthy();
+    expect(within(rows[1]!).getByText(/30\/11\/2026.*09:55/)).toBeTruthy();
+    expect(within(rows[1]!).getByText(/30\/11\/2026.*10:00/)).toBeTruthy();
+    expect(within(rows[2]!).getAllByText("—")).toHaveLength(2);
+  });
   it("exibe as colunas da home com STATUS, chapas gravadas e Máquina", () => {
     render(<GravacaoJobsTable orders={[order]} tickets={[ticket]} />);
     const table = screen.getByRole("table", { name: "Ordens de serviço em Gravação" });

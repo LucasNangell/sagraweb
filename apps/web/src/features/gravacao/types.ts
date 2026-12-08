@@ -2,6 +2,7 @@ export interface PrintqPath {
   name: string | null;
   status: string | null;
   colour: string | null;
+  started_at?: string | null;
   printed_at: string | null;
   hold: string | null;
   print: string | null;

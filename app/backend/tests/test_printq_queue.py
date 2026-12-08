@@ -28,6 +28,8 @@ def test_reads_namespaced_element_values_and_preserves_order(tmp_path):
         ("chapa-1.tif", "Printed", "K"), ("chapa-2.tif", "Printing", "C")
     ]
     assert first["paths"][0]["printed_at"] == "2026-11-30T10:00:00-03:00"
+    assert first["paths"][0]["started_at"] == "2026-11-30T09:55:00-03:00"
+    assert first["paths"][1]["started_at"] is None
     assert first["source_started_at"] == "2026-11-30T09:55:00-03:00"
     assert second["status"] == "Ready"
     assert data["meta"]["read_at"]

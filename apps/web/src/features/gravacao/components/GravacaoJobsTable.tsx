@@ -3,7 +3,7 @@ import { ChevronDown, Search } from "lucide-react";
 import { Fragment, useId, useMemo, useState } from "react";
 
 import { OS_HOME_TABLE_COLUMN_LABELS as labels } from "@/features/os/osHomeTableLayout";
-import { formatDateBr } from "@/lib/format";
+import { formatDateBr, formatDateTimeBr } from "@/lib/format";
 import { buildGravacaoOrdens } from "../ordens";
 import type { OsSearchRow } from "@/features/os/types";
 import type { PrintqTicket } from "../types";
@@ -50,11 +50,14 @@ function TicketDetails({ ticket, readAt }: { ticket: PrintqTicket; readAt: strin
         <table aria-label={`Chapas do trabalho ${ticket.name || "sem nome"}`} className="w-full text-left text-sm">
           <thead className="sticky top-0 bg-slate-50 text-xs uppercase text-neutral-500"><tr>
             <th className="px-4 py-2">Chapa</th><th className="px-4 py-2">Cor</th><th className="px-4 py-2">Status</th>
+            <th className="px-4 py-2">Início</th><th className="px-4 py-2">Término</th>
           </tr></thead>
           <tbody>{ticket.paths.map((path, index) => <tr key={`${path.name}-${index}`} className="border-t border-sagra-border/60">
             <td className="break-words px-4 py-2">{path.name || "—"}</td>
             <td className="px-4 py-2">{path.colour || "—"}</td>
             <td className="px-4 py-2"><Status text={statusLabel(path.status)} /></td>
+            <td className="whitespace-nowrap px-4 py-2 tabular-nums">{formatDateTimeBr(path.started_at) || "—"}</td>
+            <td className="whitespace-nowrap px-4 py-2 tabular-nums">{formatDateTimeBr(path.printed_at) || "—"}</td>
           </tr>)}</tbody>
         </table>
       </div>}

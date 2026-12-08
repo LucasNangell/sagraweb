@@ -561,8 +561,8 @@ export async function updateOsHistory(
   id: number,
   payload: HistoryPayload & { cod_status: string },
 ): Promise<{ status: string }> {
-  return apiFetch<{ status: string }>(`/os/${ano}/${id}/history`, {
-    method: "PUT",
+  return apiFetch<{ status: string }>(`/os/${ano}/${id}/history/update`, {
+    method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });

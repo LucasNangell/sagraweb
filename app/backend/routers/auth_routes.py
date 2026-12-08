@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
@@ -13,7 +13,9 @@ from database import db
 from schemas.auth import (
     ActivateAccountRequest,
     ForgotPasswordRequest,
+    PasswordEmailLookupRequest,
     PasswordLoginRequest,
+    PasswordTokenCheckRequest,
     ResetPasswordRequest,
     SessionCreateRequest,
     SessionCreateResponse,
@@ -21,12 +23,20 @@ from schemas.auth import (
     SessionUserResponse,
 )
 from security.api_auth import resolve_client_ip
-from security.password_auth import generate_activation_token, hash_password, verify_password
+from security.letreiro_service import is_letreiro_service_login
+from security.password_auth import hash_password, verify_password
 from services.user_registered_ips_service import (
+    authenticate_local_user,
     local_login_requires_password,
-    verify_local_password_gate,
 )
-from security.public_access import AUTH_MODE_LOCAL, AUTH_MODE_PASSWORD, is_public_internet_request
+from security.public_access import (
+    AUTH_MODE_PASSWORD,
+    is_local_login_request,
+    is_password_session,
+    is_public_internet_request,
+    staff_session_matches_origin,
+)
+from security.user_permissions import staff_account_is_active
 from routers.setor_painel_routes import fetch_user_fornecedor, fetch_user_setor
 from security.session_auth import (
     SessionData,
@@ -42,33 +52,32 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["auth"])
 
 
-def _upsert_user(ponto: int, nome: str, client_ip: str) -> str:
-    rows = db.execute_query(
-        "SELECT Ponto, Nome FROM tabUsuarios WHERE Ponto = %s",
-        (ponto,),
-    )
-    if rows and rows[0].get("Nome"):
-        existing_name = str(rows[0]["Nome"]).strip()
-        if existing_name and not nome:
-            nome = existing_name
-    if not nome or not nome.strip():
-        raise HTTPException(
-            status_code=400,
-            detail="Nome é obrigatório para o primeiro cadastro do ponto.",
-        )
-    nome = nome.strip()
+def _record_user_access(ponto: int, client_ip: str) -> None:
     db.execute_query(
         """
-        INSERT INTO tabUsuarios (Ponto, Nome, UltimoAcesso, IPUltimoAcesso)
-        VALUES (%s, %s, NOW(), %s)
-        ON DUPLICATE KEY UPDATE
-            Nome = VALUES(Nome),
-            UltimoAcesso = NOW(),
-            IPUltimoAcesso = VALUES(IPUltimoAcesso)
+        UPDATE tabUsuarios SET UltimoAcesso = NOW(), IPUltimoAcesso = %s
+        WHERE Ponto = %s AND AuthAtivo = 1
         """,
-        (ponto, nome, client_ip),
+        (client_ip, ponto),
     )
-    return nome
+
+
+def create_local_session(request: Request, response: Response, ponto: int, password: str | None) -> SessionData:
+    client_ip = resolve_client_ip(request)
+    if not is_local_login_request(request, client_ip):
+        raise HTTPException(status_code=403, detail="Use o login com e-mail ou ponto e senha.")
+
+    nome, auth_mode = authenticate_local_user(
+        ponto,
+        client_ip,
+        password,
+        letreiro_service=is_letreiro_service_login(request, ponto),
+    )
+    _record_user_access(ponto, client_ip)
+    session = SessionData(ponto=ponto, nome=nome, ip=client_ip, iat=int(time.time()), auth_mode=auth_mode)
+    set_session_cookie(response, session)
+    logger.info("Sessão local criada: ponto=%s modo=%s", ponto, auth_mode)
+    return session
 
 
 def _session_user(session: SessionData) -> SessionUserResponse:
@@ -92,31 +101,8 @@ async def create_session(
     response: Response,
     body: SessionCreateRequest,
 ) -> SessionCreateResponse:
-    if is_public_internet_request(request):
-        raise HTTPException(
-            status_code=403,
-            detail="Acesso via internet requer login com e-mail e senha.",
-        )
-
-    client_ip = resolve_client_ip(request)
-    ponto = body.ponto
-    if local_login_requires_password(ponto, client_ip):
-        verify_local_password_gate(ponto, body.password)
-    nome = _upsert_user(ponto, body.nome or "", client_ip)
-
-    session = SessionData(
-        ponto=ponto,
-        nome=nome,
-        ip=client_ip,
-        iat=int(time.time()),
-        auth_mode=AUTH_MODE_LOCAL,
-    )
-    set_session_cookie(response, session)
-    logger.info("Sessão local criada: ponto=%s ip=%s", ponto, client_ip)
-
-    return SessionCreateResponse(
-        user=_session_user(session),
-    )
+    session = create_local_session(request, response, body.ponto, body.password)
+    return SessionCreateResponse(user=_session_user(session))
 
 
 def _lookup_password_user(login: str) -> list:
@@ -180,14 +166,7 @@ async def login_password(
     ponto = int(row["Ponto"])
     nome = str(row.get("Nome") or "")
 
-    db.execute_query(
-        """
-        UPDATE tabUsuarios
-        SET UltimoAcesso = NOW(), IPUltimoAcesso = %s
-        WHERE Ponto = %s
-        """,
-        (client_ip, ponto),
-    )
+    _record_user_access(ponto, client_ip)
 
     session = SessionData(
         ponto=ponto,
@@ -197,7 +176,7 @@ async def login_password(
         auth_mode=AUTH_MODE_PASSWORD,
     )
     set_session_cookie(response, session)
-    logger.info("Sessão password criada: ponto=%s login=%s", ponto, body.login.strip())
+    logger.info("Sessão password criada: ponto=%s", ponto)
 
     return SessionCreateResponse(
         user=_session_user(session),
@@ -206,13 +185,13 @@ async def login_password(
 
 @router.get(
     "/api/auth/activate/check",
-    summary="Validar token de ativação",
+    include_in_schema=False,
 )
 async def check_activation_token(token: str):
     token = token.strip()
     rows = db.execute_query(
         """
-        SELECT Ponto, Nome, Email, ActivationExpires, EmailVerified
+        SELECT Ponto, Nome, Email, ActivationExpires, EmailVerified, AuthAtivo
         FROM tabUsuarios
         WHERE ActivationToken = %s
         """,
@@ -220,6 +199,8 @@ async def check_activation_token(token: str):
     )
     if rows:
         row = rows[0]
+        if not row.get("AuthAtivo"):
+            raise HTTPException(status_code=403, detail="Conta indisponível para ativação.")
         if row.get("EmailVerified"):
             return {
                 "valid": True,
@@ -272,6 +253,11 @@ async def check_activation_token(token: str):
     raise HTTPException(status_code=404, detail="Token inválido ou expirado.")
 
 
+@router.post("/api/auth/activate/check", summary="Validar token de ativação")
+async def check_activation_token_body(body: PasswordTokenCheckRequest):
+    return await check_activation_token(body.token)
+
+
 @router.post(
     "/api/auth/activate",
     summary="Ativar conta e definir senha",
@@ -280,7 +266,7 @@ async def activate_account(body: ActivateAccountRequest):
     token = body.token.strip()
     rows = db.execute_query(
         """
-        SELECT Ponto, ActivationExpires, EmailVerified
+        SELECT Ponto, ActivationExpires, EmailVerified, AuthAtivo
         FROM tabUsuarios
         WHERE ActivationToken = %s
         """,
@@ -289,6 +275,8 @@ async def activate_account(body: ActivateAccountRequest):
     if not rows:
         raise HTTPException(status_code=404, detail="Token inválido ou expirado.")
     row = rows[0]
+    if not row.get("AuthAtivo"):
+        raise HTTPException(status_code=403, detail="Conta indisponível para ativação.")
     if row.get("EmailVerified"):
         raise HTTPException(status_code=400, detail="Conta já ativada.")
     expires = row.get("ActivationExpires")
@@ -297,81 +285,40 @@ async def activate_account(body: ActivateAccountRequest):
 
     ponto = int(row["Ponto"])
     pwd_hash = hash_password(body.password)
-    db.execute_query(
-        """
-        UPDATE tabUsuarios
-        SET PasswordHash = %s,
-            EmailVerified = 1,
-            ActivationToken = NULL,
-            ActivationExpires = NULL
-        WHERE Ponto = %s
-        """,
-        (pwd_hash, ponto),
-    )
+    with db.cursor() as cursor:
+        cursor.execute(
+            """
+            UPDATE tabUsuarios
+            SET PasswordHash = %s, EmailVerified = 1, ActivationToken = NULL, ActivationExpires = NULL
+            WHERE Ponto = %s AND ActivationToken = %s AND ActivationExpires >= NOW()
+              AND EmailVerified = 0 AND AuthAtivo = 1
+            """,
+            (pwd_hash, ponto, token),
+        )
+        if not cursor.rowcount:
+            raise HTTPException(status_code=410, detail="Link já utilizado ou expirado.")
     return {"status": "ok", "message": "Conta ativada. Faça login com seu e-mail e senha."}
 
 
-_FORGOT_PASSWORD_MSG = (
-    "Se o e-mail estiver cadastrado e a conta estiver ativa, "
-    "você receberá um link para redefinir sua senha."
-)
+@router.post("/api/auth/password-email", summary="Localizar o e-mail da conta pelo ponto")
+def lookup_password_email(request: Request, body: PasswordEmailLookupRequest):
+    from services.account_password_service import preview_password_email
+
+    reveal = is_local_login_request(request, resolve_client_ip(request))
+    return preview_password_email(body.ponto, reveal_address=reveal)
 
 
-@router.post(
-    "/api/auth/forgot-password",
-    summary="Solicitar link de recuperação de senha",
-)
-async def forgot_password(request: Request, body: ForgotPasswordRequest):
-    if not is_public_internet_request(request):
-        raise HTTPException(
-            status_code=403,
-            detail="Recuperação de senha disponível apenas via internet pública.",
-        )
+@router.post("/api/auth/forgot-password", summary="Enviar link de senha ao e-mail confirmado")
+def forgot_password(request: Request, body: ForgotPasswordRequest):
+    from services.account_password_service import request_password_email
 
-    email = body.email.strip().lower()
-    if "@" not in email:
-        return {"status": "ok", "message": _FORGOT_PASSWORD_MSG}
-
-    rows = db.execute_query(
-        """
-        SELECT Ponto, Nome, Email, EmailVerified, AuthAtivo, PasswordHash
-        FROM tabUsuarios
-        WHERE Email = %s
-        """,
-        (email,),
-    )
-    if (
-        rows
-        and rows[0].get("EmailVerified")
-        and rows[0].get("AuthAtivo", 1)
-        and rows[0].get("PasswordHash")
-    ):
-        row = rows[0]
-        token = generate_activation_token()
-        expires = datetime.now() + timedelta(hours=1)
-        ponto = int(row["Ponto"])
-        nome = str(row.get("Nome") or "")
-        db.execute_query(
-            """
-            UPDATE tabUsuarios
-            SET PasswordResetToken = %s, PasswordResetExpires = %s
-            WHERE Ponto = %s
-            """,
-            (token, expires, ponto),
-        )
-        try:
-            from services.password_reset_email_service import send_password_reset_email
-
-            send_password_reset_email(to_email=email, nome=nome, token=token)
-        except Exception as exc:
-            logger.error("forgot_password: falha no e-mail ponto=%s: %s", ponto, exc)
-
-    return {"status": "ok", "message": _FORGOT_PASSWORD_MSG}
+    request_password_email(body.ponto, body.confirmation, external=is_public_internet_request(request))
+    return {"status": "ok", "message": "Confira seu e-mail para definir ou redefinir sua senha."}
 
 
 @router.get(
     "/api/auth/reset-password/check",
-    summary="Validar token de recuperação de senha",
+    include_in_schema=False,
 )
 async def check_reset_password_token(token: str):
     rows = db.execute_query(
@@ -395,6 +342,11 @@ async def check_reset_password_token(token: str):
         "nome": row.get("Nome"),
         "email": row.get("Email"),
     }
+
+
+@router.post("/api/auth/reset-password/check", summary="Validar token de recuperação de senha")
+async def check_reset_password_token_body(body: PasswordTokenCheckRequest):
+    return await check_reset_password_token(body.token)
 
 
 @router.post(
@@ -422,16 +374,18 @@ async def reset_password(body: ResetPasswordRequest):
 
     ponto = int(row["Ponto"])
     pwd_hash = hash_password(body.password)
-    db.execute_query(
-        """
-        UPDATE tabUsuarios
-        SET PasswordHash = %s,
-            PasswordResetToken = NULL,
-            PasswordResetExpires = NULL
-        WHERE Ponto = %s
-        """,
-        (pwd_hash, ponto),
-    )
+    with db.cursor() as cursor:
+        cursor.execute(
+            """
+            UPDATE tabUsuarios
+            SET PasswordHash = %s, PasswordResetToken = NULL, PasswordResetExpires = NULL
+            WHERE Ponto = %s AND PasswordResetToken = %s AND PasswordResetExpires >= NOW()
+              AND EmailVerified = 1 AND AuthAtivo = 1
+            """,
+            (pwd_hash, ponto, token),
+        )
+        if not cursor.rowcount:
+            raise HTTPException(status_code=410, detail="Link já utilizado ou expirado.")
     return {"status": "ok", "message": "Senha redefinida. Faça login com sua nova senha."}
 
 
@@ -450,15 +404,18 @@ async def logout_session(response: Response) -> SessionLogoutResponse:
     summary="Consultar nome cadastrado por ponto (tela de login local)",
 )
 async def get_user_name_for_login(ponto: int, request: Request) -> dict:
-    """Retorna apenas o nome — rota pública na intranet para preencher o login."""
-    if is_public_internet_request(request):
+    """Confirma a identificação sem senha apenas para o ponto vinculado ao terminal."""
+    client_ip = resolve_client_ip(request)
+    if not is_local_login_request(request, client_ip):
         raise HTTPException(
             status_code=403,
             detail="Consulta de nome por ponto disponível apenas na rede local.",
         )
 
+    if local_login_requires_password(ponto, client_ip):
+        return {"nome": None, "requires_password": True}
     rows = db.execute_query(
-        "SELECT Nome FROM tabUsuarios WHERE Ponto = %s",
+        "SELECT Nome FROM tabUsuarios WHERE Ponto = %s AND AuthAtivo = 1",
         (ponto,),
     )
     nome = None
@@ -466,9 +423,7 @@ async def get_user_name_for_login(ponto: int, request: Request) -> dict:
         cleaned = str(rows[0]["Nome"]).strip()
         if cleaned:
             nome = cleaned
-    client_ip = resolve_client_ip(request)
-    requires_password = local_login_requires_password(ponto, client_ip)
-    return {"nome": nome, "requires_password": requires_password}
+    return {"nome": nome, "requires_password": not bool(rows)}
 
 
 @router.get(
@@ -485,20 +440,12 @@ async def get_current_session(
     se o IP atual ainda corresponde ao IP da sessão.
     """
     session = get_session_from_request(request)
-    if session is None:
+    if (
+        session is None
+        or not staff_session_matches_origin(request, session, resolve_client_ip(request))
+        or not staff_account_is_active(session.ponto, require_verified_email=is_password_session(session))
+    ):
         raise HTTPException(status_code=401, detail="Não autenticado.")
     if session_needs_refresh(session):
         refresh_session_cookie(response, session)
-    user = _session_user(session)
-    user.ip_matches = _session_ip_matches(request, session)
-    return user
-
-
-def _session_ip_matches(request: Request, session: SessionData) -> bool:
-    """Mesma regra de vínculo IP do APIAccessMiddleware (rotas de leitura)."""
-    from security.api_auth import _is_development_mode
-    from security.public_access import should_use_user_permissions
-
-    if _is_development_mode() or should_use_user_permissions(request, session):
-        return True
-    return session.ip == resolve_client_ip(request)
+    return _session_user(session)

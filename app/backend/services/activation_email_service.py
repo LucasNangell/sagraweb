@@ -58,17 +58,32 @@ def _activation_from_mailbox() -> str:
     return (os.getenv("SAGRA_ACTIVATION_FROM") or "").strip()
 
 
-def build_activation_link(token: str) -> str:
-    return f"{resolve_link_web_base()}/login/activate?token={token}"
+def password_link_web_base(*, external: bool = False) -> str:
+    if external:
+        return "https://cgrafsysvm.camara.leg.br/sagra"
+    base = resolve_link_web_base()
+    if base == DEFAULT_PUBLIC_WEB_BASE:
+        base = "https://cgrafsysvm.redecamara.camara.gov.br"
+    elif base.startswith("http://") and not config_manager.is_development():
+        base = f"https://{base[len('http://'):]}"
+    if config_manager.uses_nginx_api_path() and not base.endswith("/sagra"):
+        return f"{base}/sagra"
+    return base
 
 
-def send_activation_email(*, to_email: str, nome: str, token: str) -> None:
+def build_activation_link(token: str, *, external: bool = False) -> str:
+    return f"{password_link_web_base(external=external)}/login/activate#token={token}"
+
+
+def send_activation_email(
+    *, to_email: str, nome: str, token: str, strict: bool = False, external: bool = False,
+) -> None:
     from services.email_template_service import (
         get_rendered_html,
         get_rendered_subject,
     )
 
-    link = build_activation_link(token)
+    link = build_activation_link(token, external=external)
     variables = {"nome": nome, "link": link}
     from services.email_template_service import get_settings_path, get_template_effective
 
@@ -93,23 +108,20 @@ def send_activation_email(*, to_email: str, nome: str, token: str) -> None:
             "true",
             "yes",
         )
-        service = EWSService(ews_url=ews_url, verify_ssl=verify_ssl)
+        if strict and urlparse(ews_url).scheme != "https":
+            raise ValueError("Envio de link de senha exige EWS com HTTPS")
+        service = EWSService(ews_url=ews_url, verify_ssl=strict or verify_ssl, allow_redirects=not strict)
         from_mailbox = _activation_from_mailbox() or None
-        logger.info(
-            "Ativação: enviando para %s from=%s",
-            to_email,
-            from_mailbox or "(conta autenticada EWS)",
-        )
         service.send_email(
             to=[to_email],
             subject=subject,
             html_body=html_body,
             from_mailbox=from_mailbox,
+            require_delivery_confirmation=strict,
         )
-        logger.info("E-mail de ativação enviado para %s", to_email)
+        logger.info("E-mail de ativação enviado")
     except Exception as exc:
-        logger.error("Falha ao enviar e-mail de ativação para %s: %s", to_email, exc)
-        if config_manager.is_development():
-            logger.warning("DEV: link de ativação = %s", link)
+        logger.error("Falha ao enviar e-mail de ativação (%s)", type(exc).__name__)
+        if not strict and config_manager.is_development():
             return
         raise

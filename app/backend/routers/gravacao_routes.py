@@ -646,3 +646,18 @@ def gravacao_printq(request: Request):
     if not permissions.get("sb_gravacao"):
         raise HTTPException(status_code=403, detail="Permissão de gravação necessária.")
     return database_snapshot()
+
+
+@router.get("/gravacao/ordens")
+def gravacao_ordens(request: Request):
+    permissions = getattr(request.state, "sagra_permissions", None) or {}
+    if not permissions.get("sb_gravacao"):
+        raise HTTPException(status_code=403, detail="Permissão de gravação necessária.")
+    from services.os_search_service import execute_os_search
+
+    # Mesma busca do painel/setor-moderno: inclui o andamento anterior à saída
+    # parcial e exclui andamentos espelho ao determinar o último andamento.
+    return execute_os_search(
+        setor=["Gravação"], painel=True, include_finished=False,
+        fetch_all=True, sort_by="nr_os", sort_dir="asc",
+    )

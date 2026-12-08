@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   fetchAcabamentoVariacoes: vi.fn(),
   deactivateAcabamentoVariacao: vi.fn(),
   reenviarSystemCatalogItemAccess: vi.fn(),
+  setProdutoMaquinaObrigatoria: vi.fn(),
 }));
 
 vi.mock("@/api/adminSystem", () => api);
@@ -25,6 +26,7 @@ describe("SistemaSettingsSection", () => {
     const categories = [
       { key: "setor", label: "Setores", description: "Setores" },
       { key: "cliente", label: "Clientes", description: "Clientes" },
+      { key: "produto", label: "Produtos", description: "Produtos" },
       { key: "acabamento", label: "Acabamentos", description: "Acabamentos" },
     ];
     api.fetchSystemCatalogCategories.mockResolvedValue(categories);
@@ -42,6 +44,35 @@ describe("SistemaSettingsSection", () => {
     api.deactivateSystemCatalogItem.mockResolvedValue({});
     api.activateSystemCatalogByLabel.mockResolvedValue({});
     api.deactivateAcabamentoVariacao.mockResolvedValue({});
+  });
+
+  it("salva a exigência de máquina de produtos cadastrados e em uso", async () => {
+    const flags: Record<string, boolean> = { Cadastrado: true, Histórico: false };
+    api.fetchSystemCatalogItems.mockImplementation(async () => ({
+      items: [
+        { id: 1, label: "Cadastrado", active: true, source: "catalog", in_use: false, maquina_obrigatoria: flags["Cadastrado"] },
+        { id: null, label: "Histórico", active: true, source: "usage", in_use: true, maquina_obrigatoria: flags["Histórico"] },
+      ],
+    }));
+    api.setProdutoMaquinaObrigatoria.mockImplementation(async (label: string, checked: boolean) => {
+      flags[label] = checked;
+      return { item: { id: 1 } };
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><SistemaSettingsSection /></QueryClientProvider>);
+
+    await screen.findByRole("switch", { name: "Situação de Cadastrado" });
+    expect(screen.queryByRole("checkbox", { name: /Máquina Obrigatória/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Produtos/ }));
+    const cadastrado = await screen.findByRole("checkbox", { name: "Máquina Obrigatória para Cadastrado" });
+    expect(cadastrado).toBeChecked();
+    fireEvent.click(cadastrado);
+    await waitFor(() => expect(api.setProdutoMaquinaObrigatoria).toHaveBeenCalledWith("Cadastrado", false));
+    await waitFor(() => expect(cadastrado).not.toBeChecked());
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Máquina Obrigatória para Histórico" }));
+    await waitFor(() => expect(api.setProdutoMaquinaObrigatoria).toHaveBeenCalledWith("Histórico", true));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Máquina Obrigatória para Histórico" })).toBeChecked());
   });
 
   it("mostra a situação e mantém as ações de itens cadastrados e históricos em cada lista", async () => {

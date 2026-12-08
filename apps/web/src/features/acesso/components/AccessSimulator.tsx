@@ -178,6 +178,13 @@ export function AccessSimulator({ initialPonto }: AccessSimulatorProps) {
                 {data.acesso ? "Acesso permitido" : "Acesso negado"}
               </p>
               <p className="text-slate-700">{data.descricao}</p>
+              {data.usuario?.conta_ativa && (
+                <p className="text-xs text-slate-600">
+                  {data.requer_senha
+                    ? data.senha_configurada ? "Login com senha." : "A conta precisa configurar uma senha."
+                    : "Login sem senha neste computador."}
+                </p>
+              )}
               <p className="mt-1 text-xs text-slate-600">
                 {data.usuario
                   ? `${data.usuario.nome ?? "Sem nome"} (ponto ${data.usuario.ponto}) · ${

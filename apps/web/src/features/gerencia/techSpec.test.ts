@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createEmptyGerenciaForm } from "./defaults";
+import casosCota from "./__fixtures__/cota-cores-casos.json";
 import {
   applyTechSpecToForm,
   buildDescAcabamentoFromTechSpec,
@@ -9,6 +10,7 @@ import {
   calculateCotaPagesFromTechSpec,
   calculateTotalPagesFromTechSpec,
   classifyCoresKind,
+  classificarCorCota,
   computeComponentCalcs,
   createEmptyTechSpec,
   createGenericoComponente,
@@ -76,6 +78,23 @@ function lote(partial: Partial<TechSpecLote>): TechSpecLote {
     acabamentos: partial.acabamentos ?? [],
   };
 }
+
+describe("classificação e lotes de cota compartilhados com o backend", () => {
+  it.each(casosCota.classes)("classifica $texto como $classe", ({ texto, classe }) => {
+    expect(classificarCorCota(texto)).toBe(classe);
+  });
+
+  it.each(casosCota.lotes)("distribui lote %j", (caso) => {
+    const spec: TechSpec = {
+      version: 1,
+      componentes: [{
+        nome: "Miolo", tipo: "MIOLO", verso_em_branco: caso.verso_em_branco,
+        lotes: [lote(caso.lote)],
+      }],
+    };
+    expect(computeComponentCalcs(spec)[0]).toMatchObject(caso.esperado);
+  });
+});
 
 describe("Arquivo", () => {
   it("cria Arquivo quando o spec está vazio e hidrata campos da OS", () => {
@@ -236,7 +255,7 @@ describe("flatten para colunas Access", () => {
       ],
       acabamentosGerais: [{ label: "Laminação fosca" }],
     };
-    expect(buildDescAcabamentoFromTechSpec(spec)).toBe("Laminação fosca\n- Grampo");
+    expect(buildDescAcabamentoFromTechSpec(spec)).toBe("- Grampo\nLaminação fosca");
   });
 
   it("reaproveita memo antigo gravado como Arquivo: …", () => {
@@ -293,7 +312,7 @@ describe("flatten para colunas Access", () => {
                   label: "Laminação",
                   variacao_id: 2,
                   variacao_label: "Fosca",
-                  obs: "corte especial",
+                  obs: "Frente",
                 },
               ],
             },
@@ -301,9 +320,8 @@ describe("flatten para colunas Access", () => {
         },
       ],
     };
-    expect(buildDescAcabamentoFromTechSpec(withObs)).toBe(
-      "- Laminação Fosca (corte especial)",
-    );
+    // A descrição segue o nome: "Laminação Fosca Frente".
+    expect(buildDescAcabamentoFromTechSpec(withObs)).toBe("- Laminação Fosca Frente");
   });
 });
 

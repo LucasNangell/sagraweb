@@ -1,0 +1,836 @@
+{
+  "classes": [
+    {
+      "texto": "",
+      "classe": null
+    },
+    {
+      "texto": null,
+      "classe": null
+    },
+    {
+      "texto": " Diversas ",
+      "classe": null
+    },
+    {
+      "texto": "Diversos",
+      "classe": null
+    },
+    {
+      "texto": "Preto",
+      "classe": "PRETO"
+    },
+    {
+      "texto": "PB",
+      "classe": "PRETO"
+    },
+    {
+      "texto": "P/B",
+      "classe": "PRETO"
+    },
+    {
+      "texto": "1x0",
+      "classe": "PRETO"
+    },
+    {
+      "texto": "1/1",
+      "classe": "PRETO"
+    },
+    {
+      "texto": "Preto 1/1",
+      "classe": "PRETO"
+    },
+    {
+      "texto": "Relev Seco",
+      "classe": "SEM_TINTA"
+    },
+    {
+      "texto": "Relevo Seco",
+      "classe": "SEM_TINTA"
+    },
+    {
+      "texto": "Sem Cor",
+      "classe": "SEM_TINTA"
+    },
+    {
+      "texto": "Branco",
+      "classe": "SEM_TINTA"
+    },
+    {
+      "texto": "Em branco",
+      "classe": "SEM_TINTA"
+    },
+    {
+      "texto": "Policromia",
+      "classe": "MULTI"
+    },
+    {
+      "texto": "Polic",
+      "classe": "MULTI"
+    },
+    {
+      "texto": "CMYK",
+      "classe": "MULTI"
+    },
+    {
+      "texto": "Duas Cores",
+      "classe": "MULTI"
+    },
+    {
+      "texto": "Colorido",
+      "classe": "MULTI"
+    },
+    {
+      "texto": "Cor",
+      "classe": "MULTI"
+    },
+    {
+      "texto": "2/0",
+      "classe": "MULTI"
+    },
+    {
+      "texto": "3/1",
+      "classe": "MULTI"
+    },
+    {
+      "texto": "4×1",
+      "classe": "MULTI"
+    },
+    {
+      "texto": "PB + Pantone",
+      "classe": "MULTI"
+    },
+    {
+      "texto": "Pb/Pantone",
+      "classe": "MULTI"
+    },
+    {
+      "texto": "P/B + Pantone",
+      "classe": "MULTI"
+    },
+    {
+      "texto": "Azul",
+      "classe": "ESPECIAL"
+    },
+    {
+      "texto": "Pântone",
+      "classe": "ESPECIAL"
+    },
+    {
+      "texto": "Verde",
+      "classe": "ESPECIAL"
+    },
+    {
+      "texto": "Dourado.",
+      "classe": "ESPECIAL"
+    },
+    {
+      "texto": "Pantone 1/1",
+      "classe": "ESPECIAL"
+    }
+  ],
+  "lotes": [
+    {
+      "lote": {
+        "paginas": 7,
+        "impressao": "4/1"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 4,
+        "pb": 3,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 7,
+        "impressao": "1/4"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 3,
+        "pb": 4,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 7,
+        "impressao": "2/1"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 4,
+        "pb": 3,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 7,
+        "impressao": "3/0"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 4,
+        "pb": 0,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 8,
+        "cores_link": "2/0"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 4,
+        "pb": 0,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 7,
+        "cores_desc": "4/0"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 4,
+        "pb": 0,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 8,
+        "cores_link": "Pantone",
+        "impressao": "1/1"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 8,
+        "pb": 0,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 8,
+        "cores_link": "Azul",
+        "impressao": "1/0"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 4,
+        "pb": 0,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 8,
+        "cores_link": "Duas Cores",
+        "impressao": "1/1"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 8,
+        "pb": 0,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 8,
+        "cores_link": "4/1"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 4,
+        "pb": 4,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 8,
+        "cores_link": "Preto",
+        "impressao": "4/1"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 4,
+        "pb": 4,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 8,
+        "cores_link": "Policromia",
+        "impressao": "4/1"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 8,
+        "pb": 0,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 8,
+        "cores_link": "1/1",
+        "impressao": "1/1"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 0,
+        "pb": 8,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 8,
+        "cores_link": "Preto",
+        "impressao": "1/1"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 0,
+        "pb": 8,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 7,
+        "cores_link": "P/B",
+        "impressao": "1/0"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 0,
+        "pb": 4,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 6,
+        "cores_link": "Relev Seco"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 0,
+        "pb": 6,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 6,
+        "cores_link": "Sem Cor"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 0,
+        "pb": 6,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 6,
+        "cores_link": "Branco"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 0,
+        "pb": 6,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 6,
+        "cores_link": "PB + Pantone"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 6,
+        "pb": 0,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 6,
+        "cores_link": "Azul"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 6,
+        "pb": 0,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 6,
+        "cores_link": " ",
+        "cores_desc": "Pantone",
+        "impressao": "1/1"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 6,
+        "pb": 0,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 6,
+        "cores_link": "Preto",
+        "cores_desc": "Pantone"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 0,
+        "pb": 6,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 6,
+        "cores_link": "Diversas"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 0,
+        "pb": 0,
+        "outras": 6
+      }
+    },
+    {
+      "lote": {
+        "paginas": 6
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 0,
+        "pb": 0,
+        "outras": 6
+      }
+    },
+    {
+      "lote": {
+        "paginas": 7,
+        "cores_link": "Pantone"
+      },
+      "verso_em_branco": true,
+      "esperado": {
+        "color": 4,
+        "pb": 0,
+        "outras": 0
+      }
+    },
+    {
+      "lote": {
+        "paginas": 0,
+        "cores_link": "Pantone"
+      },
+      "verso_em_branco": false,
+      "esperado": {
+        "color": 0,
+        "pb": 0,
+        "outras": 0
+      }
+    }
+  ],
+  "cotas": [
+    {
+      "nome": "Pantone 1/1",
+      "categoria": "Deputado",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 8,
+              "cores_link": "Pantone",
+              "impressao": "1/1"
+            }
+          ]
+        }
+      ],
+      "soma_access": 32
+    },
+    {
+      "nome": "Duas Cores",
+      "categoria": "Deputado",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 8,
+              "cores_link": "Duas Cores"
+            }
+          ]
+        }
+      ],
+      "soma_access": 32
+    },
+    {
+      "nome": "Mesa",
+      "categoria": "Mesa",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 8,
+              "cores_link": "Policromia"
+            }
+          ]
+        }
+      ],
+      "soma_access": 8
+    },
+    {
+      "nome": "Órgão",
+      "categoria": " Órgão ",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 8,
+              "cores_link": "Pantone"
+            }
+          ]
+        }
+      ],
+      "soma_access": 8
+    },
+    {
+      "nome": "Papelaria 5000",
+      "categoria": "Deputado",
+      "nro": 5000,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 8,
+              "cores_link": "Policromia"
+            }
+          ]
+        }
+      ],
+      "soma_access": 8
+    },
+    {
+      "nome": "Categoria normalizada",
+      "categoria": " DÉPUTADO ",
+      "nro": 4999,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 8,
+              "cores_link": "Azul"
+            }
+          ]
+        }
+      ],
+      "soma_access": 32
+    },
+    {
+      "nome": "Preto 1/1",
+      "categoria": "Deputado",
+      "nro": 1,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 8,
+              "cores_link": "Preto",
+              "impressao": "1/1"
+            }
+          ]
+        }
+      ],
+      "soma_access": 8
+    },
+    {
+      "nome": "Relevo seco",
+      "categoria": "Deputado",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 8,
+              "cores_link": "Relev Seco"
+            }
+          ]
+        }
+      ],
+      "soma_access": 8
+    },
+    {
+      "nome": "Diversas padrão",
+      "categoria": "Deputado",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 6,
+              "cores_link": "Diversas"
+            }
+          ]
+        }
+      ],
+      "soma_access": 24
+    },
+    {
+      "nome": "Diversas segue preto",
+      "categoria": "Deputado",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 6,
+              "cores_link": "Diversas"
+            }
+          ]
+        }
+      ],
+      "soma_access": 6,
+      "cores": "Preto"
+    },
+    {
+      "nome": "Descrição por componente",
+      "categoria": "Deputado",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 6
+            }
+          ]
+        }
+      ],
+      "soma_access": 6,
+      "cores_descricao": "Capa: Preto\nMiolo: Relev Seco"
+    },
+    {
+      "nome": "4/1 ímpar",
+      "categoria": "Deputado",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 7,
+              "impressao": "4/1"
+            }
+          ]
+        }
+      ],
+      "soma_access": 19,
+      "rotulo": "Policromia"
+    },
+    {
+      "nome": "Misto especial",
+      "categoria": "Deputado",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 8,
+              "cores_link": "Pantone",
+              "impressao": "1/1"
+            },
+            {
+              "paginas": 6,
+              "cores_link": "Preto"
+            }
+          ]
+        }
+      ],
+      "soma_access": 38,
+      "rotulo": "Cor"
+    },
+    {
+      "nome": "Capa 4/0 miolo preto",
+      "categoria": "Deputado",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "CAPA",
+          "lotes": [
+            {
+              "paginas": 4,
+              "impressao": "4/0"
+            }
+          ]
+        },
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 12,
+              "cores_link": "Preto"
+            }
+          ]
+        }
+      ],
+      "soma_access": 20
+    },
+    {
+      "nome": "2/0",
+      "categoria": "Deputado",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 8,
+              "impressao": "2/0"
+            }
+          ]
+        }
+      ],
+      "soma_access": 16
+    },
+    {
+      "nome": "PB + Pantone",
+      "categoria": "Deputado",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 8,
+              "cores_link": "PB + Pantone"
+            }
+          ]
+        }
+      ],
+      "soma_access": 32
+    },
+    {
+      "nome": "2/1 misto",
+      "categoria": "Deputado",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 7,
+              "impressao": "2/1"
+            }
+          ]
+        }
+      ],
+      "soma_access": 19,
+      "rotulo": "Cor"
+    },
+    {
+      "nome": "Desconhecido",
+      "categoria": "Outro",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 8,
+              "cores_link": "Pantone"
+            }
+          ]
+        }
+      ],
+      "soma_access": 8
+    },
+    {
+      "nome": "Sem categoria",
+      "categoria": "",
+      "nro": 100,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 8,
+              "cores_link": "Policromia"
+            }
+          ]
+        }
+      ],
+      "soma_access": 8
+    },
+    {
+      "nome": "Sem número",
+      "categoria": "Deputado",
+      "nro": 0,
+      "componentes": [
+        {
+          "tipo": "MIOLO",
+          "lotes": [
+            {
+              "paginas": 8,
+              "cores_link": "Policromia"
+            }
+          ]
+        }
+      ],
+      "soma_access": 8
+    },
+    {
+      "nome": "Genérico 4/1",
+      "categoria": "Deputado",
+      "nro": 100,
+      "componentes": [
+        {
+          "nome": "Arquivo",
+          "lotes": [
+            {
+              "paginas": 7,
+              "impressao": "4/1"
+            }
+          ]
+        }
+      ],
+      "soma_access": 19,
+      "rotulo": "Policromia"
+    }
+  ]
+}

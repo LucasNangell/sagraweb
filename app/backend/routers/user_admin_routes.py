@@ -180,6 +180,8 @@ async def create_auth_user(body: UserCreateRequest):
             Fornecedor = VALUES(Fornecedor),
             EmailVerified = 0,
             PasswordHash = NULL,
+            PasswordResetToken = NULL,
+            PasswordResetExpires = NULL,
             ActivationToken = VALUES(ActivationToken),
             ActivationExpires = VALUES(ActivationExpires),
             AuthAtivo = 1
@@ -259,6 +261,10 @@ async def delete_auth_user(ponto: int, request: Request):
     "/api/admin/users/{ponto}",
     dependencies=[Depends(require_master_ip)],
 )
+@router.post(
+    "/api/admin/users/{ponto}/update",
+    dependencies=[Depends(require_master_ip)],
+)
 async def update_user_profile(ponto: int, body: UserProfileUpdate):
     """Atualiza nome e/ou setor de qualquer usuário cadastrado (MASTER)."""
     rows = db.execute_query("SELECT Ponto FROM tabUsuarios WHERE Ponto = %s", (ponto,))
@@ -321,6 +327,10 @@ async def get_user_ips_admin(ponto: int):
 
 @router.put(
     "/api/admin/users/{ponto}/ips",
+    dependencies=[Depends(require_master_ip)],
+)
+@router.post(
+    "/api/admin/users/{ponto}/ips/update",
     dependencies=[Depends(require_master_ip)],
 )
 async def update_user_ips_admin(ponto: int, body: UserIpsUpdate):
@@ -473,6 +483,10 @@ async def get_user_permissions_admin(ponto: int):
 
 @router.put(
     "/api/admin/users/{ponto}/permissions",
+    dependencies=[Depends(require_master_ip)],
+)
+@router.post(
+    "/api/admin/users/{ponto}/permissions/update",
     dependencies=[Depends(require_master_ip)],
 )
 async def update_user_permissions_admin(ponto: int, body: UserPermissionsUpdate):

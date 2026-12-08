@@ -37,6 +37,9 @@ interface DraftPair extends OsVinculoGrupoAndamento {
 interface OsVinculosEditorProps {
   row: OsSearchRow;
   readOnly?: boolean;
+  onNovaOsCriada?: (row: OsSearchRow) => void;
+  onConcluir?: () => void;
+  onCancelar?: () => void;
 }
 
 function newDraftKey(): string {
@@ -54,7 +57,7 @@ function toDraftPairs(andamentos: OsVinculoGrupoAndamento[]): DraftPair[] {
   }));
 }
 
-export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProps) {
+export function OsVinculosEditor({ row, readOnly = false, onNovaOsCriada, onConcluir, onCancelar }: OsVinculosEditorProps) {
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const { can } = useAccessControl();
@@ -66,6 +69,7 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
     { key: newDraftKey(), situacao: "", setor: "" },
   ]);
   const [hydrated, setHydrated] = useState(false);
+  const [concluindo, setConcluindo] = useState(false);
 
   const ano = row.ano;
   const id = row.nr_os;
@@ -120,14 +124,10 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
     setHydrated(true);
   }, [grupoConfig, grupoConfigQuery.isPending, hydrated, pairs]);
 
-  const invalidate = () => {
-    void queryClient.invalidateQueries({
-      queryKey: queryKeys.os.vinculos(ano, id),
-    });
-    void queryClient.invalidateQueries({
-      queryKey: queryKeys.os.vinculoGrupo(ano, id),
-    });
-  };
+  const invalidate = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.os.vinculos(ano, id) }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.os.vinculoGrupo(ano, id) }),
+  ]);
 
   const novaOsMutation = useMutation({
     mutationFn: (andamentos: OsVinculoGrupoAndamento[]) => {
@@ -139,9 +139,10 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
       });
     },
     onSuccess: (data) => {
-      invalidate();
+      void invalidate();
       void queryClient.invalidateQueries({ queryKey: queryKeys.os.searchPrefix });
       toast.success(`OS ${data.new_id}/${data.new_year} criada e vinculada.`);
+      onNovaOsCriada?.({ nr_os: data.new_id, ano: data.new_year });
     },
   });
 
@@ -161,10 +162,10 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
         andamentos,
         criado_por: user?.ponto != null ? String(user.ponto) : undefined,
       }),
-    onSuccess: () => {
+    onSuccess: async () => {
       setNumero("");
       setVAno("");
-      invalidate();
+      await invalidate();
     },
   });
 
@@ -174,31 +175,27 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
     onSuccess: (data) => {
       queryClient.setQueryData(queryKeys.os.vinculoGrupo(ano, id), data);
       setPairs(toDraftPairs(andamentosFromGrupoConfig(data)));
-      invalidate();
+      void invalidate();
     },
   });
 
   const delMutation = useMutation({
     mutationFn: ({ vNum, vAno: va }: { vNum: number; vAno: number }) =>
       deleteOsVinculo(ano, id, vNum, va),
-    onSuccess: invalidate,
+    onSuccess: () => invalidate().then(() => undefined),
   });
 
   const persistAndamentosIfNeeded = async () => {
+    if (pairs.some((pair) => Boolean(pair.situacao.trim()) !== Boolean(pair.setor.trim()))) {
+      throw new Error("Selecione andamento e setor para cada par informado.");
+    }
     if (!grupoId || !andamentosDirty) {
       return;
-    }
-    if (completePairs.length === 0) {
-      throw new Error("Informe ao menos um andamento e setor.");
     }
     await saveAndamentosMutation.mutateAsync(completePairs);
   };
 
   const handleSaveAndamentos = async () => {
-    if (completePairs.length === 0) {
-      toast.warning("Informe ao menos um andamento e setor.");
-      return;
-    }
     try {
       await persistAndamentosIfNeeded();
     } catch (e) {
@@ -210,19 +207,15 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
     const pair = parseOsAnoPair(numero, vAno);
     if (!pair) {
       toast.error(`Informe número e ano válidos (ano com 2 dígitos ou 4 dígitos entre ${OS_ANO_MIN} e ${OS_ANO_MAX}).`,);
-      return;
+      return false;
     }
     if (pair.os === id && pair.ano === ano) {
       toast.warning("Não é possível vincular uma OS a ela mesma.");
-      return;
+      return false;
     }
     if (!vinculoFound) {
       toast.warning(`OS ${pair.os}/${pair.ano} não encontrada.`);
-      return;
-    }
-    if (!grupoId && completePairs.length === 0) {
-      toast.warning("Informe ao menos um andamento e setor que definem o comportamento do grupo.",);
-      return;
+      return false;
     }
     try {
       await persistAndamentosIfNeeded();
@@ -231,18 +224,36 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
         vano: pair.ano,
         andamentos: completePairs,
       });
+      return true;
     } catch (e) {
       toast.error(`Erro ao vincular: ${e instanceof Error ? e.message : "falha"}`,);
+      return false;
+    }
+  };
+
+  const handleConcluir = async () => {
+    setConcluindo(true);
+    try {
+      if (numero.trim() || vAno.trim()) {
+        if (!(await handleAdd())) return;
+      } else {
+        if (!grupoId && completePairs.length > 0) {
+          toast.warning("Vincule uma OS para salvar o comportamento do grupo.");
+          return;
+        }
+        await persistAndamentosIfNeeded();
+      }
+      onConcluir?.();
+    } catch (e) {
+      toast.error(`Erro ao concluir: ${e instanceof Error ? e.message : "falha"}`);
+    } finally {
+      setConcluindo(false);
     }
   };
 
   const handleNovaOs = async () => {
     if (user?.ponto == null) {
       toast.warning("Usuário sem ponto identificado.");
-      return;
-    }
-    if (!grupoId && completePairs.length === 0) {
-      toast.warning("Informe ao menos um andamento e setor que definem o comportamento do grupo.",);
       return;
     }
     if (
@@ -276,7 +287,7 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
       <div className="rounded border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
         <p className="font-semibold">Comportamento do grupo</p>
         <p className="mt-1 text-xs">
-          Defina um ou mais pares de andamento e setor. Quando outro usuário
+          Opcionalmente, defina pares de andamento e setor. Quando outro usuário
           lançar qualquer um desses pares, o sistema perguntará se deseja
           replicar a todas as OSs vinculadas.
         </p>
@@ -288,7 +299,7 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
               data-testid={homeTestIds.osVincularAndamentoRow(index)}
             >
               <label className="text-xs">
-                <span className="font-semibold">Andamento *</span>
+                <span className="font-semibold">Andamento</span>
                 <select
                   value={pair.situacao}
                   disabled={readOnly}
@@ -310,7 +321,7 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
                 </select>
               </label>
               <label className="text-xs">
-                <span className="font-semibold">Setor *</span>
+                <span className="font-semibold">Setor</span>
                 <select
                   value={pair.setor}
                   disabled={readOnly}
@@ -370,7 +381,6 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
                 type="button"
                 disabled={
                   !andamentosDirty ||
-                  completePairs.length === 0 ||
                   saveAndamentosMutation.isPending
                 }
                 onClick={() => void handleSaveAndamentos()}
@@ -508,6 +518,19 @@ export function OsVinculosEditor({ row, readOnly = false }: OsVinculosEditorProp
       <span id={formId} className="sr-only">
         Editor de vínculos da OS
       </span>
+      {onConcluir ? (
+        <div className="mt-4">
+          <p className="mb-2 text-xs text-neutral-600">Os vínculos adicionados ou removidos são salvos imediatamente.</p>
+          <div className="flex justify-end gap-2">
+          <button type="button" onClick={onCancelar} disabled={concluindo} className="rounded border border-sagra-border px-4 py-2 text-sm" data-testid={homeTestIds.osVincularCancel}>
+            Cancelar
+          </button>
+          <button type="button" onClick={() => void handleConcluir()} disabled={concluindo || grupoConfigQuery.isPending || addMutation.isPending || delMutation.isPending || novaOsMutation.isPending || saveAndamentosMutation.isPending} className="sagra-btn sagra-btn--secondary sagra-btn--md" data-testid="os-vincular-concluir">
+            {concluindo ? "Concluindo..." : "Concluir"}
+          </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -31,6 +31,16 @@ export interface PcpQueueItem {
   andamento_usuario?: string | null;
   last_update?: string | null;
   observacao?: string | null;
+  andamento_anterior?: {
+    situacao?: string | null;
+    setor?: string | null;
+    last_update?: string | null;
+    observacao?: string | null;
+    andamento_usuario?: string | null;
+  } | null;
+  andamentos_anteriores?: NonNullable<PcpQueueItem["andamento_anterior"]>[] | null;
+  dashboard_anterior?: boolean;
+  dashboard_anterior_indice?: number;
   pcp_ordem?: number | null;
   pcp_ultima_atualizacao?: string | null;
   previsao?: PcpPrevisao | null;

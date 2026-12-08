@@ -49,13 +49,13 @@ vi.mock("@/features/auth/useAccessControl", () => ({
 
 const row: OsSearchRow = { nr_os: 100, ano: 2026 };
 
-function renderEditor() {
+function renderEditor(onNovaOsCriada?: (row: OsSearchRow) => void, onConcluir?: () => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <OsVinculosEditor row={row} />
+      <OsVinculosEditor row={row} onNovaOsCriada={onNovaOsCriada} onConcluir={onConcluir} />
     </QueryClientProvider>,
   );
 }
@@ -142,16 +142,72 @@ describe("OsVinculosEditor", () => {
     confirmSpy.mockRestore();
   });
 
-  it("sem par andamento+setor não cria a OS", async () => {
+  it("cria OS sem andamento e informa a OS criada", async () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-    renderEditor();
+    const onNovaOsCriada = vi.fn();
+    createOsVinculoNovaOs.mockResolvedValue({ new_id: 101, new_year: 2026 });
+    renderEditor(onNovaOsCriada);
     await waitFor(() => {
       expect(screen.getByTestId("os-vincular-nova-os")).toBeInTheDocument();
     });
     fireEvent.click(screen.getByTestId("os-vincular-nova-os"));
-    expect(confirmSpy).not.toHaveBeenCalled();
-    expect(createOsVinculoNovaOs).not.toHaveBeenCalled();
+    await waitFor(() => expect(onNovaOsCriada).toHaveBeenCalledWith({ nr_os: 101, ano: 2026 }));
+    expect(createOsVinculoNovaOs).toHaveBeenCalledWith(2026, 100, {
+      usuario: "1234", andamentos: [], criado_por: "1234",
+    });
     confirmSpy.mockRestore();
+  });
+
+  it("vincula OS existente sem andamento", async () => {
+    fetchProtocoloLookup.mockResolvedValue({ NroProtocolo: 200 });
+    createOsVinculo.mockResolvedValue({ status: "ok" });
+    renderEditor();
+    fireEvent.change(screen.getByLabelText("Número da OS para vincular"), { target: { value: "200" } });
+    fireEvent.change(screen.getByLabelText("Ano da OS para vincular"), { target: { value: "2026" } });
+    await waitFor(() => expect(screen.getByTestId("os-vincular-confirm")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("os-vincular-confirm"));
+    await waitFor(() => expect(createOsVinculo).toHaveBeenCalledWith(2026, 100, 200, 2026, {
+      situacao: undefined, setor: undefined, andamentos: [], criado_por: "1234",
+    }));
+  });
+
+  it("conclui o vínculo pendente antes de fechar", async () => {
+    const onConcluir = vi.fn();
+    fetchProtocoloLookup.mockResolvedValue({ NroProtocolo: 200 });
+    createOsVinculo.mockResolvedValue({ status: "ok" });
+    renderEditor(undefined, onConcluir);
+    fireEvent.change(screen.getByLabelText("Número da OS para vincular"), { target: { value: "200" } });
+    fireEvent.change(screen.getByLabelText("Ano da OS para vincular"), { target: { value: "2026" } });
+    await waitFor(() => expect(screen.getByTestId("os-vincular-confirm")).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
+    await waitFor(() => expect(onConcluir).toHaveBeenCalledOnce());
+    expect(createOsVinculo).toHaveBeenCalledOnce();
+  });
+
+  it("mantém o modal aberto quando o vínculo pendente falha", async () => {
+    const onConcluir = vi.fn();
+    fetchProtocoloLookup.mockResolvedValue({ NroProtocolo: 200 });
+    createOsVinculo.mockRejectedValue(new Error("falha"));
+    renderEditor(undefined, onConcluir);
+    fireEvent.change(screen.getByLabelText("Número da OS para vincular"), { target: { value: "200" } });
+    fireEvent.change(screen.getByLabelText("Ano da OS para vincular"), { target: { value: "2026" } });
+    await waitFor(() => expect(screen.getByTestId("os-vincular-confirm")).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
+    await waitFor(() => expect(createOsVinculo).toHaveBeenCalledOnce());
+    expect(onConcluir).not.toHaveBeenCalled();
+  });
+
+  it("permite remover a última regra do grupo", async () => {
+    fetchOsVinculoGrupoConfig.mockResolvedValue({
+      grupo_id: 9, membros: [], andamentos: [{ situacao: "Recebido", setor: "SEFOC" }],
+    });
+    updateOsVinculoGrupoAndamentos.mockResolvedValue({ grupo_id: 9, membros: [], andamentos: [] });
+    renderEditor();
+    await waitFor(() => expect(screen.getByLabelText("Andamento 1")).toHaveValue("Recebido"));
+    fireEvent.change(screen.getByLabelText("Andamento 1"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Setor 1"), { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("os-vincular-save-andamentos"));
+    await waitFor(() => expect(updateOsVinculoGrupoAndamentos).toHaveBeenCalledWith(2026, 100, []));
   });
 
   it("esconde o botão sem permissão de duplicar", async () => {

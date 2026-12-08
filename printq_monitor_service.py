@@ -10,6 +10,7 @@ ROOT = Path(__file__).absolute().parent
 sys.path.insert(0, str(ROOT / "app" / "backend"))
 from services.printq_queue_service import DEFAULT_PRINTED_PATH, read_printq_queue  # noqa: E402
 from services.printq_monitor_store import database_snapshot, ensure_schema, record_error, update_snapshot  # noqa: E402
+from services.printq_andamento_service import publish_changes  # noqa: E402
 from system_watchdog_service import InstanceMutex  # noqa: E402
 
 
@@ -35,7 +36,11 @@ def main():
                     ready = True
                 snapshot = read_printq_queue()
                 printed = read_printq_queue(os.getenv("SAGRA_CTP_PRINTED_XML") or DEFAULT_PRINTED_PATH)
-                update_snapshot(snapshot, printed_snapshot=printed)
+                changes = update_snapshot(snapshot, printed_snapshot=printed, sync_history=True)
+                try:
+                    publish_changes(changes)
+                except Exception:
+                    log.exception("Falha no pós-processamento dos andamentos PrintQ já gravados")
             except Exception:
                 log.exception("Falha no ciclo de monitoramento PrintQ")
                 if ready:

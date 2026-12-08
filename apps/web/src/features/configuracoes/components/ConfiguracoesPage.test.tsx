@@ -49,6 +49,17 @@ describe("Configurações por aba", () => {
     expect(screen.getByRole("tabpanel").id).toBe(tab.getAttribute("aria-controls"));
   });
 
+  it("abre na aba pedida por ?aba= quando permitida; senão, na primeira permitida", () => {
+    grant("sb_admin_configuracoes", "cfg_gerencia", "cfg_custos");
+    const { unmount } = render(<ConfiguracoesPage initialTab="custos" />);
+    expect(screen.getByRole("tab", { name: "Custos" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("CustosSettingsSection")).toBeInTheDocument();
+    unmount();
+    render(<ConfiguracoesPage initialTab="email" />);
+    expect(screen.getByRole("tab", { name: "Gerência" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("EmailTemplatesSection")).not.toBeInTheDocument();
+  });
+
   it("remove o conteúdo se a permissão for revogada durante a sessão", () => {
     grant("sb_admin_configuracoes", "cfg_gerencia");
     render(<ConfiguracoesPage />);

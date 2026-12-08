@@ -1,6 +1,6 @@
 """Simulador de acesso efetivo (GET /api/admin/access/preview) e resumo (overview).
 
-Regressão da regra de mesclagem IP × usuário: o simulador usa o mesmo núcleo
+Regressão da ACL de usuário: o simulador usa o mesmo núcleo
 (`resolve_effective_permissions_core`) que o middleware.
 """
 from __future__ import annotations
@@ -36,6 +36,7 @@ class FakeDb:
             "Nome": "Fulano",
             "AuthAtivo": 1,
             "EmailVerified": 1,
+            "SenhaConfigurada": 1,
         }
         self.user_permissions: dict[str, Any] | None = None
         self.terminals: list[dict[str, Any]] = [
@@ -47,6 +48,8 @@ class FakeDb:
         text = " ".join(sql.split())
         if "FROM user_permissions" in text:
             return [dict(self.user_permissions)] if self.user_permissions else []
+        if "FROM user_registered_ips" in text:
+            return [{"ip": TERMINAL_IP}]
         if "FROM tabUsuarios" in text and "WHERE Ponto" in text:
             return [dict(self.user)] if self.user else []
         if "FROM ip_permissions WHERE ativo" in text:
@@ -87,13 +90,14 @@ def _preview(**kwargs):
     return asyncio.run(routes.preview_access(**kwargs))
 
 
-def test_local_sem_overlay_vale_o_terminal(fake):
+def test_local_sem_permissoes_proprias_nao_herda_do_terminal(fake):
     result = _preview(ponto=PONTO, ip=TERMINAL_IP, origem="local")
     assert result["acesso"] is True
-    assert result["modo"] == "local_terminal"
-    assert result["permissoes"]["sb_inicio"] is True
+    assert result["modo"] == "local_sem_permissoes"
+    assert result["requer_senha"] is False
+    assert result["permissoes"]["sb_inicio"] is False
     assert result["permissoes"]["sb_pcp"] is False
-    assert set(result["origem_por_chave"].values()) == {"ip"}
+    assert set(result["origem_por_chave"].values()) == {"user"}
     assert result["terminal"]["cadastro"]["id"] == 7  # IP exato vence o curinga
     assert result["usuario"]["permissoes_proprias"] is False
 
@@ -110,12 +114,14 @@ def test_local_com_overlay_substitui_o_terminal(fake):
     assert result["permissoes_usuario"]["sb_pcp"] is True
 
 
-def test_local_terminal_nao_cadastrado_nega(fake):
+def test_local_terminal_nao_cadastrado_aceita_senha(fake):
     fake.state["ip_perms"] = None
+    fake.user_permissions = _user_row(sb_pcp=1)
     result = _preview(ponto=PONTO, ip="10.9.9.9", origem="local")
-    assert result["acesso"] is False
-    assert result["modo"] == "terminal_nao_autorizado"
-    assert result["permissoes"] is None
+    assert result["acesso"] is True
+    assert result["requer_senha"] is True
+    assert result["modo"] == "local_usuario"
+    assert result["permissoes"]["sb_pcp"] is True
 
 
 def test_curinga_casa_quando_nao_ha_ip_exato(fake):
@@ -148,11 +154,11 @@ def test_internet_conta_inativa_bloqueia(fake):
     assert result["modo"] == "conta_inativa"
 
 
-def test_master_tem_acesso_total(fake):
+def test_terminal_master_nao_altera_acl_do_usuario(fake):
     result = _preview(ponto=PONTO, ip="10.120.2.11", origem="local")
     assert result["acesso"] is True
-    assert all(result["permissoes"].values())
-    assert set(result["origem_por_chave"].values()) == {"master"}
+    assert not any(result["permissoes"].values())
+    assert set(result["origem_por_chave"].values()) == {"user"}
     assert result["terminal"]["privilegiado"] is True
 
 

@@ -24,6 +24,7 @@ from security.user_permissions import (
     is_user_permissions_customized,
     resolve_effective_permissions_core,
 )
+from services.user_registered_ips_service import local_login_requires_password
 
 logger = logging.getLogger(__name__)
 
@@ -35,12 +36,11 @@ PreviewOrigem = Literal["local", "internet"]
 
 _MODE_DESCRIPTIONS: dict[str, str] = {
     "master_remoto": "Ponto MASTER remoto via internet: acesso total.",
-    "conta_inativa": "Conta inativa ou e-mail não verificado: login via internet bloqueado.",
+    "conta_inativa": "Conta indisponível para esta origem de acesso.",
     "internet_usuario": "Via internet valem só as permissões próprias do usuário.",
     "internet_sem_permissoes": "Via internet sem permissões próprias: nada é liberado.",
-    "local_usuario": "Rede local: as permissões próprias do usuário substituem as do terminal.",
-    "local_terminal": "Rede local: valem as permissões do terminal.",
-    "terminal_nao_autorizado": "Rede local: IP não cadastrado (ou inativo) — acesso negado.",
+    "local_usuario": "Rede local: valem as permissões do usuário.",
+    "local_sem_permissoes": "Rede local: a conta não tem permissões atribuídas.",
 }
 
 
@@ -54,10 +54,7 @@ def _clear_ip_cache(ip: str) -> None:
 
 
 def _match_terminal_record(ip: str) -> Optional[dict[str, Any]]:
-    """
-    Registro de ip_permissions que casa com o IP (somente para exibição; a decisão
-    de acesso continua em `get_client_permissions`). Exato > curinga mais específico.
-    """
+    """Cadastro geral do IP, exibido como referência para o administrador."""
     from routers.ip_admin_routes import check_ip_permission
 
     rows = db.execute_query(
@@ -114,26 +111,19 @@ async def preview_access(
 
     user_rows = db.execute_query(
         """
-        SELECT Ponto, Nome, AuthAtivo, EmailVerified FROM tabUsuarios WHERE Ponto = %s
+        SELECT Ponto, Nome, AuthAtivo, EmailVerified,
+               (PasswordHash IS NOT NULL AND PasswordHash <> '') AS SenhaConfigurada
+        FROM tabUsuarios WHERE Ponto = %s
         """,
         (ponto,),
     )
     user_row = user_rows[0] if user_rows else None
-
-    ip_perms_snapshot: dict[str, Any] = {}
-
-    def _load_ip_permissions() -> Optional[dict]:
-        _clear_ip_cache(ip)
-        perms = get_client_permissions(ip)
-        ip_perms_snapshot["value"] = perms
-        return perms
 
     trace: dict[str, Any] = {}
     effective = resolve_effective_permissions_core(
         ponto,
         session_ip,
         via_internet=via_internet,
-        load_ip_permissions=_load_ip_permissions,
         trace=trace,
     )
     mode = str(trace.get("mode") or "")
@@ -146,17 +136,18 @@ async def preview_access(
     terminal_record = (
         _match_terminal_record(ip) if ip and not via_internet and not terminal_privileged else None
     )
-    terminal_perms = ip_perms_snapshot.get("value")
+    terminal_perms = None
+    if ip and not via_internet:
+        _clear_ip_cache(ip)
+        terminal_perms = get_client_permissions(ip)
+    requires_password = via_internet or local_login_requires_password(ponto, ip)
+    can_login = effective is not None and (
+        not requires_password or bool(user_row and user_row.get("SenhaConfigurada"))
+    )
 
     sources: dict[str, str] = {}
     if effective is not None:
-        for key in _PERMISSION_BOOL_KEYS:
-            if mode == "master_remoto" or (mode == "local_terminal" and terminal_privileged):
-                sources[key] = "master"
-            elif mode in ("internet_usuario", "local_usuario", "internet_sem_permissoes"):
-                sources[key] = "user"
-            else:
-                sources[key] = "ip"
+        sources = dict.fromkeys(_PERMISSION_BOOL_KEYS, "master" if mode == "master_remoto" else "user")
 
     return {
         "ponto": ponto,
@@ -164,7 +155,9 @@ async def preview_access(
         "origem": origem,
         "modo": mode,
         "descricao": _MODE_DESCRIPTIONS.get(mode, ""),
-        "acesso": effective is not None,
+        "acesso": can_login,
+        "requer_senha": requires_password,
+        "senha_configurada": bool(user_row and user_row.get("SenhaConfigurada")),
         "usuario": (
             {
                 "ponto": int(user_row.get("Ponto")),

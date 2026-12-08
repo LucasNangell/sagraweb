@@ -197,6 +197,7 @@ _SEED_PARAMETROS: tuple[tuple[str, str, str, str], ...] = (
     ("blend_k", "8", "number", "Peso do prior no blend de tempo (n/(n+k))"),
     ("stint_teto_fator", "3", "number", "Teto do stint realizado vs tempo-padrão"),
     ("overhead_utilizacao", "0.6", "percent", "Fator de utilização dos FTE produtivos no overhead"),
+    ("usar_vinculos_materia_prima", "1", "bool", "Usar vínculos de papel/acabamento da aba Custos no cálculo (0 = regra antiga)"),
 )
 
 _SEED_FORMATOS: tuple[tuple[str, float, float, float, int], ...] = (
@@ -295,6 +296,63 @@ CREATE TABLE IF NOT EXISTS tab_orcamento_realizado (
 """
 
 
+# Vínculos de matéria-prima (MySQL-only; não tocam tabPapel nem o MDB).
+# Papel: rótulo normalizado do papel da OS → insumo de papel.
+_CREATE_VINCULO_PAPEL_SQL = """
+CREATE TABLE IF NOT EXISTS tab_orcamento_vinculo_papel (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    papel_chave VARCHAR(191) NOT NULL,
+    papel_rotulo VARCHAR(255) NOT NULL,
+    cod_papel INT NULL,
+    insumo_id BIGINT NOT NULL,
+    origem VARCHAR(16) NOT NULL DEFAULT 'manual',
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    criado_por VARCHAR(32) NULL,
+    atualizado_em DATETIME NULL ON UPDATE CURRENT_TIMESTAMP,
+    atualizado_por VARCHAR(32) NULL,
+    UNIQUE KEY uk_orc_vinc_papel_chave (papel_chave),
+    KEY idx_orc_vinc_papel_insumo (insumo_id),
+    CONSTRAINT fk_orc_vinc_papel_insumo FOREIGN KEY (insumo_id)
+        REFERENCES tab_orcamento_insumo(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+"""
+
+# Acabamento: item (e variação, 0 = qualquer) do catálogo → insumo + regra de consumo.
+_CREATE_VINCULO_ACABAMENTO_SQL = """
+CREATE TABLE IF NOT EXISTS tab_orcamento_vinculo_acabamento (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    catalog_id INT NOT NULL,
+    variacao_id INT NOT NULL DEFAULT 0,
+    insumo_id BIGINT NOT NULL,
+    regra VARCHAR(24) NOT NULL,
+    fator DECIMAL(14,6) NOT NULL DEFAULT 1,
+    tecnologia VARCHAR(16) NOT NULL DEFAULT 'qualquer',
+    ativo TINYINT(1) NOT NULL DEFAULT 1,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    criado_por VARCHAR(32) NULL,
+    atualizado_em DATETIME NULL ON UPDATE CURRENT_TIMESTAMP,
+    atualizado_por VARCHAR(32) NULL,
+    UNIQUE KEY uk_orc_vinc_acab (catalog_id, variacao_id, insumo_id),
+    KEY idx_orc_vinc_acab_catalog (catalog_id, ativo),
+    KEY idx_orc_vinc_acab_insumo (insumo_id),
+    CONSTRAINT fk_orc_vinc_acab_insumo FOREIGN KEY (insumo_id)
+        REFERENCES tab_orcamento_insumo(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+"""
+
+
+def _ensure_vinculos(cursor) -> None:
+    """Cria as tabelas de vínculo; falha aqui não impede o restante do schema."""
+    for ddl, nome in (
+        (_CREATE_VINCULO_PAPEL_SQL, "tab_orcamento_vinculo_papel"),
+        (_CREATE_VINCULO_ACABAMENTO_SQL, "tab_orcamento_vinculo_acabamento"),
+    ):
+        try:
+            cursor.execute(ddl)
+        except Exception as exc:
+            logger.error("Orçamento: falha ao criar %s: %s", nome, exc)
+
+
 def _ensure_parametros_faltantes(cursor) -> None:
     for chave, valor, tipo, desc in _SEED_PARAMETROS:
         cursor.execute(
@@ -380,6 +438,11 @@ def _ensure_insumo_digital_preco(cursor) -> None:
 
 
 def _seed_insumos(cursor) -> None:
+    """Insere insumos faltantes; só ressincroniza linhas nunca editadas pelo admin.
+
+    Linhas com ``atualizado_por`` preenchido foram alteradas pela tela de custos
+    e mantêm preço/dados do cadastro (o seed não pode desfazer a edição no restart).
+    """
     for item in _SEED_INSUMOS:
         unit = _preco_unitario(item)
         bruto_d = item.get("preco_bruto_digital")
@@ -394,17 +457,17 @@ def _seed_insumos(cursor) -> None:
                 rendimento_a4, formato_folha, aliases_json, atualizado_em, ativo
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1)
             ON DUPLICATE KEY UPDATE
-                categoria=VALUES(categoria),
-                especificacao=VALUES(especificacao),
-                unidade=VALUES(unidade),
-                qtd_embalagem=VALUES(qtd_embalagem),
-                preco_bruto=VALUES(preco_bruto),
-                preco_unitario=VALUES(preco_unitario),
-                preco_bruto_digital=VALUES(preco_bruto_digital),
-                preco_unitario_digital=VALUES(preco_unitario_digital),
-                rendimento_a4=VALUES(rendimento_a4),
-                formato_folha=VALUES(formato_folha),
-                atualizado_em=VALUES(atualizado_em)
+                categoria=IF(atualizado_por IS NULL, VALUES(categoria), categoria),
+                especificacao=IF(atualizado_por IS NULL, VALUES(especificacao), especificacao),
+                unidade=IF(atualizado_por IS NULL, VALUES(unidade), unidade),
+                qtd_embalagem=IF(atualizado_por IS NULL, VALUES(qtd_embalagem), qtd_embalagem),
+                preco_bruto=IF(atualizado_por IS NULL, VALUES(preco_bruto), preco_bruto),
+                preco_unitario=IF(atualizado_por IS NULL, VALUES(preco_unitario), preco_unitario),
+                preco_bruto_digital=IF(atualizado_por IS NULL, VALUES(preco_bruto_digital), preco_bruto_digital),
+                preco_unitario_digital=IF(atualizado_por IS NULL, VALUES(preco_unitario_digital), preco_unitario_digital),
+                rendimento_a4=IF(atualizado_por IS NULL, VALUES(rendimento_a4), rendimento_a4),
+                formato_folha=IF(atualizado_por IS NULL, VALUES(formato_folha), formato_folha),
+                atualizado_em=IF(atualizado_por IS NULL, VALUES(atualizado_em), atualizado_em)
             """,
             (
                 item["codigo"],
@@ -442,6 +505,7 @@ def ensure_orcamento_schema() -> None:
             _ensure_insumo_digital_preco(cursor)
             _ensure_parametros_faltantes(cursor)
             _seed_insumos(cursor)
+            _ensure_vinculos(cursor)
 
             cursor.execute("SELECT COUNT(*) AS n FROM tab_orcamento_parametro")
             if int((cursor.fetchone() or {}).get("n") or 0) == 0:

@@ -3,21 +3,24 @@ from __future__ import annotations
 
 import logging
 import os
+from urllib.parse import urlparse
 
 from config_manager import config_manager
 from services.activation_email_service import (
     _activation_from_mailbox,
-    resolve_link_web_base,
+    password_link_web_base,
 )
 
 logger = logging.getLogger(__name__)
 
 
-def build_password_reset_link(token: str) -> str:
-    return f"{resolve_link_web_base()}/login/reset?token={token}"
+def build_password_reset_link(token: str, *, external: bool = False) -> str:
+    return f"{password_link_web_base(external=external)}/login/reset#token={token}"
 
 
-def send_password_reset_email(*, to_email: str, nome: str, token: str) -> None:
+def send_password_reset_email(
+    *, to_email: str, nome: str, token: str, strict: bool = False, external: bool = False,
+) -> None:
     from services.email_template_service import (
         get_rendered_html,
         get_rendered_subject,
@@ -25,7 +28,7 @@ def send_password_reset_email(*, to_email: str, nome: str, token: str) -> None:
         get_template_effective,
     )
 
-    link = build_password_reset_link(token)
+    link = build_password_reset_link(token, external=external)
     variables = {"nome": nome, "link": link}
     eff = get_template_effective("password_reset")
     subject = get_rendered_subject("password_reset", variables)
@@ -48,23 +51,20 @@ def send_password_reset_email(*, to_email: str, nome: str, token: str) -> None:
             "true",
             "yes",
         )
-        service = EWSService(ews_url=ews_url, verify_ssl=verify_ssl)
+        if strict and urlparse(ews_url).scheme != "https":
+            raise ValueError("Envio de link de senha exige EWS com HTTPS")
+        service = EWSService(ews_url=ews_url, verify_ssl=strict or verify_ssl, allow_redirects=not strict)
         from_mailbox = _activation_from_mailbox() or None
-        logger.info(
-            "Recuperação senha: enviando para %s from=%s",
-            to_email,
-            from_mailbox or "(conta autenticada EWS)",
-        )
         service.send_email(
             to=[to_email],
             subject=subject,
             html_body=html_body,
             from_mailbox=from_mailbox or None,
+            require_delivery_confirmation=strict,
         )
-        logger.info("E-mail de recuperação de senha enviado para %s", to_email)
+        logger.info("E-mail de recuperação de senha enviado")
     except Exception as exc:
-        logger.error("Falha ao enviar e-mail de recuperação para %s: %s", to_email, exc)
-        if config_manager.is_development():
-            logger.warning("DEV: link de recuperação = %s", link)
+        logger.error("Falha ao enviar e-mail de recuperação (%s)", type(exc).__name__)
+        if not strict and config_manager.is_development():
             return
         raise

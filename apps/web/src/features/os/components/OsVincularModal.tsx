@@ -8,9 +8,10 @@ interface OsVincularModalProps {
   row: OsSearchRow | null;
   open: boolean;
   onClose: () => void;
+  onNovaOsCriada?: (row: OsSearchRow) => void;
 }
 
-export function OsVincularModal({ row, open, onClose }: OsVincularModalProps) {
+export function OsVincularModal({ row, open, onClose, onNovaOsCriada }: OsVincularModalProps) {
   if (!open || !row) {
     return null;
   }
@@ -37,17 +38,7 @@ export function OsVincularModal({ row, open, onClose }: OsVincularModalProps) {
           OS selecionada: {row.nr_os}/{row.ano}
         </p>
         <div className="mt-4">
-          <OsVinculosEditor key={`${row.ano}-${row.nr_os}`} row={row} />
-        </div>
-        <div className="mt-4 flex justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded border border-sagra-border px-4 py-2 text-sm"
-            data-testid={homeTestIds.osVincularCancel}
-          >
-            Cancelar
-          </button>
+          <OsVinculosEditor key={`${row.ano}-${row.nr_os}`} row={row} onNovaOsCriada={onNovaOsCriada} onConcluir={onClose} onCancelar={onClose} />
         </div>
       </div>
     </div>

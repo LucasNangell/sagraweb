@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { fetchPapeisLombada, type PapelLombadaItem } from "@/api/auxLookups";
 import { queryKeys } from "@/api/query-keys";
@@ -76,10 +76,13 @@ export function LombadaCalculatorPanel({
   defaults,
   compact = false,
   onUseInObs,
+  onSuggestionChange,
 }: {
   defaults?: LombadaCalculatorDefaults;
   compact?: boolean;
   onUseInObs?: (obs: string) => void;
+  /** Valor sugerido ("12 mm") sempre que o cálculo muda; `null` sem dados. */
+  onSuggestionChange?: (obs: string | null) => void;
 }) {
   const papeisQuery = useQuery({
     queryKey: queryKeys.aux.papeisLombada,
@@ -101,6 +104,7 @@ export function LombadaCalculatorPanel({
       defaults={defaults}
       compact={compact}
       onUseInObs={onUseInObs}
+      onSuggestionChange={onSuggestionChange}
     />
   );
 }
@@ -112,6 +116,7 @@ export function LombadaCalculatorForm({
   defaults,
   compact = false,
   onUseInObs,
+  onSuggestionChange,
 }: {
   papeis: PapelLombadaItem[];
   loading?: boolean;
@@ -119,6 +124,7 @@ export function LombadaCalculatorForm({
   defaults?: LombadaCalculatorDefaults;
   compact?: boolean;
   onUseInObs?: (obs: string) => void;
+  onSuggestionChange?: (obs: string | null) => void;
 }) {
   const [pgsRaw, setPgsRaw] = useState(() =>
     defaults?.pgs && defaults.pgs > 0 ? String(defaults.pgs) : "",
@@ -206,6 +212,11 @@ export function LombadaCalculatorForm({
 
   const tipo = lombadaMm != null ? tipoAcabamento(lombadaMm) : null;
   const obsText = suggestedLombadaObs(lombadaMm, sugeridaMm);
+  const onSuggestionRef = useRef(onSuggestionChange);
+  onSuggestionRef.current = onSuggestionChange;
+  useEffect(() => {
+    onSuggestionRef.current?.(obsText);
+  }, [obsText]);
   const fieldClass = compact
     ? "w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
     : "w-full rounded-md border border-slate-300 px-3 py-2 text-sm";

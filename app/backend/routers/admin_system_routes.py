@@ -31,15 +31,7 @@ def require_admin_config_access(
         return require_configuration_access(request, session, *tabs)
     if is_master_client(request):
         return session
-    from routers.ip_admin_routes import get_client_permissions
-
-    perms = resolve_effective_permissions(
-        request,
-        session,
-        path="/admin/configuracoes",
-        method="GET",
-        get_client_permissions=get_client_permissions,
-    )
+    perms = resolve_effective_permissions(request, session)
     if perms and bool(perms.get("sb_admin_ips")):
         return session
     logger.warning(
@@ -977,6 +969,10 @@ class SystemCatalogLabelActionRequest(BaseModel):
     label: str = Field(..., min_length=1, max_length=255)
 
 
+class ProdutoMaquinaObrigatoriaRequest(SystemCatalogLabelActionRequest):
+    maquina_obrigatoria: bool
+
+
 class MachineGroupCreateRequest(BaseModel):
     nome: str = Field(..., min_length=1, max_length=120)
     tipo: Literal["geral", "impressora"] = "geral"
@@ -1127,6 +1123,27 @@ def create_system_catalog_item(
     except Exception as exc:
         logger.exception("Erro ao criar item do catálogo %s", category)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return {"item": item}
+
+
+@router.post(
+    "/api/admin/system/catalog/produto/maquina-obrigatoria",
+    dependencies=[Depends(require_admin_config_access)],
+)
+def set_produto_maquina_obrigatoria(
+    body: ProdutoMaquinaObrigatoriaRequest,
+    session: SessionData = Depends(require_session),
+):
+    from services import system_catalog_service as catalog_svc
+
+    try:
+        item = catalog_svc.set_produto_maquina_obrigatoria(
+            body.label,
+            body.maquina_obrigatoria,
+            updated_by_ponto=str(session.ponto),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"item": item}
 
 

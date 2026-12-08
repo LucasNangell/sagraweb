@@ -54,7 +54,7 @@ def _key(ticket):
     return hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def update_snapshot(snapshot, now=None, printed_snapshot=None):
+def update_snapshot(snapshot, now=None, printed_snapshot=None, *, sync_history=False):
     now = now or dt.datetime.now(UTC).replace(tzinfo=None)
     current = snapshot["tickets"]
     keys = [_key(ticket) for ticket in current]
@@ -74,11 +74,16 @@ def update_snapshot(snapshot, now=None, printed_snapshot=None):
         last_success = state.get("last_success")
         continuous = last_success is not None and 0 <= (now - last_success).total_seconds() <= STALE_SECONDS
         all_keys = [key for key, _, _ in entries]
-        query = "SELECT job_key, status, in_queue, started_at, finished_at, time_source, last_seen FROM printq_monitor_jobs WHERE in_queue=1"
+        query = "SELECT job_key, status, in_queue, started_at, finished_at, time_source, last_seen, data_json FROM printq_monitor_jobs WHERE in_queue=1"
         if all_keys:
             query += " OR job_key IN (" + ",".join(["%s"] * len(all_keys)) + ")"
         cursor.execute(query, tuple(all_keys) if all_keys else None)
         previous = {row["job_key"]: row for row in cursor.fetchall()}
+        from services.printq_andamento_service import restore_tracking, sync_andamentos_cursor
+
+        for key, ticket, _ in entries:
+            restore_tracking(ticket, previous.get(key) or {})
+        changes = sync_andamentos_cursor(cursor, entries, now) if sync_history else []
         cursor.execute("UPDATE printq_monitor_jobs SET in_queue=0 WHERE in_queue=1")
         for position, (key, ticket, in_queue) in enumerate(entries):
             old = previous.get(key) or {}
@@ -111,8 +116,9 @@ def update_snapshot(snapshot, now=None, printed_snapshot=None):
                  now if in_queue or old.get("in_queue") or not old else old.get("last_seen") or now,
                  json.dumps(ticket, ensure_ascii=False)))
         cursor.execute("UPDATE printq_monitor_state SET last_success=%s, last_error=NULL WHERE id=1", (now,))
+        return changes
 
-    db.execute_transaction([apply])
+    return db.execute_transaction([apply])[0]
 
 
 def record_error():

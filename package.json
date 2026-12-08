@@ -1,6 +1,6 @@
 {
   "name": "sagra-web-monorepo",
-  "version": "1.156.1",
+  "version": "1.161.0",
   "private": true,
   "description": "SAGRA Web — monorepo React + TypeScript (Fase 0)",
   "packageManager": "pnpm@9.15.0",

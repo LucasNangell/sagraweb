@@ -20,6 +20,14 @@ export interface OsSearchRow {
   /** Ponto do andamento atual, preenchido por GET /api/os/search. */
   andamento_ponto?: string | null;
   observacao?: string | null;
+  andamento_anterior?: {
+    situacao?: string | null;
+    setor?: string | null;
+    last_update?: string | null;
+    observacao?: string | null;
+    andamento_usuario?: string | null;
+  } | null;
+  andamentos_anteriores?: NonNullable<OsSearchRow["andamento_anterior"]>[] | null;
   /** Preenchido por GET /api/os/search (opcional, retrocompatível). */
   has_sub_os?: boolean;
   sub_os_count?: number;

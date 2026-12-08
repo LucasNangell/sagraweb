@@ -36,13 +36,7 @@ class PainelGravacaoLancarIn(BaseModel):
 def _effective_has_tablet(request: Request) -> bool:
     session = require_session(request)
     try:
-        from routers.ip_admin_routes import get_client_permissions
-
-        perms = resolve_effective_permissions(
-            request,
-            session,
-            get_client_permissions=get_client_permissions,
-        )
+        perms = resolve_effective_permissions(request, session)
         if perms and bool(perms.get("sb_dashboard_tablet")):
             return True
     except Exception as exc:

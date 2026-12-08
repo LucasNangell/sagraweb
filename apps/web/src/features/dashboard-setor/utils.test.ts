@@ -32,6 +32,67 @@ const subOs: PcpQueueItem = {
   situacao: "Em Execução",
 };
 
+describe("saída parcial no painel", () => {
+  const config: DashboardConfig = {
+    sector: "SEIMP",
+    columnCount: 2,
+    columns: [
+      { id: "saida", title: "Saída", statuses: ["Saída parcial p/"] },
+      { id: "exec", title: "Gravação", sector: "Gravação", statuses: ["Em Execução"] },
+    ],
+  };
+  const partial: PcpQueueItem = {
+    nr_os: 123, ano: 2026, setor: "SEIMP", situacao: "Saída parcial p/",
+    last_update: "2026-12-03T12:00:00", andamento_usuario: "Maria",
+    andamento_anterior: {
+      setor: "Gravação", situacao: "Em Execução",
+      last_update: "2026-12-03T10:00:00", andamento_usuario: "Ana",
+    },
+  };
+
+  it("mostra a situação e o autor correspondentes em cada coluna", () => {
+    const result = processDashboardData([partial], config, new Map(), { isInitialLoad: true });
+    expect(result.columns[0]?.items.map((item) => [item.nr_os, item.displaySituacao, item.andamento_usuario])).toEqual([[123, "Saída parcial p/", "Maria"]]);
+    expect(result.columns[1]?.items.map((item) => [item.nr_os, item.displaySituacao, item.andamento_usuario])).toEqual([[123, "Em Execução", "Ana"]]);
+  });
+
+  it("permite um painel somente do setor anterior e remove o card após nova situação", () => {
+    const onlyPrevious = { ...config, sector: "Gravação", columns: [config.columns[1]!] };
+    const master = new Map();
+    expect(osBelongsToDashboardSector(partial, "Gravação")).toBe(false);
+    expect(processDashboardData([partial], onlyPrevious, master, { isInitialLoad: true }).columns[0]?.items).toHaveLength(1);
+    expect(processDashboardData([{ ...partial, situacao: "Recebido", andamento_anterior: null }], onlyPrevious, master).columns[0]?.items).toHaveLength(0);
+  });
+
+  it("mostra todos os setores de saídas parciais consecutivas e remove anteriores ao finalizar", () => {
+    const threeColumns = { ...config, columns: [config.columns[0]!,
+      { id: "foc", title: "SEFOC", sector: "SEFOC", statuses: ["Saída parcial p/"] },
+      config.columns[1]!] };
+    const chain = { ...partial, andamentos_anteriores: [
+      { setor: "SEFOC", situacao: "Saída parcial p/", andamento_usuario: "João" },
+      { setor: "Gravação", situacao: "Em Execução", andamento_usuario: "Ana" },
+    ] };
+    const master = new Map();
+    const result = processDashboardData([chain], threeColumns, master, { isInitialLoad: true });
+    expect(result.columns.map((column) => column.items.map((item) => item.andamento_usuario)))
+      .toEqual([["Maria"], ["João"], ["Ana"]]);
+    const next = processDashboardData([{ ...chain, situacao: "Recebido" }], threeColumns, master);
+    expect(next.columns[1]?.items).toHaveLength(0);
+    expect(next.columns[2]?.items).toHaveLength(0);
+  });
+
+  it("não duplica quando não há anterior ou quando a situação atual é outra", () => {
+    expect(processDashboardData([{ ...partial, andamento_anterior: null }], config, new Map()).columns[1]?.items).toHaveLength(0);
+    expect(processDashboardData([{ ...partial, situacao: "Recebido" }], config, new Map()).columns[1]?.items).toHaveLength(0);
+  });
+
+  it("não duplica o cartão quando os dois andamentos combinam com a mesma coluna", () => {
+    const oneColumn = { ...config, columns: [{ id: "ambos", title: "Ambos", statuses: ["Saída parcial p/", "Em Execução"] }] };
+    const sameSector = { ...partial, andamento_anterior: { ...partial.andamento_anterior, setor: "SEIMP" } };
+    expect(processDashboardData([sameSector], oneColumn, new Map()).columns[0]?.items).toHaveLength(1);
+  });
+});
+
 describe("autor do andamento no painel", () => {
   it("atualiza o autor mesmo quando a situação e o horário continuam iguais", () => {
     const config: DashboardConfig = {

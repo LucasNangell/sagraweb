@@ -1,11 +1,10 @@
 """
-Permissões RBAC por ponto (usuários com login via internet).
-Mescla com permissões de IP: base IP, overlay do usuário prevalece.
+Permissões RBAC por ponto para os usuários do SAGRA.
 """
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable, Optional, TYPE_CHECKING
+from typing import Any, Optional, TYPE_CHECKING
 
 from database import db
 from configuracoes_permissions import CONFIG_PERMISSION_KEYS
@@ -97,6 +96,12 @@ def is_user_permissions_customized(row: dict[str, Any]) -> bool:
     return False
 
 
+def has_any_user_permission(permissions: dict[str, Any]) -> bool:
+    return any(permissions.get(key) for key in _PERMISSION_BOOL_KEYS) or bool(
+        permissions.get(PAINEL_SETORES_KEY)
+    )
+
+
 def get_user_permissions_row(ponto: int) -> Optional[dict[str, Any]]:
     rows = db.execute_query(
         "SELECT * FROM user_permissions WHERE Ponto = %s",
@@ -111,33 +116,6 @@ def get_user_permissions_raw(ponto: int) -> Optional[dict[str, Any]]:
     if row is None:
         return None
     return _row_to_permissions(row, ponto)
-
-
-def merge_permissions(
-    base: Optional[dict[str, Any]],
-    overlay: dict[str, Any],
-    *,
-    session_ip: str | None = None,
-) -> dict[str, Any]:
-    """Permissões do usuário prevalecem sobre as do IP."""
-    if base is None:
-        merged: dict[str, Any] = dict(overlay)
-    else:
-        merged = dict(base)
-        for key in _PERMISSION_BOOL_KEYS:
-            merged[key] = bool(overlay.get(key, merged.get(key, False)))
-        overlay_setores = parse_painel_setores_raw(overlay.get(PAINEL_SETORES_KEY))
-        if overlay_setores or bool(overlay.get(LEGACY_DASHBOARD_SETOR_KEY, False)):
-            merged[PAINEL_SETORES_KEY] = overlay_setores
-            if LEGACY_DASHBOARD_SETOR_KEY in overlay:
-                merged[LEGACY_DASHBOARD_SETOR_KEY] = bool(
-                    overlay.get(LEGACY_DASHBOARD_SETOR_KEY, False)
-                )
-    if session_ip:
-        merged["ip"] = session_ip
-    elif base and base.get("ip"):
-        merged["ip"] = base["ip"]
-    return enrich_permissions(merged)
 
 
 def get_user_permissions(ponto: int) -> Optional[dict]:
@@ -164,26 +142,16 @@ def get_user_permissions(ponto: int) -> Optional[dict]:
     return _row_to_permissions(up_row, ponto)
 
 
-def _empty_user_permissions(session_ip: str) -> dict[str, Any]:
-    """Permissões negadas (internet sem ACL de usuário customizado)."""
-    perms: dict[str, Any] = {"ip": session_ip}
-    for key in _PERMISSION_BOOL_KEYS:
-        perms[key] = False
-    perms[PAINEL_SETORES_KEY] = []
-    return enrich_permissions(perms)
-
-
-def _user_account_allows_password_login(ponto: int) -> bool:
-    """Conta ativa e e-mail verificado (pré-requisito do acesso via internet)."""
+def staff_account_is_active(ponto: int, *, require_verified_email: bool = False) -> bool:
     rows = db.execute_query(
-        """
-        SELECT AuthAtivo, EmailVerified FROM tabUsuarios WHERE Ponto = %s
-        """,
+        "SELECT AuthAtivo, EmailVerified FROM tabUsuarios WHERE Ponto = %s",
         (ponto,),
     )
-    if not rows or not rows[0].get("AuthAtivo", 1) or not rows[0].get("EmailVerified"):
-        return False
-    return True
+    return bool(
+        rows
+        and rows[0].get("AuthAtivo")
+        and (not require_verified_email or rows[0].get("EmailVerified"))
+    )
 
 
 def resolve_effective_permissions_core(
@@ -191,101 +159,48 @@ def resolve_effective_permissions_core(
     session_ip: str,
     *,
     via_internet: bool,
-    load_ip_permissions: Callable[[], Optional[dict]],
     trace: Optional[dict[str, Any]] = None,
 ) -> Optional[dict]:
-    """
-    Núcleo da resolução de permissões efetivas (sem Request).
-
-    Usado pelo middleware/rotas (via `resolve_effective_permissions`) e pelo simulador
-    do Controle de Acesso (`GET /api/admin/access/preview`) — mesma regra, sem cópia.
-
-    `trace`, quando informado, recebe `mode` (caminho percorrido) e `user_customized`.
-    """
+    """Aplica a ACL do usuário para sessões staff e para a prévia administrativa."""
     from security.remote_master import is_remote_master_ponto
 
-    def _mark(mode: str, **extra: Any) -> None:
+    if not staff_account_is_active(ponto, require_verified_email=via_internet):
         if trace is not None:
-            trace["mode"] = mode
-            trace.update(extra)
+            trace["mode"] = "conta_inativa"
+        return None
 
     if via_internet and is_remote_master_ponto(ponto):
-        if not _user_account_allows_password_login(ponto):
-            _mark("conta_inativa")
-            return None
         from routers.ip_admin_routes import _full_access_permissions
 
-        _mark("master_remoto")
+        if trace is not None:
+            trace["mode"] = "master_remoto"
         return _full_access_permissions(session_ip)
 
-    if via_internet:
-        if not _user_account_allows_password_login(ponto):
-            _mark("conta_inativa")
-            return None
-        up_row = get_user_permissions_row(ponto)
-        if up_row and is_user_permissions_customized(up_row):
-            overlay = _row_to_permissions(up_row, ponto)
-            # Internet: usuário sobrescreve IP por completo (não herda flags do IP).
-            _mark("internet_usuario", user_customized=True)
-            return merge_permissions(None, overlay, session_ip=session_ip)
-        _mark("internet_sem_permissoes", user_customized=False)
-        return _empty_user_permissions(session_ip)
-
-    ip_perms = load_ip_permissions()
-
-    up_row = get_user_permissions_row(ponto)
-    if up_row and is_user_permissions_customized(up_row):
-        overlay = _row_to_permissions(up_row, ponto)
-        if ip_perms is None:
-            _mark("terminal_nao_autorizado", user_customized=True)
-            return None
-        _mark("local_usuario", user_customized=True)
-        return merge_permissions(ip_perms, overlay, session_ip=session_ip)
-
-    if ip_perms is None:
-        _mark("terminal_nao_autorizado", user_customized=False)
-    else:
-        _mark("local_terminal", user_customized=False)
-    return ip_perms
+    row = get_user_permissions_row(ponto)
+    permissions = _row_to_permissions(row or {}, ponto)
+    permissions["ip"] = session_ip
+    if trace is not None:
+        has_permissions = bool(row and is_user_permissions_customized(row))
+        if via_internet:
+            trace["mode"] = "internet_usuario" if has_permissions else "internet_sem_permissoes"
+        else:
+            trace["mode"] = "local_usuario" if has_permissions else "local_sem_permissoes"
+    return permissions
 
 
 def resolve_effective_permissions(
     request: "Request",
     session: "SessionData",
-    *,
-    path: str | None = None,
-    method: str = "GET",
-    get_client_permissions: Callable[[str], Optional[dict]],
 ) -> Optional[dict]:
-    """
-    Resolve permissões efetivas.
-    Internet (login senha): usuário é fonte de verdade (sem herdar IP); remote master = full.
-    Rede local: base IP + overlay do usuário quando customizado.
-    """
-    from security.painel_access import (
-        resolve_permissions_for_api,
-        resolve_permissions_for_session,
-    )
-    from security.public_access import should_use_user_permissions
+    from security.public_access import is_password_session
 
-    def _load_ip_permissions() -> Optional[dict]:
-        if path is not None:
-            return resolve_permissions_for_api(
-                session.ip,
-                path,
-                method,
-                get_client_permissions=get_client_permissions,
-            )
-        return resolve_permissions_for_session(
-            session.ip,
-            get_client_permissions=get_client_permissions,
-        )
-
+    current = getattr(request.state, "sagra_permissions", None)
+    if isinstance(current, dict) and getattr(request.state, "sagra_session", None) == session:
+        return current.copy()
     return resolve_effective_permissions_core(
         session.ponto,
         session.ip,
-        via_internet=should_use_user_permissions(request, session),
-        load_ip_permissions=_load_ip_permissions,
+        via_internet=is_password_session(session),
     )
 
 

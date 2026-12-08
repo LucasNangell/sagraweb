@@ -46,6 +46,14 @@ def test_missing_and_invalid_xml_report_error_instead_of_empty_queue(tmp_path, m
     assert queue.printq_snapshot()["tickets"] == []
 
 
+@pytest.mark.parametrize("name", ["2026_SP 05123-Capa", "2026_OS 05123-Capa", "2026-SP-05123-Capa"])
+def test_os_and_sp_share_the_same_year_and_number(tmp_path, name):
+    path = tmp_path / "Tickets.Xml"
+    path.write_text(f"<XPoseTicketsDS><XPoseTicket><Name>{name}</Name></XPoseTicket></XPoseTicketsDS>", encoding="utf-8")
+    ticket = queue.read_printq_queue(str(path))["tickets"][0]
+    assert (ticket["nr_os"], ticket["ano"]) == ("05123", "2026")
+
+
 def test_endpoint_requires_gravacao_permission(tmp_path, monkeypatch):
     path = tmp_path / "Tickets.Xml"
     path.write_bytes(XML)

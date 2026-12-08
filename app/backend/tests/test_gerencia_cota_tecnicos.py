@@ -1,9 +1,20 @@
 """Lookups de acabamento, JSON de componentes e CalcPgs do Arquivo."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from unittest.mock import patch
 
-from os_calc_fields import classify_cores_kind, compute_detalhes_calc_fields, printed_pages_for_cota
+import pytest
+
+from os_calc_fields import (
+    _lote_cota_pages,
+    classificar_cor_cota,
+    classify_cores_kind,
+    compute_detalhes_calc_fields,
+    is_deputado_os_quota_rule,
+    printed_pages_for_cota,
+)
 from routers.auxiliar_routes import get_acabamentos
 from routers.os_routes import (
     TechSpecAcabamentoPayload,
@@ -237,7 +248,8 @@ class TestCalcFieldsComoAccess:
         assert _soma_access(fields) == 330
 
     def test_policromia_fora_da_regra_deputado_conta_uma_cor(self):
-        for categoria, nro in (("Comissão", 1990), ("Deputado", 6312)):
+        for categoria, nro in (("Órgão", 1990), ("Mesa", 1990), ("Comissão", 1990),
+                               ("Deputado", 5000), ("Deputado", 6312)):
             fields = compute_detalhes_calc_fields(
                 calculos={"coef_a4": 1},
                 techspec=_spec(_comp("MIOLO", {"paginas": 10, "cores_link": "4x4"})),
@@ -309,3 +321,63 @@ class TestCalcFieldsComoAccess:
         for i in (1, 2, 3):
             assert fields[f"CalcPgs{i}"] is None
             assert fields[f"CalcQtdCores{i}"] is None
+
+
+CASOS_COTA = json.loads((
+    Path(__file__).resolve().parents[3]
+    / "apps/web/src/features/gerencia/__fixtures__/cota-cores-casos.json"
+).read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("caso", CASOS_COTA["classes"], ids=lambda c: str(c["texto"]))
+def test_classificacao_cor_cota_compartilhada(caso):
+    assert classificar_cor_cota(caso["texto"]) == caso["classe"]
+
+
+@pytest.mark.parametrize("caso", CASOS_COTA["lotes"])
+def test_lotes_cota_compartilhados(caso):
+    assert _lote_cota_pages(
+        caso["lote"], verso_em_branco=caso["verso_em_branco"],
+    ) == caso["esperado"]
+
+
+@pytest.mark.parametrize("caso", CASOS_COTA["cotas"], ids=lambda c: c["nome"])
+@pytest.mark.parametrize("usar_modelo", [False, True], ids=["dict", "payload-save"])
+def test_cota_igual_soma_access_compartilhada(caso, usar_modelo):
+    techspec = _spec(*caso["componentes"])
+    if usar_modelo:
+        techspec = TechSpecPayload.model_validate(techspec)
+    fields = compute_detalhes_calc_fields(
+        calculos={"coef_a4": 1.3},
+        techspec=techspec,
+        categoria=caso["categoria"], nro=caso["nro"],
+        cores=caso.get("cores"), cores_descricao=caso.get("cores_descricao"),
+    )
+    assert _soma_access(fields) == caso["soma_access"]
+    assert fields["CoeficienteA4"] == 1.3
+    if "rotulo" in caso:
+        assert fields["CalcCor1"] == caso["rotulo"]
+    for i in (1, 2, 3):
+        assert len(fields[f"CalcCor{i}"] or "") <= 10
+        assert fields[f"CalcQtdCores{i}"] in (None, 1, 4)
+
+
+@pytest.mark.parametrize("categoria,nro,esperado", [
+    (" DÉPUTADO ", 4999, True), ("Deputado", 0, False),
+    ("Deputado", 5000, False), ("Deputado", None, False),
+    ("Mesa", 100, False), ("Órgão", 100, False), (None, 100, False),
+])
+def test_limites_regra_categoria(categoria, nro, esperado):
+    assert is_deputado_os_quota_rule(categoria, nro) is esperado
+
+
+@pytest.mark.parametrize("cores,rotulo", [
+    ("Pantone 485", "Cor"), ("Colorido", "Cor"), ("Policromia", "Policromia"),
+])
+def test_rotulo_misto_sem_techspec_nao_confunde_tinta_especial_com_policromia(cores, rotulo):
+    fields = compute_detalhes_calc_fields(
+        calculos={"miolo_color": 8, "miolo_pb": 6},
+        cores=cores, categoria="Deputado", nro=100,
+    )
+    assert fields["CalcCor1"] == rotulo
+    assert _soma_access(fields) == 38

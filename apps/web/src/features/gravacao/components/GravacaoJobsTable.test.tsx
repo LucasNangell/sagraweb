@@ -1,59 +1,83 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-
-import type { PrintqTicket } from "../types";
+import { order, ticket } from "../testFixtures";
 import { GravacaoJobsTable } from "./GravacaoJobsTable";
 
-const tickets: PrintqTicket[] = [{
-  name: "2026_OS 01234-Trabalho", status: "Printing", priority: "5", template: null,
-  media: "SM74", machine: "123", created_at: null, nr_os: "01234", ano: "2026",
-  paths: [
-    { name: "chapa-1.tif", status: "Printed", colour: "K", printed_at: null, hold: "false", print: "true" },
-    { name: "chapa-2.tif", status: "Printing", colour: "C", printed_at: null, hold: "false", print: "true" },
-  ],
-}];
-
-describe("fila PrintQ", () => {
-  it("mostra o trabalho e a chapa em gravação com progresso e detalhes", () => {
-    render(<GravacaoJobsTable tickets={tickets} />);
-    expect(screen.getByText(/1 de 2 chapas gravadas/)).toBeTruthy();
-    expect(screen.getByText(/Chapa em gravação: chapa-2.tif/)).toBeTruthy();
-    expect(screen.getByText("01234/2026")).toBeTruthy();
-    const button = screen.getByRole("button", { name: "2026_OS 01234-Trabalho" });
+describe("lista de OSs em Gravação", () => {
+  it("exibe as colunas da home com STATUS, chapas gravadas e Máquina", () => {
+    render(<GravacaoJobsTable orders={[order]} tickets={[ticket]} />);
+    const table = screen.getByRole("table", { name: "Ordens de serviço em Gravação" });
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+      "Nr OS", "Ano", "Entrada", "Produto", "Solicitante", "Título", "STATUS", "Chapas gravadas", "Máquina", "Prioridade", "Data",
+    ]);
+    expect(within(table).getByText("Relatório anual")).toBeTruthy();
+    expect(within(table).getByText("SM74")).toBeTruthy();
+    expect(within(table).getByText("1 / 2")).toBeTruthy();
+    const button = screen.getByRole("button", { name: "Chapas da OS 1234/2026" });
     expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText("chapa-1.tif")).toBeNull();
     fireEvent.click(button);
-    expect(button.getAttribute("aria-expanded")).toBe("true");
-    const details = screen.getByRole("table", { name: "Chapas do trabalho 2026_OS 01234-Trabalho" });
+    const details = screen.getByRole("table", { name: `Chapas do trabalho ${ticket.name}` });
     expect(within(details).getByText("chapa-1.tif")).toBeTruthy();
     expect(within(details).getByText("Gravada")).toBeTruthy();
     fireEvent.click(button);
-    expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText("chapa-1.tif")).toBeNull();
   });
 
-  it("expande ao clicar na linha e mantém o trabalho aberto após a fila ser reordenada", () => {
-    const other = { ...tickets[0]!, name: "Outro trabalho", nr_os: "09999", status: "Ready", paths: [] };
-    const { rerender } = render(<GravacaoJobsTable tickets={[tickets[0]!, other]} />);
-    fireEvent.click(screen.getByText("09999/2026").closest("tr")!);
-    expect(screen.getByText("Nenhuma chapa informada.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Outro trabalho" }).getAttribute("aria-expanded")).toBe("true");
-    rerender(<GravacaoJobsTable tickets={[other, tickets[0]!]} />);
-    expect(screen.getByRole("button", { name: "Outro trabalho" }).getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText("Nenhuma chapa informada.")).toBeTruthy();
+  it("expande todos os arquivos da OS e mantém a expansão ao reordenar", () => {
+    const other = { ...order, nr_os: 9000, titulo: "Outra OS" };
+    const sp = { ...ticket, name: "2026_SP 1234-Capa" };
+    const { rerender } = render(<GravacaoJobsTable orders={[order, other]} tickets={[ticket, sp]} />);
+    fireEvent.click(screen.getByText("Relatório anual").closest("tr")!);
+    expect(screen.getAllByRole("table")).toHaveLength(3);
+    rerender(<GravacaoJobsTable orders={[other, order]} tickets={[sp, ticket]} />);
+    expect(screen.getByRole("button", { name: "Chapas da OS 1234/2026" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getAllByRole("table")).toHaveLength(3);
   });
 
-  it("distingue a fila vazia de um trabalho em gravação", () => {
-    render(<GravacaoJobsTable tickets={[]} />);
-    expect(screen.getByText("Nenhum trabalho na fila.")).toBeTruthy();
-    expect(screen.getByText("Nenhum trabalho informado como em gravação.")).toBeTruthy();
+  it("exibe OS sem arquivos e permite buscar por título sem acentos", () => {
+    render(<GravacaoJobsTable orders={[order, { ...order, nr_os: 9000, titulo: "Capa especial" }]} tickets={[ticket]} />);
+    expect(screen.getByText("Sem arquivos na fila")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Chapas da OS 9000/2026" }));
+    expect(screen.getByText(/Nenhum arquivo com o número e o ano/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "relatorio" } });
+    expect(within(screen.getByRole("table", { name: "Ordens de serviço em Gravação" })).getByText("Relatório anual")).toBeTruthy();
+    expect(screen.queryByText("Capa especial")).toBeNull();
   });
 
-  it("mostra o tempo medido e identifica uma estimativa no histórico", () => {
-    const active = { ...tickets[0]!, started_at: "2026-12-01T16:00:00Z", time_source: "xml" };
-    const completed = { ...active, name: "Anterior", status: "Printed", finished_at: "2026-12-01T16:05:00Z", time_source: "observado" };
-    render(<GravacaoJobsTable tickets={[active]} history={[completed]} readAt="2026-12-01T16:02:00Z" />);
-    expect(screen.getByText("Tempo de gravação: 2min 0s")).toBeTruthy();
-    expect(screen.getByText("5min 0s (aprox.)")).toBeTruthy();
+  it("não apresenta dados antigos de chapas quando a fila está indisponível", () => {
+    render(<GravacaoJobsTable orders={[order]} tickets={[ticket]} queueAvailable={false} />);
+    expect(screen.getByText("Fila indisponível")).toBeTruthy();
+    expect(screen.queryByText("SM74")).toBeNull();
+    expect(screen.queryByText("Sem arquivos na fila")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Chapas da OS 1234/2026" }));
+    expect(screen.getByText(/Aguarde uma leitura válida/)).toBeTruthy();
+  });
+
+  it("preserva o tempo de gravação nos detalhes", () => {
+    render(<GravacaoJobsTable orders={[order]} tickets={[{ ...ticket, started_at: "2026-12-01T16:00:00Z", time_source: "observado" }]} readAt="2026-12-01T16:02:00Z" />);
+    fireEvent.click(screen.getByRole("button", { name: "Chapas da OS 1234/2026" }));
+    expect(screen.getByText(/Tempo de gravação: 2min 0s \(aprox\.\)/)).toBeTruthy();
+  });
+
+  it("conta apenas chapas aguardando e identifica as OSs em gravação nos KPIs", () => {
+    const waiting = { ...ticket.paths[0]!, status: "Ready" };
+    render(<GravacaoJobsTable orders={[order, { ...order, nr_os: 9000 }]} tickets={[{
+      ...ticket, paths: [...ticket.paths, waiting, { ...waiting, name: "outra-chapa.tif", status: "ready" }],
+    }]} />);
+    const groups = screen.getAllByRole("group");
+    expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual([
+      "Quantidade de OPs na fila", "Quantidade de chapas na fila", "Em gravação",
+    ]);
+    expect(within(groups[0]!).getByText("2")).toBeTruthy();
+    expect(within(groups[1]!).getByText("2")).toBeTruthy();
+    expect(within(groups[2]!).getByText("OS 1234/2026")).toBeTruthy();
+    expect(within(groups[2]!).queryByText("SP 9000/2026")).toBeNull();
+  });
+
+  it("informa quando não há gravação ativa sem contar chapas já gravadas", () => {
+    render(<GravacaoJobsTable orders={[order]} tickets={[{ ...ticket, status: "Printed", paths: [ticket.paths[0]!] }]} />);
+    expect(within(screen.getByRole("group", { name: "Quantidade de chapas na fila" })).getByText("0")).toBeTruthy();
+    expect(within(screen.getByRole("group", { name: "Em gravação" })).getByText("Nenhuma OS em gravação")).toBeTruthy();
   });
 });

@@ -3,31 +3,32 @@ Consulta e manutenção de IPs cadastrados por usuário.
 """
 from __future__ import annotations
 
-import re
+from ipaddress import IPv6Address, ip_address
 from typing import Any
 
 from database import db
 from fastapi import HTTPException
 from security.password_auth import verify_password
 
-_IP_RE = re.compile(
-    r"^(?:\d{1,3}\.){3}\d{1,3}$|^[0-9a-fA-F:]+$"
-)
-
-
 def normalize_ip(value: str) -> str:
-    return (value or "").strip()
+    text = (value or "").strip()
+    try:
+        addr = ip_address(text)
+    except ValueError:
+        return text
+    if isinstance(addr, IPv6Address) and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return str(addr)
 
 
 def is_valid_ip(value: str) -> bool:
     ip = normalize_ip(value)
-    if not ip or len(ip) > 45:
+    if not ip or len(ip) > 45 or "%" in ip:
         return False
-    if not _IP_RE.match(ip):
+    try:
+        ip_address(ip)
+    except ValueError:
         return False
-    if "." in ip:
-        parts = ip.split(".")
-        return len(parts) == 4 and all(part.isdigit() and 0 <= int(part) <= 255 for part in parts)
     return True
 
 
@@ -65,53 +66,49 @@ def list_user_ips_detail(ponto: int) -> list[dict[str, Any]]:
 
 def user_ip_is_registered(ponto: int, client_ip: str) -> bool:
     ip = normalize_ip(client_ip)
-    if not ip:
+    if not is_valid_ip(ip):
         return False
-    rows = db.execute_query(
-        """
-        SELECT 1 FROM user_registered_ips
-        WHERE Ponto = %s AND ip = %s
-        LIMIT 1
-        """,
-        (ponto, ip),
-    )
-    return bool(rows)
+    return any(normalize_ip(registered_ip) == ip for registered_ip in get_user_registered_ips(ponto))
 
 
 def local_login_requires_password(ponto: int, client_ip: str) -> bool:
-    """Exige senha na intranet quando há IPs cadastrados e o IP atual não está na lista."""
-    registered = get_user_registered_ips(ponto)
-    if not registered:
-        return False
+    """Apenas um vínculo explícito entre o ponto e o IP dispensa senha."""
     return not user_ip_is_registered(ponto, client_ip)
 
 
-def verify_local_password_gate(ponto: int, password: str | None) -> None:
+def authenticate_local_user(
+    ponto: int,
+    client_ip: str,
+    password: str | None,
+    *,
+    letreiro_service: bool = False,
+) -> tuple[str, str]:
+    from security.letreiro_service import AUTH_MODE_LETREIRO
+    from security.public_access import AUTH_MODE_LOCAL, AUTH_MODE_LOCAL_PASSWORD
+
     rows = db.execute_query(
         """
-        SELECT PasswordHash, AuthAtivo
+        SELECT Nome, PasswordHash, AuthAtivo
         FROM tabUsuarios
         WHERE Ponto = %s
         """,
         (ponto,),
     )
-    if not rows or not rows[0].get("PasswordHash"):
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                "Acesso deste IP requer senha. Ative sua conta de internet "
-                "ou contate o administrador."
-            ),
-        )
-    if not rows[0].get("AuthAtivo", 1):
-        raise HTTPException(status_code=403, detail="Conta desativada.")
+    if not rows or not rows[0].get("AuthAtivo", 1):
+        raise HTTPException(status_code=401, detail="Usuário ou senha inválidos.")
+    user = rows[0]
+    name = str(user.get("Nome") or "").strip()
+    if letreiro_service:
+        # Conta de serviço do Letreiro: vale em qualquer IP interno, com acesso
+        # restrito às rotas do Letreiro (ver security/letreiro_service.py).
+        return name, AUTH_MODE_LETREIRO
+    if not password and not local_login_requires_password(ponto, client_ip):
+        return name, AUTH_MODE_LOCAL
     if not password:
-        raise HTTPException(
-            status_code=401,
-            detail="Senha obrigatória para acesso deste IP.",
-        )
-    if not verify_password(password, str(rows[0]["PasswordHash"])):
-        raise HTTPException(status_code=401, detail="Senha inválida.")
+        raise HTTPException(status_code=401, detail="Senha obrigatória para acesso deste IP.")
+    if not verify_password(password, str(user.get("PasswordHash") or "")):
+        raise HTTPException(status_code=401, detail="Usuário ou senha inválidos.")
+    return name, AUTH_MODE_LOCAL_PASSWORD
 
 
 def set_user_ips(ponto: int, ips: list[str]) -> list[str]:

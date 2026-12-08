@@ -4,7 +4,7 @@ import { CheckCircle2, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 
-import { checkResetPasswordToken, resetPassword } from "@/features/auth/api";
+import { checkResetPasswordToken, readPasswordLinkToken, resetPassword } from "@/features/auth/api";
 import {
   activateSchema,
   type ActivateFormValues,
@@ -18,7 +18,7 @@ export const Route = createFileRoute("/login/reset")({
 });
 
 function ResetPasswordPage() {
-  const { token } = Route.useSearch();
+  const token = readPasswordLinkToken(Route.useSearch().token);
   const navigate = useNavigate();
   const [checking, setChecking] = useState(true);
   const [checkError, setCheckError] = useState<string | null>(null);

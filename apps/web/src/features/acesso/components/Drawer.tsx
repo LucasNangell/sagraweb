@@ -16,17 +16,19 @@ interface DrawerProps {
 export function Drawer({ open, title, subtitle, onClose, children, footer }: DrawerProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
     panelRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       // Diálogos de confirmação tratam o próprio Esc (capturing) antes deste.
-      if (e.key === "Escape" && !e.defaultPrevented) onClose();
+      if (e.key === "Escape" && !e.defaultPrevented) onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

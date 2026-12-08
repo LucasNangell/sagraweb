@@ -864,6 +864,10 @@ async def admin_list_clientes():
     "/api/admin/clientes/{cliente_id}/nav",
     dependencies=[Depends(require_master_ip)],
 )
+@router.post(
+    "/api/admin/clientes/{cliente_id}/nav/update",
+    dependencies=[Depends(require_master_ip)],
+)
 async def admin_update_cliente_nav(cliente_id: int, body: ClienteNavUpdateRequest):
     rows = db.execute_query(
         "SELECT ID FROM tabClienteGabinete WHERE ID = %s",

@@ -16,8 +16,10 @@ def ws_app():
 
 
 @pytest.fixture
-def ws_client(ws_app):
-    return TestClient(ws_app)
+def ws_client(ws_app, monkeypatch):
+    monkeypatch.setattr("security.user_permissions.staff_account_is_active", lambda *a, **k: True)
+    monkeypatch.setattr("services.support_realtime_service.get_ticket_ws_meta", lambda _ticket: None)
+    return TestClient(ws_app, client=("127.0.0.1", 50000))
 
 
 @pytest.fixture
@@ -170,6 +172,8 @@ class TestSupportSubscribe:
         manager._ticket_conn_subscribers.clear()
         with ws_client.websocket_connect("/ws", cookies=session_cookies) as ws:
             ws.send_json({"type": "support_subscribe", "ticket_id": 6})
+            ws.send_json({"type": "ping"})
+            assert ws.receive_json() == {"type": "pong"}
             conn = manager.active_connections[0]
             assert 6 in conn["support_tickets"]
             assert manager._is_ponto_subscribed("918713", 6) is True
@@ -235,5 +239,7 @@ class TestSupportBroadcast:
         manager._ticket_conn_subscribers.clear()
         with ws_client.websocket_connect("/ws", cookies=session_cookies) as ws:
             ws.send_json({"type": "support_subscribe", "ticketId": 6})
+            ws.send_json({"type": "ping"})
+            assert ws.receive_json() == {"type": "pong"}
             conn = manager.active_connections[0]
             assert 6 in conn["support_tickets"]

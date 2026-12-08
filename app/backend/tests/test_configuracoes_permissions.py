@@ -117,7 +117,7 @@ def test_api_requires_page_and_matching_tab(monkeypatch, session_cookies, method
     def admin():
         return {"ok": True}
 
-    with TestClient(app, cookies=session_cookies) as client:
+    with TestClient(app, cookies=session_cookies, client=("127.0.0.1", 50000)) as client:
         for prefix in ("", "/sagra"):
             response = client.request(method, f"{prefix}/api/admin/system/gerencia-settings")
             assert response.status_code == (200 if grant == "both" else 403)

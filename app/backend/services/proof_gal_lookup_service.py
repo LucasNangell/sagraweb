@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
+from urllib.parse import urlparse
 
 from services.email_config_service import (
     GLOBAL_EMAIL_CONFIG_PONTO,
@@ -48,29 +49,37 @@ def pick_gal_display_name(items: list[dict], digits: str) -> str | None:
     return ranked[0][1]
 
 
-def lookup_display_name_for_ponto(digits: str) -> str | None:
-    """Resolve P_{dígitos} no GAL. Sem resultado ou EWS indisponível → None."""
-    if not is_valid_ponto_digits(digits):
-        return None
+def lookup_gal_contacts_for_ponto(digits: str, *, strict_tls: bool = False) -> list[dict]:
+    """Resolve o alias P_{dígitos} no catálogo global do Exchange."""
+    if not (digits.isascii() and digits.isdecimal() and 1 <= len(digits) <= 10):
+        return []
     try:
         from services.ews_service import EWSService, EWSUnavailableError
     except ImportError:
         logger.warning("GAL lookup indisponível: EWSService não importou")
-        return None
+        return []
 
     cfg = get_runtime_config(GLOBAL_EMAIL_CONFIG_PONTO) or get_default_runtime_config()
+    if strict_tls and urlparse(cfg.ews_url).scheme != "https":
+        return []
     query = f"P_{digits}"
     try:
         service = EWSService(
             ews_url=cfg.ews_url,
-            verify_ssl=cfg.verify_ssl,
+            verify_ssl=strict_tls or cfg.verify_ssl,
             timeout=GAL_LOOKUP_TIMEOUT_SEC,
+            allow_redirects=not strict_tls,
         )
-        items = service.resolve_names(query, max_results=8)
+        return service.resolve_names(query, max_results=8)
     except EWSUnavailableError:
         logger.warning("GAL lookup Exchange indisponível ponto_len=%s", len(digits))
-        return None
+        return []
     except Exception:
         logger.exception("GAL lookup falhou ponto_len=%s", len(digits))
+        return []
+
+
+def lookup_display_name_for_ponto(digits: str) -> str | None:
+    if not is_valid_ponto_digits(digits):
         return None
-    return pick_gal_display_name(items, digits)
+    return pick_gal_display_name(lookup_gal_contacts_for_ponto(digits), digits)

@@ -11,8 +11,7 @@ export type AccessPreviewMode =
   | "internet_usuario"
   | "internet_sem_permissoes"
   | "local_usuario"
-  | "local_terminal"
-  | "terminal_nao_autorizado";
+  | "local_sem_permissoes";
 
 export type AccessPermissionSource = "master" | "ip" | "user";
 
@@ -23,6 +22,8 @@ export interface AccessPreviewResponse {
   modo: AccessPreviewMode | "";
   descricao: string;
   acesso: boolean;
+  requer_senha: boolean;
+  senha_configurada: boolean;
   usuario: {
     ponto: number;
     nome: string | null;

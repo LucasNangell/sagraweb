@@ -14,9 +14,9 @@ from services import orcamento_admin_service as admin_svc
 from services.orcamento_engine import (
     calcular,
     insumo_by_codigo,
-    match_papel,
     normalize_text,
     parse_cores_impressao,
+    resolver_papel,
     suggest_formato,
 )
 from services.os_especificacao_service import resolve_especificacao
@@ -160,6 +160,7 @@ def _componente_from_lote(
     acab: dict,
     insumos: list[dict],
     acabamentos_os: list | None = None,
+    vinculos_papel: dict | None = None,
 ) -> dict:
     papel_nome = lote.get("papel_link") or lote.get("papel_desc")
     if not any(key in lote for key in ("papel_link", "papel_desc")):
@@ -167,7 +168,7 @@ def _componente_from_lote(
     cores_nm = lote.get("impressao") or lote.get("cores_link") or lote.get("cores_desc")
     if not any(key in lote for key in ("impressao", "cores_link", "cores_desc")):
         cores_nm = fallback.get("Cores")
-    papel = match_papel(papel_nome, insumos)
+    papel, papel_origem = resolver_papel(papel_nome, insumos, vinculos_papel)
     formato = str(lote.get("formato") or "").strip() or fallback.get("FormatoLink")
     menor, maior = _dimensoes(formato)
     spec = parse_cores_impressao(cores_nm)
@@ -197,6 +198,7 @@ def _componente_from_lote(
         "impressao": impressao,
         "papel_codigo": (papel or {}).get("codigo"),
         "papel_nome_os": papel_nome,
+        "papel_origem": papel_origem,
         "laminacao": acab["laminacao"],
         "laminacao_fv": acab["laminacao_fv"],
         "espiral": acab["espiral"],
@@ -218,6 +220,8 @@ def map_os_to_payload(ano: int, os_id: int, catalog: Optional[dict] = None, *, t
     if dados is not None:
         row.update(dados)
     insumos = catalog["insumos"]
+    vinculos = catalog.get("vinculos") or {}
+    vinculos_papel = (vinculos.get("papel") or {}) if vinculos.get("ativo") else {}
     if techspec is None:
         techspec = resolve_especificacao(os_id, ano, det=row).get("techspec") or {}
     componentes_os = techspec.get("componentes") or []
@@ -249,6 +253,7 @@ def map_os_to_payload(ano: int, os_id: int, catalog: Optional[dict] = None, *, t
                     acab=acab,
                     insumos=insumos,
                     acabamentos_os=extra,
+                    vinculos_papel=vinculos_papel,
                 )
             )
     if not componentes:
@@ -261,6 +266,7 @@ def map_os_to_payload(ano: int, os_id: int, catalog: Optional[dict] = None, *, t
                 fallback=row,
                 acab=acab,
                 insumos=insumos,
+                vinculos_papel=vinculos_papel,
             )
         )
 

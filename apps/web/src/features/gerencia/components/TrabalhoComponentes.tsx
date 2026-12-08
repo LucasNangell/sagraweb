@@ -1,61 +1,50 @@
-import { CircleAlert, CircleCheck, Plus, Trash2 } from "lucide-react";
+import { cn } from "@sagra/ui";
+import { CircleAlert, CircleCheck, Layers, Pencil, Plus, X } from "lucide-react";
+import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 
-import type { AcabamentoCatalogItem } from "@/api/auxLookups";
+import { fetchPapeisLombada, type AcabamentoCatalogItem } from "@/api/auxLookups";
+import { queryKeys } from "@/api/query-keys";
+import { toast } from "@/components/ui/toastStore";
+import { homeTestIds } from "@/lib/testId";
+
+import {
+  COMPONENTE_NOME_MAX,
+  createLoteFrom,
+  nextComponenteNome,
+  renameComponenteAt,
+} from "../componentesTabs";
+import type { FormatoLookupItem } from "../formatoDimensions";
+import {
+  aplicarLombadaAutomatica,
+  specExigeMult4,
+  specTemLombadaAutomatica,
+} from "../lombadaAuto";
+import { resolveMult4, type Mult4Info } from "../mult4";
 import {
   COMPONENTE_LABELS,
   COMPONENTE_TIPOS,
-  type ComponenteTipo,
-  IMPRESSAO_OPTIONS,
   calculateRemainingPages,
   createComponente,
-  createDefaultLote,
   createGenericoComponente,
   createNamedComponente,
   getComponenteKey,
   getComponenteLabel,
-  impressaoAfterCoresChange,
-  impressaoAfterFvChange,
   isGenericoComponente,
-  loteCoresValue,
   loteIsVersoZero,
-  lotePapelValue,
-  parseImpressao,
+  type ComponenteTipo,
   type TechSpec,
   type TechSpecChangeMeta,
   type TechSpecComponente,
   type TechSpecLote,
 } from "../techSpec";
-import type { FormatoLookupItem } from "../formatoDimensions";
-import { resolveMult4, type Mult4Info } from "../mult4";
-import { homeTestIds } from "@/lib/testId";
-import { AcabamentoField } from "./AcabamentoField";
-import { FormatoCombobox } from "./FormatoCombobox";
-import { Field, Row, gerenciaInputClass } from "./gerenciaFormUi";
-import { toast } from "@/components/ui/toastStore";
-
-function SelectOptions({
-  items,
-  extra,
-  placeholder = "Selecione...",
-}: {
-  items: string[];
-  extra?: string;
-  placeholder?: string;
-}) {
-  const extraValue = (extra || "").trim();
-  const all =
-    extraValue && !items.includes(extraValue) ? [...items, extraValue] : items;
-  return (
-    <>
-      <option value="">{placeholder}</option>
-      {all.map((item) => (
-        <option key={item} value={item}>
-          {item}
-        </option>
-      ))}
-    </>
-  );
-}
+import { FloatingPanel } from "./variacoes/FloatingPanel";
+import {
+  VARIACOES_COL_COUNT,
+  VariacaoRow,
+  VariacoesColGroup,
+  VariacoesHead,
+} from "./variacoes/VariacoesTable";
 
 interface TrabalhoComponentesProps {
   spec: TechSpec;
@@ -68,12 +57,33 @@ interface TrabalhoComponentesProps {
   cores: string[];
   acabamentos: AcabamentoCatalogItem[];
   formatos?: FormatoLookupItem[];
+  /** Formato da OS (exibido nas variações sem formato próprio). */
+  formatoOs?: string;
 }
 
 function parseTotalPaginas(raw: string | undefined): number {
   return Math.max(0, parseInt(String(raw ?? "").trim(), 10) || 0);
 }
 
+function componenteTemDados(comp: TechSpecComponente): boolean {
+  return comp.lotes.some((l) =>
+    Boolean(
+      l.paginas ||
+        l.papel_link ||
+        l.papel_desc ||
+        l.cores_link ||
+        l.cores_desc ||
+        l.faixa_paginas ||
+        (l.acabamentos ?? []).length,
+    ),
+  );
+}
+
+/**
+ * Componentes do trabalho numa lista única: um cabeçalho de colunas e, para
+ * cada componente (Capa, Miolo, Arquivo ou nome livre), uma linha divisória
+ * com o nome seguida das variações. O nome é o rótulo dos memos do Access ("Capa: …").
+ */
 export function TrabalhoComponentes({
   spec,
   totalPaginas,
@@ -84,178 +94,423 @@ export function TrabalhoComponentes({
   cores,
   acabamentos,
   formatos = [],
+  formatoOs = "",
 }: TrabalhoComponentesProps) {
-  const mult4 = resolveMult4(spec, totalPaginas);
+  const [renaming, setRenaming] = useState<number | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const count = spec.componentes.length;
+  const formatoOptions = formatos.map((f) => f.formato);
+
+  useEffect(() => {
+    if (readOnly) {
+      setRenaming(null);
+      setAddOpen(false);
+    }
+  }, [readOnly]);
+
+  // Badge "múltiplo de 4" só com lombada ou grampo canoa.
+  const mult4 = specExigeMult4(spec) ? resolveMult4(spec, totalPaginas) : null;
+
+  // Lombada automática na Capa (miolo > 80 pg), com a medida da calculadora.
+  // Sem QueryClientProvider (formulário isolado em testes) a busca fica desligada.
+  const queryCtx = useContext(QueryClientContext);
+  const queryClient = useMemo(() => queryCtx ?? new QueryClient(), [queryCtx]);
+  const papeisLombada = useQuery(
+    {
+      queryKey: queryKeys.aux.papeisLombada,
+      queryFn: fetchPapeisLombada,
+      staleTime: 120_000,
+      enabled: !readOnly && queryCtx != null,
+    },
+    queryClient,
+  );
+  const papeisProntos = !papeisLombada.isPending || papeisLombada.isError;
+  const tinhaAutoRef = useRef(specTemLombadaAutomatica(spec));
+  const dispensadaRef = useRef(false);
+  useEffect(() => {
+    const temAuto = specTemLombadaAutomatica(spec);
+    // Usuário tirou a lombada automática: não insistir nesta edição.
+    if (tinhaAutoRef.current && !temAuto) dispensadaRef.current = true;
+    tinhaAutoRef.current = temAuto;
+    if (readOnly) dispensadaRef.current = false;
+    if (readOnly || !papeisProntos || acabamentos.length === 0) return;
+    const next = aplicarLombadaAutomatica(spec, {
+      catalog: acabamentos,
+      papeis: papeisLombada.data ?? [],
+      dispensada: dispensadaRef.current,
+    });
+    if (next) {
+      tinhaAutoRef.current = specTemLombadaAutomatica(next);
+      onChange(next);
+    }
+  }, [spec, readOnly, papeisProntos, papeisLombada.data, acabamentos, onChange]);
+
   const usedTipos = new Set(
     spec.componentes.map((c) => c.tipo).filter(Boolean) as ComponenteTipo[],
   );
   const availableTipos = COMPONENTE_TIPOS.filter((t) => !usedTipos.has(t));
 
-  const updateSpec = (next: TechSpec, meta?: TechSpecChangeMeta) =>
-    onChange(next, meta);
-
-  const paginasSugeridasParaNovo = (tipo: ComponenteTipo): number | undefined => {
-    if (tipo === "CAPA") return undefined;
+  const paginasSugeridas = (): number | undefined => {
     const total = parseTotalPaginas(totalPaginas);
     if (total <= 0) return undefined;
     const restante = calculateRemainingPages(total, spec);
     return restante > 0 ? restante : undefined;
   };
 
-  const addComponente = (tipo: ComponenteTipo) => {
-    updateSpec({
-      ...spec,
-      componentes: [
-        ...spec.componentes,
-        createComponente(tipo, { paginasInicial: paginasSugeridasParaNovo(tipo) }),
-      ],
-    });
+  const maquinaPadrao = (): string =>
+    spec.componentes.flatMap((c) => c.lotes).find((l) => l.maquina_link.trim())
+      ?.maquina_link ?? "";
+
+  const appendComponente = (comp: TechSpecComponente, rename = false) => {
+    if (!comp.lotes[0].maquina_link) comp.lotes[0].maquina_link = maquinaPadrao();
+    onChange({ ...spec, componentes: [...spec.componentes, comp] });
+    setAddOpen(false);
+    if (rename) setRenaming(count);
   };
 
-  const addNamedComponente = () => {
-    const nome = window.prompt("Nome do componente:");
-    if (!nome?.trim()) return;
-    if (isGenericoComponente({ nome, lotes: [] })) {
-      toast.warning("Arquivo é um componente automático e não pode ser adicionado manualmente.",);
+  const addTipo = (tipo: ComponenteTipo) =>
+    appendComponente(
+      createComponente(tipo, {
+        paginasInicial: tipo === "CAPA" ? undefined : paginasSugeridas(),
+      }),
+    );
+
+  const addPersonalizado = () =>
+    appendComponente(
+      createNamedComponente(nextComponenteNome(spec), {
+        paginasInicial: paginasSugeridas(),
+      }),
+      true,
+    );
+
+  const removeAt = (index: number) => {
+    const comp = spec.componentes[index];
+    if (!comp) return;
+    if (
+      componenteTemDados(comp) &&
+      !window.confirm(
+        `Remover o componente "${getComponenteLabel(comp)}" e todas as suas variações?`,
+      )
+    ) {
       return;
     }
-    const total = parseTotalPaginas(totalPaginas);
-    const restante =
-      total > 0 ? calculateRemainingPages(total, spec) : undefined;
-    updateSpec({
-      ...spec,
-      componentes: [
-        ...spec.componentes,
-        createNamedComponente(nome, {
-          paginasInicial: restante && restante > 0 ? restante : undefined,
-        }),
-      ],
-    });
+    const remaining = spec.componentes.filter((_, i) => i !== index);
+    onChange(
+      { ...spec, componentes: remaining.length ? remaining : [createGenericoComponente()] },
+      { syncValPgs: true },
+    );
+    setRenaming(null);
   };
 
-  const findByKey = (key: string) =>
-    spec.componentes.find((c) => getComponenteKey(c) === key);
-
-  const removeComponente = (key: string) => {
-    const remaining = spec.componentes.filter((c) => getComponenteKey(c) !== key);
-    updateSpec({
-      ...spec,
-      componentes:
-        remaining.length > 0 ? remaining : [createGenericoComponente()],
-    });
+  const commitRename = (index: number, raw: string) => {
+    setRenaming(null);
+    const result = renameComponenteAt(spec, index, raw);
+    if ("error" in result) {
+      toast.warning(result.error);
+      return;
+    }
+    if (result.spec !== spec) onChange(result.spec);
   };
 
-  const updateComponente = (key: string, comp: TechSpecComponente) => {
-    updateSpec({
-      ...spec,
-      componentes: spec.componentes.map((c) =>
-        getComponenteKey(c) === key ? comp : c,
-      ),
-    });
-  };
-
-  const addLote = (key: string) => {
-    const comp = findByKey(key);
-    if (!comp) return;
-    updateComponente(key, {
-      ...comp,
-      lotes: [...comp.lotes, createDefaultLote()],
-    });
-  };
-
-  const removeLote = (key: string, loteId: string) => {
-    const comp = findByKey(key);
-    if (!comp || comp.lotes.length <= 1) return;
-    updateComponente(key, {
-      ...comp,
-      lotes: comp.lotes.filter((l) => l.id !== loteId),
-    });
-  };
-
-  const updateLote = (
-    key: string,
-    loteId: string,
-    patch: Partial<TechSpecLote>,
+  const updateLotes = (
+    compIdx: number,
+    mutate: (lotes: TechSpecLote[]) => TechSpecLote[],
+    meta?: TechSpecChangeMeta,
   ) => {
-    const comp = findByKey(key);
-    if (!comp) return;
-    const nextSpec: TechSpec = {
-      ...spec,
-      componentes: spec.componentes.map((c) =>
-        getComponenteKey(c) === key
-          ? {
-              ...c,
-              lotes: c.lotes.map((l) =>
-                l.id === loteId ? { ...l, ...patch } : l,
-              ),
-            }
-          : c,
-      ),
-    };
-    updateSpec(nextSpec, "paginas" in patch ? { syncValPgs: true } : undefined);
+    onChange(
+      {
+        ...spec,
+        componentes: spec.componentes.map((c, i) =>
+          i === compIdx ? { ...c, lotes: mutate(c.lotes) } : c,
+        ),
+      },
+      meta,
+    );
   };
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-semibold text-slate-600">
-          Componentes do trabalho
-        </p>
-        {!readOnly ? (
-          <div className="flex flex-wrap gap-1.5">
-            {availableTipos.map((tipo) => (
-              <button
-                key={tipo}
-                type="button"
-                onClick={() => addComponente(tipo)}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-secondary-blue shadow-sm transition hover:border-secondary-blue/40 hover:bg-slate-50"
+    <div className="min-w-0" data-testid={homeTestIds.gerenciaField("componentes")}>
+      <div className="rounded-lg border border-slate-200 bg-white shadow-sm">
+        <table
+          className="w-full table-fixed border-collapse"
+          aria-label="Componentes do trabalho"
+          data-testid={homeTestIds.gerenciaField("variacoes_table")}
+        >
+          <VariacoesColGroup />
+          <VariacoesHead />
+          {spec.componentes.map((comp, compIdx) => {
+            const label = getComponenteLabel(comp);
+            const alvoMult4 = mult4?.alvoKey === getComponenteKey(comp) ? mult4 : null;
+            return (
+              <tbody
+                key={`${compIdx}:${getComponenteKey(comp)}`}
+                aria-label={label}
+                className="divide-y divide-slate-100"
               >
-                <Plus className="size-3.5" aria-hidden />
-                {COMPONENTE_LABELS[tipo]}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={addNamedComponente}
-              className="inline-flex items-center gap-1 rounded-md border border-dashed border-secondary-blue/40 bg-white px-2 py-1 text-xs font-semibold text-secondary-blue shadow-sm transition hover:bg-slate-50"
-            >
-              <Plus className="size-3.5" aria-hidden />
-              Outro componente
-            </button>
-          </div>
-        ) : null}
+                <ComponenteDivider
+                  comp={comp}
+                  first={compIdx === 0}
+                  readOnly={readOnly}
+                  renaming={renaming === compIdx}
+                  removable={!readOnly && count > 1}
+                  mult4={alvoMult4}
+                  onStartRename={() => setRenaming(compIdx)}
+                  onCommitRename={(nome) => commitRename(compIdx, nome)}
+                  onCancelRename={() => setRenaming(null)}
+                  onRemove={() => removeAt(compIdx)}
+                />
+                {comp.lotes.map((lote, idx) => (
+                    <VariacaoRow
+                      key={lote.id}
+                      index={idx}
+                      compLabel={label}
+                      lote={lote}
+                      spec={spec}
+                      readOnly={readOnly}
+                      maquinas={maquinas}
+                      papeis={papeis}
+                      cores={cores}
+                      acabamentos={acabamentos}
+                      formatoOptions={formatoOptions}
+                      formatoOs={formatoOs}
+                      canRemove={comp.lotes.length > 1}
+                      onChange={(patch) =>
+                        updateLotes(
+                          compIdx,
+                          (lotes) => lotes.map((l, i) => (i === idx ? { ...l, ...patch } : l)),
+                          "paginas" in patch ? { syncValPgs: true } : undefined,
+                        )
+                      }
+                      onInsert={() =>
+                        updateLotes(compIdx, (lotes) => [
+                          ...lotes.slice(0, idx + 1),
+                          createLoteFrom(lotes[idx]),
+                          ...lotes.slice(idx + 1),
+                        ])
+                      }
+                      onRemove={() =>
+                        updateLotes(
+                          compIdx,
+                          (lotes) => (lotes.length > 1 ? lotes.filter((_, i) => i !== idx) : lotes),
+                          { syncValPgs: true },
+                        )
+                      }
+                    />
+                ))}
+              </tbody>
+            );
+          })}
+          {!readOnly ? (
+            <tfoot>
+              <tr className="border-t border-slate-200">
+                <td colSpan={VARIACOES_COL_COUNT} className="px-2 py-1.5">
+                  <button
+                    ref={addRef}
+                    type="button"
+                    onClick={() => setAddOpen((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold text-secondary-blue transition hover:bg-secondary-blue/10"
+                    aria-haspopup="menu"
+                    aria-expanded={addOpen}
+                  >
+                    <Plus className="size-4" aria-hidden />
+                    Adicionar componente
+                  </button>
+                </td>
+              </tr>
+            </tfoot>
+          ) : null}
+        </table>
       </div>
 
-      <div className="space-y-3">
-        {spec.componentes.map((comp) => {
-          const key = getComponenteKey(comp);
-          return (
-            <ComponenteCard
-              key={key}
-              spec={spec}
-              comp={comp}
-              mult4={mult4?.alvoKey === key ? mult4 : null}
-              readOnly={readOnly}
-              maquinas={maquinas}
-              papeis={papeis}
-              cores={cores}
-              acabamentos={acabamentos}
-              formatos={formatos}
-              onRename={(nome) => updateComponente(key, { ...comp, nome })}
-              onRemove={() => removeComponente(key)}
-              onAddLote={() => addLote(key)}
-              onRemoveLote={(loteId) => removeLote(key, loteId)}
-              onUpdateLote={(loteId, patch) => updateLote(key, loteId, patch)}
-            />
-          );
-        })}
-      </div>
+      {addOpen ? (
+        <FloatingPanel
+          anchor={addRef.current}
+          onClose={() => setAddOpen(false)}
+          minWidth={210}
+          role="menu"
+          aria-label="Adicionar componente"
+        >
+          <ul className="p-1">
+            {availableTipos.map((tipo) => (
+              <li key={tipo}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => addTipo(tipo)}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[0.8rem] text-slate-700 hover:bg-secondary-blue/10 hover:text-secondary-blue"
+                >
+                  <Plus className="size-3.5 text-slate-400" aria-hidden />
+                  {COMPONENTE_LABELS[tipo]}
+                </button>
+              </li>
+            ))}
+            {availableTipos.length ? <li className="my-1 border-t border-slate-100" aria-hidden /> : null}
+            <li>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={addPersonalizado}
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[0.8rem] text-slate-700 hover:bg-secondary-blue/10 hover:text-secondary-blue"
+              >
+                <Pencil className="size-3.5 text-slate-400" aria-hidden />
+                Outro componente…
+              </button>
+            </li>
+          </ul>
+        </FloatingPanel>
+      ) : null}
     </div>
   );
 }
 
+function componenteHint(comp: TechSpecComponente): string | null {
+  if (comp.tipo !== "CAPA") return null;
+  return comp.lotes.some((l) => loteIsVersoZero(l, comp))
+    ? "4 páginas; verso 0 não entra na cota"
+    : "fixa em 4 páginas (ajuste se necessário)";
+}
+
+/** Linha divisória que abre cada componente na lista. */
+function ComponenteDivider({
+  comp,
+  first,
+  readOnly,
+  renaming,
+  removable,
+  mult4,
+  onStartRename,
+  onCommitRename,
+  onCancelRename,
+  onRemove,
+}: {
+  comp: TechSpecComponente;
+  first: boolean;
+  readOnly: boolean;
+  renaming: boolean;
+  removable: boolean;
+  mult4: Mult4Info | null;
+  onStartRename: () => void;
+  onCommitRename: (nome: string) => void;
+  onCancelRename: () => void;
+  onRemove: () => void;
+}) {
+  const label = getComponenteLabel(comp);
+  const paginas = comp.lotes.reduce((s, l) => s + (Number(l.paginas) || 0), 0);
+  const hint = componenteHint(comp);
+
+  return (
+    <tr
+      className={cn(
+        "group/comp bg-slate-100/80",
+        !first && "border-t-2 border-t-slate-300",
+      )}
+    >
+      <th colSpan={VARIACOES_COL_COUNT} scope="rowgroup" className="px-2 py-1 text-left font-normal">
+        <div className="flex min-h-7 items-center gap-2">
+          <Layers className="size-3.5 shrink-0 text-secondary-blue/70" aria-hidden />
+          {renaming ? (
+            <ComponenteNomeInput
+              initial={label}
+              onCommit={onCommitRename}
+              onCancel={onCancelRename}
+            />
+          ) : (
+            <span
+              className={cn(
+                "min-w-0 truncate text-xs font-extrabold text-secondary-blue",
+                !isGenericoComponente(comp) && "uppercase",
+                !readOnly && "cursor-text",
+              )}
+              onDoubleClick={readOnly ? undefined : onStartRename}
+              title={readOnly ? label : `${label} — clique duas vezes para renomear`}
+            >
+              {label}
+            </span>
+          )}
+          {!readOnly && !renaming ? (
+            <button
+              type="button"
+              onClick={onStartRename}
+              className="shrink-0 rounded p-0.5 text-slate-400 transition hover:bg-white hover:text-secondary-blue"
+              title="Renomear componente"
+              aria-label={`Renomear ${label}`}
+            >
+              <Pencil className="size-3" aria-hidden />
+            </button>
+          ) : null}
+          {paginas > 0 ? (
+            <span className="shrink-0 rounded-full bg-white px-1.5 py-px text-[0.62rem] font-semibold text-slate-600 ring-1 ring-slate-200">
+              {paginas} pg
+            </span>
+          ) : null}
+          {hint ? <span className="truncate text-[0.65rem] text-slate-500">{hint}</span> : null}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {mult4 ? <Mult4Badge info={mult4} componente={label} /> : null}
+            {removable ? (
+              <button
+                type="button"
+                onClick={onRemove}
+                className="rounded-full p-0.5 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                title="Remover componente"
+                aria-label={`Remover ${label}`}
+              >
+                <X className="size-3.5" aria-hidden />
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </th>
+    </tr>
+  );
+}
+
+function ComponenteNomeInput({
+  initial,
+  onCommit,
+  onCancel,
+}: {
+  initial: string;
+  onCommit: (nome: string) => void;
+  onCancel: () => void;
+}) {
+  const [value, setValue] = useState(initial);
+  const doneRef = useRef(false);
+
+  const finish = (commit: boolean) => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    if (commit) onCommit(value);
+    else onCancel();
+  };
+
+  return (
+    <input
+      autoFocus
+      value={value}
+      maxLength={COMPONENTE_NOME_MAX}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={() => finish(true)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          finish(true);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          e.nativeEvent.stopImmediatePropagation();
+          finish(false);
+        }
+      }}
+      className="h-6 w-48 min-w-0 rounded border border-secondary-blue/40 bg-white px-1.5 text-xs font-bold text-secondary-blue outline-none ring-2 ring-secondary-blue/15"
+      aria-label="Nome do componente"
+    />
+  );
+}
+
 /** Badge do aviso Mult4: nunca bloqueia o salvamento. */
-export function Mult4Badge({ info }: { info: Mult4Info }) {
+export function Mult4Badge({ info, componente }: { info: Mult4Info; componente?: string }) {
   const Icon = info.multiplo ? CircleCheck : CircleAlert;
   return (
     <span
@@ -264,7 +519,7 @@ export function Mult4Badge({ info }: { info: Mult4Info }) {
           ? "inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[0.7rem] font-semibold text-emerald-700"
           : "inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[0.7rem] font-semibold text-amber-700"
       }
-      title={`${info.paginas} página(s)`}
+      title={`${componente ? `${componente}: ` : ""}${info.paginas} página(s)`}
       data-testid={homeTestIds.gerenciaField("mult4_badge")}
       data-multiplo={info.multiplo ? "1" : "0"}
     >
@@ -274,292 +529,5 @@ export function Mult4Badge({ info }: { info: Mult4Info }) {
       />
       {info.multiplo ? "Qtd. de páginas múltipla de 4" : "Qtd. de páginas não é múltipla de 4"}
     </span>
-  );
-}
-
-function ComponenteCard({
-  spec,
-  comp,
-  mult4,
-  readOnly,
-  maquinas,
-  papeis,
-  cores,
-  acabamentos,
-  formatos,
-  onRename,
-  onRemove,
-  onAddLote,
-  onRemoveLote,
-  onUpdateLote,
-}: {
-  spec: TechSpec;
-  comp: TechSpecComponente;
-  mult4?: Mult4Info | null;
-  readOnly: boolean;
-  maquinas: string[];
-  papeis: string[];
-  cores: string[];
-  acabamentos: AcabamentoCatalogItem[];
-  formatos: FormatoLookupItem[];
-  onRename: (nome: string) => void;
-  onRemove: () => void;
-  onAddLote: () => void;
-  onRemoveLote: (loteId: string) => void;
-  onUpdateLote: (loteId: string, patch: Partial<TechSpecLote>) => void;
-}) {
-  const capaVersoZero = comp.lotes.some((l) => loteIsVersoZero(l, comp));
-  const subtitle =
-    comp.tipo === "CAPA"
-      ? capaVersoZero
-        ? "Capa em 4 páginas; verso 0 não entra na cota"
-        : "Capa fixa em 4 páginas (ajuste se necessário)"
-      : "Variações de páginas, papel, cores e máquina (ex.: policromia + P/B)";
-
-  return (
-    <div className="rounded-md border border-slate-200 bg-slate-50/90 p-2.5">
-      <div className="mb-2 flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
-            {readOnly ? (
-              <p className="text-xs font-extrabold uppercase text-secondary-blue">
-                {getComponenteLabel(comp)}
-              </p>
-            ) : (
-              <input
-                type="text"
-                value={comp.nome}
-                onChange={(e) => onRename(e.target.value)}
-                className="w-full min-w-0 flex-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-extrabold uppercase text-secondary-blue"
-                aria-label="Nome do componente"
-              />
-            )}
-          </div>
-          <p className="text-[0.65rem] text-slate-500">{subtitle}</p>
-        </div>
-        {mult4 || !readOnly ? (
-          <div className="flex min-h-[1.625rem] shrink-0 items-center gap-1">
-            {mult4 ? <Mult4Badge info={mult4} /> : null}
-            {!readOnly ? (
-              <button
-                type="button"
-                title="Remover componente"
-                onClick={onRemove}
-                className="rounded p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
-              >
-                <Trash2 className="size-4" aria-hidden />
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-
-      <div className="space-y-2">
-        {comp.lotes.map((lote, idx) => (
-          <LoteCard
-            key={lote.id}
-            index={idx}
-            lote={lote}
-            readOnly={readOnly}
-            maquinas={maquinas}
-            papeis={papeis}
-            cores={cores}
-            canRemove={comp.lotes.length > 1}
-            onRemove={() => onRemoveLote(lote.id)}
-            onChange={(patch) => onUpdateLote(lote.id, patch)}
-            acabamentosCatalog={acabamentos}
-            formatos={formatos}
-            techSpec={spec}
-          />
-        ))}
-      </div>
-
-      {!readOnly ? (
-        <button
-          type="button"
-          onClick={onAddLote}
-          className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-secondary-blue hover:underline"
-        >
-          <Plus className="size-3.5" aria-hidden />
-          Adicionar variação
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-function LoteCard({
-  index,
-  lote,
-  readOnly,
-  maquinas,
-  papeis,
-  cores,
-  canRemove,
-  onRemove,
-  onChange,
-  acabamentosCatalog,
-  formatos,
-  techSpec,
-}: {
-  index: number;
-  lote: TechSpecLote;
-  readOnly: boolean;
-  maquinas: string[];
-  papeis: string[];
-  cores: string[];
-  canRemove: boolean;
-  onRemove: () => void;
-  onChange: (patch: Partial<TechSpecLote>) => void;
-  acabamentosCatalog: AcabamentoCatalogItem[];
-  formatos: FormatoLookupItem[];
-  techSpec: TechSpec;
-}) {
-  const papelValue = lotePapelValue(lote);
-  const coresValue = loteCoresValue(lote);
-
-  const setCatalogOrDesc = (
-    kind: "papel" | "cores",
-    value: string,
-    catalog: string[],
-  ) => {
-    if (kind === "papel") {
-      if (!value) onChange({ papel_link: "", papel_desc: "" });
-      else if (catalog.includes(value)) onChange({ papel_link: value, papel_desc: "" });
-      else onChange({ papel_link: "", papel_desc: value });
-      return;
-    }
-    const coresPatch = !value
-      ? { cores_link: "", cores_desc: "" }
-      : catalog.includes(value)
-        ? { cores_link: value, cores_desc: "" }
-        : { cores_link: "", cores_desc: value };
-    const impressao = impressaoAfterCoresChange(lote, value);
-    const parsed = parseImpressao(impressao);
-    onChange({
-      ...coresPatch,
-      impressao,
-      frente_verso: parsed ? parsed.verso > 0 : lote.frente_verso,
-    });
-  };
-
-  const setFrenteVerso = (checked: boolean) => {
-    onChange({
-      frente_verso: checked,
-      impressao: impressaoAfterFvChange(lote, checked),
-    });
-  };
-
-  const setImpressao = (value: string) => {
-    const parsed = parseImpressao(value);
-    onChange({
-      impressao: value,
-      frente_verso: parsed ? parsed.verso > 0 : false,
-    });
-  };
-
-  return (
-    <div className="rounded border border-slate-200/80 bg-white p-2">
-      <div className="mb-1.5 flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-slate-700">Variação {index + 1}</span>
-        {!readOnly && canRemove ? (
-          <button
-            type="button"
-            title="Remover variação"
-            onClick={onRemove}
-            className="rounded p-0.5 text-slate-400 hover:text-red-600"
-          >
-            <Trash2 className="size-3.5" aria-hidden />
-          </button>
-        ) : null}
-      </div>
-
-      <Row className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-12">
-        <Field label="Páginas" className="lg:col-span-2">
-          <input
-            type="number"
-            min={0}
-            readOnly={readOnly}
-            value={lote.paginas || ""}
-            onChange={(e) =>
-              onChange({ paginas: Math.max(0, parseInt(e.target.value, 10) || 0) })
-            }
-            className={gerenciaInputClass}
-          />
-        </Field>
-        <Field label="Formato" className="lg:col-span-2">
-          <FormatoCombobox
-            value={lote.formato ?? ""}
-            formatos={formatos}
-            readOnly={readOnly}
-            listId={`gerencia-lote-formato-${lote.id}`}
-            placeholder="Igual ao trabalho"
-            aria-label="Formato"
-            onChange={(v) =>
-              onChange({ formato: v.trim() ? v.trim() : undefined })
-            }
-          />
-        </Field>
-        <Field label="Papel" className="lg:col-span-2">
-          <select
-            disabled={readOnly}
-            value={papelValue}
-            onChange={(e) => setCatalogOrDesc("papel", e.target.value, papeis)}
-            className={gerenciaInputClass}
-          >
-            <SelectOptions items={papeis} extra={papelValue} />
-          </select>
-        </Field>
-        <Field label="Cores" className="lg:col-span-2">
-          <select
-            disabled={readOnly}
-            value={coresValue}
-            onChange={(e) => setCatalogOrDesc("cores", e.target.value, cores)}
-            className={gerenciaInputClass}
-          >
-            <SelectOptions items={cores} extra={coresValue} />
-          </select>
-        </Field>
-        <Field label="Impressão" className="lg:col-span-1">
-          <select
-            disabled={readOnly}
-            value={lote.impressao || ""}
-            onChange={(e) => setImpressao(e.target.value)}
-            className={gerenciaInputClass}
-          >
-            <SelectOptions items={IMPRESSAO_OPTIONS} extra={lote.impressao} />
-          </select>
-        </Field>
-        <Field label="Máquina" className="lg:col-span-2">
-          <select
-            disabled={readOnly}
-            value={lote.maquina_link}
-            onChange={(e) => onChange({ maquina_link: e.target.value })}
-            className={gerenciaInputClass}
-          >
-            <SelectOptions items={maquinas} extra={lote.maquina_link} />
-          </select>
-        </Field>
-        <AcabamentoField
-          className="sm:col-span-2 lg:col-span-2"
-          label="Acabamento específico"
-          catalog={acabamentosCatalog}
-          selected={lote.acabamentos ?? []}
-          readOnly={readOnly}
-          onChange={(next) => onChange({ acabamentos: next })}
-          techSpec={techSpec}
-        />
-        <label className="flex min-w-0 items-end gap-2 pb-1.5 lg:col-span-1">
-          <input
-            type="checkbox"
-            disabled={readOnly}
-            checked={Boolean(lote.frente_verso)}
-            onChange={(e) => setFrenteVerso(e.target.checked)}
-            className="size-4 rounded border-slate-300"
-          />
-          <span className="text-xs font-semibold text-slate-600">F/V</span>
-        </label>
-      </Row>
-    </div>
   );
 }

@@ -154,18 +154,23 @@ describe("hasOsHomeAdvancedFilters", () => {
     ).toBe(false);
   });
 
-  it("inclui os campos de Dados da OS (ficam nos filtros avançados)", () => {
+  it("considera Máquina e Prioridade como campos avançados", () => {
     const vazio = { ...baseFilters, prioridade: [] };
-    expect(hasOsHomeAdvancedFilters({ ...vazio, titulo: "convite" })).toBe(true);
     expect(hasOsHomeAdvancedFilters({ ...vazio, maquinas: ["Digital"] })).toBe(
-      true,
-    );
-    expect(hasOsHomeAdvancedFilters({ ...vazio, produtos: ["Cartão"] })).toBe(
       true,
     );
     expect(hasOsHomeAdvancedFilters({ ...vazio, prioridade: ["Urgente"] })).toBe(
       true,
     );
+  });
+
+  it.each([
+    { titulo: "convite" },
+    { produtos: ["Cartão"] },
+    { produto: "Cartão" },
+  ])("mantém os filtros avançados inativos com %j preenchido", (patch) => {
+    const filters = { ...baseFilters, prioridade: [], ...patch };
+    expect(hasOsHomeAdvancedFilters(filters)).toBe(false);
   });
 });
 

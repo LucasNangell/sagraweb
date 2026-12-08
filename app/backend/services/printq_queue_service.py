@@ -30,7 +30,7 @@ def read_printq_queue(path=None):
     for ticket in root.findall(f"{namespace}XPoseTicket"):
         get = lambda name: _value(ticket, name, namespace)
         name = get("Name")
-        match = re.search(r"(?P<ano>20\d{2})[ _-]*OS\s*(?P<numero>\d+)", name or "", re.I)
+        match = re.search(r"(?<!\d)(?P<ano>20\d{2})[ _-]*(?:OS|SP)[ _-]*(?P<numero>\d+)(?!\d)", name or "", re.I)
         paths = []
         for plate in ticket.findall(f"{namespace}Path"):
             plate_get = lambda name: _value(plate, name, namespace)

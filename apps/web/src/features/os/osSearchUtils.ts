@@ -39,13 +39,10 @@ export type OsHomeDebouncedText = Pick<
   | "observacao"
 >;
 
-/** Campos extras da faixa avançada (home). */
+/** Campos da faixa de filtros avançados. */
 export function hasOsHomeAdvancedFilters(filters: OsSearchFilters): boolean {
   return Boolean(
-    (filters.titulo ?? "").trim() ||
-      (filters.maquinas?.length ?? 0) > 0 ||
-      (filters.produtos?.length ?? 0) > 0 ||
-      (filters.produto ?? "").trim() ||
+    (filters.maquinas?.length ?? 0) > 0 ||
       (filters.prioridade?.length ?? 0) > 0 ||
       (filters.formatos?.length ?? 0) > 0 ||
       (filters.papel ?? "").trim() ||

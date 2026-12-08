@@ -194,6 +194,7 @@ def _serialize_row(row: Dict[str, Any]) -> Dict[str, Any]:
         "category": row["Categoria"],
         "label": row["Rotulo"],
         "active": bool(row.get("Ativo")),
+        "maquina_obrigatoria": bool(row.get("MaquinaObrigatoria")),
         "ordem": int(row.get("Ordem") or 50),
         "source": row.get("Origem") or "catalog",
         "created_at": created.isoformat() if hasattr(created, "isoformat") else created,
@@ -289,7 +290,7 @@ def list_admin_items(category: str) -> List[Dict[str, Any]]:
     key = _validate_category(category)
     dynamic = _fetch_dynamic_labels(key)
     catalog_rows = _fetch_catalog_rows(key)
-    catalog_map = {str(r["Rotulo"]): r for r in catalog_rows}
+    catalog_map = {str(r["Rotulo"]).casefold(): r for r in catalog_rows}
     dynamic_set = {label.casefold() for label in dynamic}
 
     items: List[Dict[str, Any]] = []
@@ -297,7 +298,7 @@ def list_admin_items(category: str) -> List[Dict[str, Any]]:
 
     for label in dynamic:
         seen.add(label.casefold())
-        cat = catalog_map.get(label)
+        cat = catalog_map.get(label.casefold())
         in_use = True
         if cat:
             items.append(
@@ -305,6 +306,7 @@ def list_admin_items(category: str) -> List[Dict[str, Any]]:
                     "id": int(cat["ID"]),
                     "label": label,
                     "active": bool(cat.get("Ativo")),
+                    "maquina_obrigatoria": bool(cat.get("MaquinaObrigatoria")),
                     "ordem": int(cat.get("Ordem") or 50),
                     "source": str(cat.get("Origem") or "usage"),
                     "in_use": in_use,
@@ -317,6 +319,7 @@ def list_admin_items(category: str) -> List[Dict[str, Any]]:
                     "id": None,
                     "label": label,
                     "active": True,
+                    "maquina_obrigatoria": False,
                     "ordem": 50,
                     "source": "usage",
                     "in_use": in_use,
@@ -333,6 +336,7 @@ def list_admin_items(category: str) -> List[Dict[str, Any]]:
                 "id": int(row["ID"]),
                 "label": label,
                 "active": bool(row.get("Ativo")),
+                "maquina_obrigatoria": bool(row.get("MaquinaObrigatoria")),
                 "ordem": int(row.get("Ordem") or 50),
                 "source": str(row.get("Origem") or "catalog"),
                 "in_use": label.casefold() in dynamic_set,
@@ -493,6 +497,26 @@ def get_or_create_catalog_item(
     return create_catalog_item(
         key, label=normalized, updated_by_ponto=updated_by_ponto, _novo_cadastro=False
     )
+
+
+def set_produto_maquina_obrigatoria(
+    label: str,
+    obrigatoria: bool,
+    *,
+    updated_by_ponto: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Configura inclusive produtos que existem apenas nas OSs, sem reenviar ao Access."""
+    _ensure_schema()
+    item = get_or_create_catalog_item("produto", label, updated_by_ponto=updated_by_ponto)
+    db.execute_query(
+        """
+        UPDATE tabSystemCatalog
+        SET MaquinaObrigatoria = %s, AtualizadoPorPonto = %s
+        WHERE ID = %s AND Categoria = 'produto'
+        """,
+        (int(obrigatoria), updated_by_ponto, item["id"]),
+    )
+    return get_catalog_item("produto", item["id"])
 
 
 def _upsert_usage_override(

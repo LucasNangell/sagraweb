@@ -437,6 +437,15 @@ def resolve_proof_pdf_for_token_row(
         return resolve_prova_web_pdf(ano, os_id)
 
     arquivo = (proof_row.get("ArquivoProva") or "").strip()
+    if proof_row.get("IntegridadePapelaria") is not None:
+        from services import papelaria_proof_integrity as integrity
+
+        try:
+            archived = integrity.archived_proof(proof_row, ano, os_id)
+        except (OSError, ValueError):
+            return None, arquivo
+        if archived:
+            return archived, os.path.basename(arquivo)
     if arquivo:
         try:
             path = resolve_proof_pdf_path(ano, os_id, arquivo)

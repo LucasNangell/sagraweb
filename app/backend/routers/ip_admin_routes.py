@@ -516,35 +516,18 @@ async def get_painel_scope_permissions(request: Request) -> PainelScopeResponse:
 @router.get(
     "/api/permissions",
     response_model=ClientPermissionsResponse,
-    summary="Permissões do IP da sessão (sem fail-open)",
+    summary="Permissões efetivas do usuário da sessão",
 )
 async def get_permissions(
     request: Request,
     session: SessionData = Depends(require_session),
 ) -> ClientPermissionsResponse:
-    """
-    Exige sessão válida (POST /api/auth/session ou /api/auth/login).
-    Base: IP cadastrado. Overlay do cadastro em Usuários prevalece.
-    """
+    """Exige sessão válida e usa a ACL do cadastro em Usuários."""
     from security.user_permissions import resolve_effective_permissions
 
-    permissions = resolve_effective_permissions(
-        request,
-        session,
-        get_client_permissions=get_client_permissions,
-    )
+    permissions = resolve_effective_permissions(request, session)
     if permissions is None:
-        from security.public_access import should_use_user_permissions
-
-        if should_use_user_permissions(request, session):
-            raise HTTPException(
-                status_code=403,
-                detail="Usuário não autorizado ou conta inativa.",
-            )
-        raise HTTPException(
-            status_code=403,
-            detail="IP da sessão não autorizado. Cadastre o IP em Admin ou solicite acesso.",
-        )
+        raise HTTPException(status_code=403, detail="Usuário não autorizado ou conta inativa.")
     permissions["ip"] = session.ip
     return _to_permissions_response(permissions, ponto=session.ponto)
 

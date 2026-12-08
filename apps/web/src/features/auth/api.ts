@@ -15,7 +15,7 @@ export async function fetchUserNameByPonto(
     headers: { Accept: "application/json" },
   });
   if (!res.ok) {
-    return { nome: null, requiresPassword: false };
+    return { nome: null, requiresPassword: true };
   }
   const data = (await res.json()) as {
     nome?: string | null;
@@ -24,7 +24,7 @@ export async function fetchUserNameByPonto(
   const nome = data.nome?.trim();
   return {
     nome: nome || null,
-    requiresPassword: Boolean(data.requires_password),
+    requiresPassword: data.requires_password !== false,
   };
 }
 
@@ -68,11 +68,21 @@ export async function activateAccount(
   });
 }
 
-export async function requestPasswordReset(email: string): Promise<{ message: string }> {
+export type PasswordEmailPreview = { email: string; confirmation: string };
+
+export async function lookupPasswordEmail(ponto: number): Promise<PasswordEmailPreview> {
+  return apiFetch("/auth/password-email", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ponto }),
+  });
+}
+
+export async function requestPasswordReset(ponto: number, confirmation: string): Promise<{ message: string }> {
   return apiFetch("/auth/forgot-password", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: email.trim().toLowerCase() }),
+    body: JSON.stringify({ ponto, confirmation }),
   });
 }
 
@@ -81,7 +91,11 @@ export async function checkResetPasswordToken(token: string): Promise<{
   nome?: string;
   email?: string;
 }> {
-  return apiFetch(`/auth/reset-password/check?token=${encodeURIComponent(token)}`);
+  return apiFetch("/auth/reset-password/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  });
 }
 
 export async function resetPassword(token: string, password: string): Promise<void> {
@@ -101,7 +115,16 @@ export async function checkActivationToken(token: string): Promise<{
   redirect?: string;
   gabinete?: string;
 }> {
-  return apiFetch(`/auth/activate/check?token=${encodeURIComponent(token)}`);
+  return apiFetch("/auth/activate/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  });
+}
+
+export function readPasswordLinkToken(queryToken: string): string {
+  const hash = typeof window === "undefined" ? "" : window.location.hash.slice(1);
+  return new URLSearchParams(hash).get("token") ?? queryToken;
 }
 
 /**

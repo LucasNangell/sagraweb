@@ -84,7 +84,7 @@ describe("UserDrawer", () => {
       />,
     );
 
-    fireEvent.click(screen.getByText("Acesso internet"));
+    fireEvent.click(screen.getByText("Acesso e senha"));
     expect(screen.getByRole("checkbox", { name: /Conta ativa/ })).not.toBeChecked();
 
     fireEvent.click(screen.getByText("Permissões"));
@@ -148,17 +148,15 @@ describe("UserDrawer", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("usuário só da rede local sem permissões próprias não mostra o editor", async () => {
+  it("permite atribuir permissões a usuário só da rede local", async () => {
     api.fetchUserPermissions.mockResolvedValue({ ip: "user:9", painel_setores: [] });
     const local: UsuarioRecord = { ...internetUser, Email: null, ContaInternet: 0, Ponto: 9 };
     wrap(
       <UserDrawer ponto={9} user={local} allUsers={[local]} onClose={vi.fn()} onChanged={vi.fn()} />,
     );
     fireEvent.click(screen.getByText("Permissões"));
-    expect(
-      await screen.findByText(/sem conta internet e sem permissões próprias/),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Salvar permissões/ })).not.toBeInTheDocument();
+    expect(await screen.findByText("Nenhum módulo liberado para este usuário.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Salvar permissões/ })).toBeInTheDocument();
   });
 
   it("Redefinir senha gera e exibe o link para copiar", async () => {
@@ -173,7 +171,7 @@ describe("UserDrawer", () => {
         onChanged={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByText("Acesso internet"));
+    fireEvent.click(screen.getByText("Acesso e senha"));
     fireEvent.click(screen.getByRole("button", { name: "Redefinir senha" }));
     await waitFor(() => expect(screen.getByDisplayValue(link)).toBeInTheDocument());
     expect(api.generatePasswordLink).toHaveBeenCalledWith(123);

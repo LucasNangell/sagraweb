@@ -116,6 +116,7 @@ class EWSService:
         exchange_version: str = "Exchange2010_SP2",
         username: Optional[str] = None,
         password: Optional[str] = None,
+        allow_redirects: bool = True,
     ):
         self.ews_url = ews_url
         self.verify_ssl = verify_ssl
@@ -123,6 +124,7 @@ class EWSService:
         self.exchange_version = exchange_version
         self.username = (username or "").strip() or None
         self.password = password if password is not None else None
+        self.allow_redirects = allow_redirects
 
         self.session = requests.Session()
         _configure_ews_session_proxies(self.session)
@@ -145,6 +147,7 @@ class EWSService:
                 data=soap_xml.encode("utf-8"),
                 verify=self.verify_ssl,
                 timeout=self.timeout,
+                allow_redirects=self.allow_redirects,
             )
             r.raise_for_status()
             return etree.fromstring(r.content)
@@ -610,6 +613,7 @@ class EWSService:
         inline_images: Optional[List[Tuple[str, bytes, str, str]]] = None,
         save_to_folder_id: Optional[str] = None,
         embed_images: bool = True,
+        require_delivery_confirmation: bool = False,
     ) -> None:
         """
         Envia email via EWS.
@@ -719,7 +723,9 @@ class EWSService:
 </m:CreateItem>
 """
         envelope = self._soap_envelope(body)
-        self._post(envelope)
+        root = self._post(envelope)
+        if require_delivery_confirmation:
+            self._raise_for_response_class(root, "CreateItem")
 
 
     @classmethod
@@ -1055,7 +1061,7 @@ class EWSService:
             code = (msg.findtext("./m:ResponseCode", namespaces=ns) or "").strip()
             if code in ("NoResultsFound", "ErrorNameResolutionNoResults"):
                 return []
-            if code and code != "NoError":
+            if code and code not in {"NoError", "ErrorNameResolutionMultipleResults"}:
                 logger.warning("ResolveNames retornou %s para consulta '%s'", code, q)
                 return []
 
@@ -1083,11 +1089,16 @@ class EWSService:
 
             cargo = ""
             departamento = ""
+            alias = ""
             if resolution is not None:
                 contact = resolution.find("./t:Contact", namespaces=ns)
                 if contact is not None:
                     cargo = (contact.findtext("./t:JobTitle", namespaces=ns) or "").strip()
                     departamento = (contact.findtext("./t:Department", namespaces=ns) or "").strip()
+                    alias = (contact.findtext("./t:Alias", namespaces=ns) or "").strip()
+
+            mailbox_name = name
+            if resolution is not None:
                 name = self._contact_person_name(contact, name, ns)
 
             results.append(
@@ -1097,6 +1108,9 @@ class EWSService:
                     "cargo": cargo,
                     "departamento": departamento,
                     "routing_type": routing or "SMTP",
+                    "alias": alias,
+                    "mailbox_name": mailbox_name,
+                    "mailbox_type": (mailbox.findtext("./t:MailboxType", namespaces=ns) or "").strip(),
                 }
             )
         return results

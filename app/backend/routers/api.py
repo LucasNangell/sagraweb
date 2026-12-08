@@ -1,7 +1,7 @@
 import bootstrap_paths  # noqa: F401 — sys.path antes dos routers
 
 from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -56,6 +56,7 @@ from routers import (
     tablet_face_routes,
     admin_restart_routes,
     admin_system_routes,
+    custos_materia_prima_routes,
     admin_box_model_routes,
     admin_os_materialized_routes,
     admin_sync_routes,
@@ -160,42 +161,21 @@ class NoCacheMiddleware(BaseHTTPMiddleware):
 
 app.add_middleware(NoCacheMiddleware)
 
-# --- MIDDLEWARE CONTROLE DE ACESSO (PERMISSÕES/IP) ---
-from routers.ip_admin_routes import get_client_permissions
-from starlette.responses import HTMLResponse
-
 class AccessControlMiddleware(BaseHTTPMiddleware):
-    """
-    Middleware que controla o acesso às telas do sistema (HTML) baseando-se no IP.
-    Bloqueia IPs não cadastrados e verifica permissões específicas por tela.
-    """
-    
-    # Mapeamento URL -> Permissão necessária (coluna do banco)
-    SCREEN_PERMISSIONS = {
-        "/index.html": "sb_inicio",
-        "/": "sb_inicio",
-        "/gerencia.html": "sb_gerencia",
-        "/email.html": "sb_email",
-        "/analise.html": "sb_analise",
-        "/papelaria.html": "sb_papelaria",
-        "/usuarios.html": "sb_usuarios",
-        "/settings.html": "sb_configuracoes",
-        "/relatorio.html": "sb_relatorio",
-        "/dashboard_setor.html": "sb_dashboard_setor",
-        "/dashboard_global.html": "sb_dashboard_global",
-        "/pcp.html": "sb_pcp",
-        "/gravacao.html": "sb_gravacao",
-        "/requisicao.html": "ctx_imprimir_ficha",
-        "/controls/sync_control.html": "sb_admin_ips",
-    }
-    
+    """Autentica a navegação e aplica a ACL do usuário às páginas protegidas."""
+
     async def dispatch(self, request: Request, call_next):
+        from urllib.parse import urlencode
+
+        from routers.ip_admin_routes import get_client_permissions
+        from security.painel_config_admin import is_painel_config_admin_ponto
+        from security.public_access import staff_session_matches_origin
+        from security.session_auth import get_session_from_request
         from security.spa_access import (
             _MASTER_ONLY,
             _PAINEL_CONFIG_ADMIN,
             api_url_prefix,
             has_screen_access_for_spa_path,
-            is_exempt_path,
             is_spa_access_control_enabled,
             is_spa_navigation_request,
             is_spa_shell_path,
@@ -205,440 +185,58 @@ class AccessControlMiddleware(BaseHTTPMiddleware):
             resolve_page_permissions,
         )
 
-        path = request.url.path or ""
-        path_lower = path.lower()
-
-        if not is_spa_access_control_enabled():
+        if not is_spa_access_control_enabled() or not is_spa_navigation_request(request):
             return await call_next(request)
 
-        if is_master_client(request):
+        app_path = normalize_spa_path(request.url.path)
+        required = required_permission_for_spa_path(app_path)
+        if required is None:
             return await call_next(request)
-
-        if is_exempt_path(path_lower):
-            return await call_next(request)
-
-        if not is_spa_navigation_request(request):
-            return await call_next(request)
-
-        allowed = config_manager.get("allowed_ips") or {}
-        master_ip = allowed.get("master") or "10.120.2.11"
-        local_ip = allowed.get("local_network") or config_manager.get("server_host", "10.1.1.73")
-        api_prefix = api_url_prefix(request)
-        api_client_prefix = config_manager.get_api_path_prefix()
-        app_path = normalize_spa_path(path_lower)
-
-        # --- LÓGICA DE BLOQUEIO (SPA + HTML legado) ---
 
         client_ip = resolve_client_ip(request)
-        xff = request.headers.get("x-forwarded-for")
-        
-        # LOG IP DEBUG
-        logger.debug("MW_CHECK: Path=%s | IP=%s | XFF=%s", path, client_ip, xff)
+        session = get_session_from_request(request)
+        perms = None
+        if session and staff_session_matches_origin(request, session, client_ip):
+            perms = resolve_page_permissions(request, session)
 
-        
-        perms = resolve_page_permissions(client_ip, app_path, request=request)
+        prefix = api_url_prefix(request)
+        if perms is None:
+            # Painéis dedicados sem sessão continuam sujeitos à autorização do terminal.
+            if session is None and required in {"sb_dashboard_setor", "sb_dashboard_global", "sb_dashboard_tablet"}:
+                panel_perms = get_client_permissions(client_ip)
+                if panel_perms and has_screen_access_for_spa_path(app_path, panel_perms):
+                    return await call_next(request)
+            target = f"{prefix}/login"
+            if not is_spa_shell_path(app_path) and required != _MASTER_ONLY:
+                target = f"{target}?{urlencode({'redirect': app_path})}"
+            return RedirectResponse(target, status_code=302, headers={"Cache-Control": "no-store"})
 
-        from security.cloudflare_access import is_trusted_public_host
-        from security.public_access import get_password_session, should_use_user_permissions
-        from security.session_auth import get_session_from_request
-        from starlette.responses import RedirectResponse
+        if required == _MASTER_ONLY:
+            if is_master_client(request):
+                return await call_next(request)
+            message = "Esta tela é acessível apenas pelo terminal administrativo central."
+        elif required == _PAINEL_CONFIG_ADMIN:
+            if is_painel_config_admin_ponto(session.ponto):
+                return await call_next(request)
+            message = "Esta tela é exclusiva do administrador dos painéis OS."
+        elif has_screen_access_for_spa_path(app_path, perms):
+            return await call_next(request)
+        else:
+            fallback = resolve_default_spa_route(perms)
+            if fallback and is_spa_shell_path(app_path):
+                return await call_next(request)
+            if fallback and fallback != app_path:
+                return RedirectResponse(
+                    f"{prefix}{fallback}", status_code=302, headers={"Cache-Control": "no-store"},
+                )
+            message = "Sua conta não tem permissão para este módulo. Solicite liberação ao administrador."
 
-        password_session = get_password_session(request)
-        public_password = bool(password_session) and is_trusted_public_host(request)
-        session_for_msg = get_session_from_request(request)
-        use_user_acl_messaging = bool(
-            session_for_msg
-            and should_use_user_permissions(request, session_for_msg)
+        return HTMLResponse(
+            "<main><h1>Acesso restrito</h1>" f"<p>{message}</p></main>",
+            status_code=403,
+            headers={"Cache-Control": "no-store"},
         )
 
-        # Host público + login senha: shell SPA sempre liberado (React redireciona pela ACL).
-        if public_password and is_spa_shell_path(app_path):
-            return await call_next(request)
-
-        # 1. IP não cadastrado (exceto rotas públicas: login, portal, painel)
-        if perms is None:
-            if is_trusted_public_host(request):
-                # cgraf.online e intranet: SPA em /sagra/; Nginx nao reescreve o prefixo para a raiz
-                prefix = api_url_prefix(request)
-                login_path = f"{prefix}/login" if prefix else "/login"
-                redirect_q = app_path if app_path not in ("/", "/login", "/index.html") else ""
-                target = f"{login_path}?redirect={redirect_q}" if redirect_q else login_path
-                logger.info(
-                    "Internet pública: redirecionando para login path=%s", app_path
-                )
-                return RedirectResponse(url=target, status_code=302)
-
-            logger.warning(f"🚫 ACESSO NEGADO: IP {client_ip} não cadastrado tentando acessar {path}")
-            html_content = f"""
-            <html>
-            <head>
-                <meta charset="UTF-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title>Acesso Restrito</title>
-                <style>
-                    body {{
-                        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-                        background-color: #f4f6f9;
-                        display: flex;
-                        justify-content: center;
-                        align-items: center;
-                        height: 100vh;
-                        margin: 0;
-                    }}
-                    .container {{
-                        background: white;
-                        padding: 30px;
-                        border-radius: 10px;
-                        box-shadow: 0 4px 15px rgba(0,0,0,0.1);
-                        width: 100%;
-                        max-width: 400px;
-                        text-align: center;
-                    }}
-                    h1 {{ color: #dc3545; margin-bottom: 10px; font-size: 24px; }}
-                    p {{ color: #666; margin-bottom: 20px; }}
-                    .form-group {{ margin-bottom: 15px; text-align: left; }}
-                    label {{ display: block; margin-bottom: 5px; font-weight: 600; color: #333; }}
-                    input {{
-                        width: 100%;
-                        padding: 10px;
-                        border: 1px solid #ddd;
-                        border-radius: 5px;
-                        box-sizing: border-box;
-                    }}
-                    button {{
-                        width: 100%;
-                        padding: 12px;
-                        background-color: #007bff;
-                        color: white;
-                        border: none;
-                        border-radius: 5px;
-                        font-size: 16px;
-                        font-weight: bold;
-                        cursor: pointer;
-                        transition: background 0.2s;
-                    }}
-                    button:hover {{ background-color: #0056b3; }}
-                    .message {{
-                        margin-top: 15px;
-                        padding: 10px;
-                        border-radius: 5px;
-                        display: none;
-                        font-size: 14px;
-                    }}
-                    .success {{ background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }}
-                    .error {{ background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }}
-                </style>
-            </head>
-            <body>
-                <div class="container">
-                    <h1>🚫 Acesso Restrito</h1>
-                    <p>IP não autorizado: <strong>{client_ip}</strong></p>
-                    <p>Preencha os dados abaixo para solicitar acesso:</p>
-                    
-                    <form id="accessForm" onsubmit="event.preventDefault(); requestAccess();">
-                        <div class="form-group">
-                            <label>Nome Completo</label>
-                            <input type="text" id="nome" required placeholder="Seu nome">
-                        </div>
-                        <div class="form-group">
-                            <label>Ponto (Matrícula)</label>
-                            <input type="number" id="ponto" required placeholder="Ex: 1234">
-                        </div>
-                        <div class="form-group">
-                            <label>Seção</label>
-                            <input type="text" id="secao" required list="secoesList" placeholder="Ex: Sefoc">
-                            <datalist id="secoesList">
-                                <option value="Sefoc">
-                                <option value="Sefoc/Offset">
-                                <option value="Sefoc/Digital">
-                                <option value="Sefoc/Acabamento">
-                                <option value="Sefoc/Expedição">
-                                <option value="Protocolo">
-                                <option value="Administrativo">
-                            </datalist>
-                        </div>
-                        <button type="submit" id="btnSubmit">Solicitar Acesso</button>
-                    </form>
-                    <div id="msgBox" class="message"></div>
-                </div>
-
-                <script>
-                    async function requestAccess() {{
-                        const btn = document.getElementById('btnSubmit');
-                        const msgBox = document.getElementById('msgBox');
-                        const form = document.getElementById('accessForm');
-                        
-                        btn.disabled = true;
-                        btn.innerText = 'Enviando...';
-                        msgBox.style.display = 'none';
-
-                        const data = {{
-                            ip: "{client_ip}",
-                            nome: document.getElementById('nome').value,
-                            ponto: parseInt(document.getElementById('ponto').value),
-                            secao: document.getElementById('secao').value
-                        }};
-
-                        try {{
-                            const res = await fetch('{api_client_prefix}/access-request', {{
-                                method: 'POST',
-                                headers: {{ 'Content-Type': 'application/json' }},
-                                body: JSON.stringify(data)
-                            }});
-                            
-                            const json = await res.json();
-                            
-                            if (res.ok) {{
-                                msgBox.className = 'message success';
-                                msgBox.innerHTML = '✅ Solicitação enviada! Aguarde a liberação.';
-                                msgBox.style.display = 'block';
-                                form.reset();
-                            }} else {{
-                                throw new Error(json.detail || 'Erro ao enviar');
-                            }}
-                        }} catch (e) {{
-                            msgBox.className = 'message error';
-                            msgBox.innerHTML = '❌ ' + e.message;
-                            msgBox.style.display = 'block';
-                        }} finally {{
-                            btn.disabled = false;
-                            btn.innerText = 'Solicitar Acesso';
-                        }}
-                    }}
-                </script>
-            </body>
-            </html>
-            """
-            return HTMLResponse(content=html_content, status_code=403)
-
-        required_perm = required_permission_for_spa_path(app_path)
-
-        if required_perm == _PAINEL_CONFIG_ADMIN:
-            from security.painel_config_admin import is_painel_config_admin_ponto
-
-            if is_painel_config_admin_ponto(getattr(session_for_msg, "ponto", None)):
-                return await call_next(request)
-            logger.warning(
-                "⛔ Painéis OS: ponto=%s sem acesso a %s",
-                getattr(session_for_msg, "ponto", None),
-                app_path,
-            )
-            return HTMLResponse(
-                content=(
-                    "<div style='display:flex;justify-content:center;align-items:center;"
-                    "height:100vh;font-family:sans-serif;flex-direction:column;"
-                    "color:#333;background:#f8f9fa;text-align:center;padding:24px'>"
-                    "<h1 style='color:#856404'>⛔ Acesso Restrito</h1>"
-                    "<p>Esta tela é exclusiva do administrador dos painéis OS.</p>"
-                    "</div>"
-                ),
-                status_code=403,
-            )
-
-        if required_perm == _MASTER_ONLY:
-            if (
-                client_ip != master_ip
-                and client_ip != local_ip
-                and client_ip not in ("127.0.0.1", "::1")
-            ):
-                logger.warning(
-                    "🔒 ACESSO EXCLUSIVO: IP %s tentou acessar rota não mapeada %s",
-                    client_ip,
-                    app_path,
-                )
-                return HTMLResponse(
-                    content="<div style='display:flex;justify-content:center;align-items:center;height:100vh;font-family:sans-serif;flex-direction:column;color:#fff;background:#343a40'>"
-                    "<h1>🔒 Área Restrita</h1>"
-                    "<p>Esta tela é acessível apenas pelo terminal administrativo central.</p>"
-                    "</div>",
-                    status_code=403,
-                )
-            return await call_next(request)
-
-        if required_perm:
-            has_screen_access = has_screen_access_for_spa_path(app_path, perms)
-
-            # Se a tela requer permissão e o IP/usuário não tem -> BLOQUEAR
-            if not has_screen_access:
-                # Internet (login senha): redirect para módulo liberado ou mensagem de conta.
-                if public_password or use_user_acl_messaging:
-                    fallback = resolve_default_spa_route(perms or {})
-                    if fallback and fallback != app_path:
-                        prefix = api_url_prefix(request)
-                        target = f"{prefix}{fallback}" if prefix else fallback
-                        logger.info(
-                            "Internet: sem ACL para %s — redirect para %s ponto=%s",
-                            app_path,
-                            target,
-                            getattr(session_for_msg, "ponto", None),
-                        )
-                        return RedirectResponse(url=target, status_code=302)
-
-                    logger.warning(
-                        "⛔ ACESSO RESTRITO (usuário): ponto=%s path=%s sem permissão '%s'",
-                        getattr(session_for_msg, "ponto", None),
-                        path,
-                        required_perm,
-                    )
-                    return HTMLResponse(
-                        content=(
-                            "<div style='display:flex;justify-content:center;align-items:center;"
-                            "height:100vh;font-family:sans-serif;flex-direction:column;"
-                            "color:#333;background:#f8f9fa;text-align:center;padding:24px'>"
-                            "<h1 style='color:#856404'>⛔ Acesso Restrito</h1>"
-                            "<p>Sua conta não tem permissão para este módulo. "
-                            "Solicite liberação ao administrador.</p>"
-                            f"<p style='color:#666;font-size:14px'>Módulo: <strong>{required_perm}</strong></p>"
-                            "</div>"
-                        ),
-                        status_code=403,
-                    )
-
-                logger.warning(f"⛔ ACESSO RESTRITO: IP {client_ip} tentou acessar {path} sem permissão '{required_perm}'")
-                html_content = f"""
-                <html>
-                <head>
-                    <meta charset="UTF-8">
-                    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                    <title>Acesso Restrito</title>
-                    <style>
-                        body {{
-                            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-                            background-color: #fff3cd; /* Yellow for restricted */
-                            display: flex;
-                            justify-content: center;
-                            align-items: center;
-                            height: 100vh;
-                            margin: 0;
-                        }}
-                        .container {{
-                            background: white;
-                            padding: 30px;
-                            border-radius: 10px;
-                            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
-                            width: 100%;
-                            max-width: 400px;
-                            text-align: center;
-                            border-top: 5px solid #ffc107;
-                        }}
-                        h1 {{ color: #856404; margin-bottom: 10px; font-size: 24px; }}
-                        p {{ color: #666; margin-bottom: 20px; }}
-                        .form-group {{ margin-bottom: 15px; text-align: left; }}
-                        label {{ display: block; margin-bottom: 5px; font-weight: 600; color: #333; }}
-                        input {{
-                            width: 100%;
-                            padding: 10px;
-                            border: 1px solid #ddd;
-                            border-radius: 5px;
-                            box-sizing: border-box;
-                        }}
-                        button {{
-                            width: 100%;
-                            padding: 12px;
-                            background-color: #ffc107;
-                            color: black;
-                            border: none;
-                            border-radius: 5px;
-                            font-size: 16px;
-                            font-weight: bold;
-                            cursor: pointer;
-                            transition: background 0.2s;
-                        }}
-                        button:hover {{ background-color: #e0a800; }}
-                        .message {{
-                            margin-top: 15px;
-                            padding: 10px;
-                            border-radius: 5px;
-                            display: none;
-                            font-size: 14px;
-                        }}
-                        .success {{ background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }}
-                        .error {{ background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }}
-                    </style>
-                </head>
-                <body>
-                    <div class="container">
-                        <h1>⛔ Acesso Restrito</h1>
-                        <p>Seu IP (<strong>{client_ip}</strong>) não tem permissão para: <strong>{required_perm}</strong></p>
-                        <p>Preencha para solicitar liberação:</p>
-                        
-                        <form id="accessForm" onsubmit="event.preventDefault(); requestAccess();">
-                            <div class="form-group">
-                                <label>Nome Completo</label>
-                                <input type="text" id="nome" required placeholder="Seu nome">
-                            </div>
-                            <div class="form-group">
-                                <label>Ponto (Matrícula)</label>
-                                <input type="number" id="ponto" required placeholder="Ex: 1234">
-                            </div>
-                            <div class="form-group">
-                                <label>Seção</label>
-                                <input type="text" id="secao" required list="secoesList" placeholder="Ex: Sefoc">
-                                <datalist id="secoesList">
-                                    <option value="Sefoc">
-                                    <option value="Sefoc/Offset">
-                                    <option value="Sefoc/Digital">
-                                    <option value="Sefoc/Acabamento">
-                                    <option value="Sefoc/Expedição">
-                                    <option value="Protocolo">
-                                    <option value="Administrativo">
-                                </datalist>
-                            </div>
-                            <button type="submit" id="btnSubmit">Solicitar Acesso</button>
-                        </form>
-                        <div id="msgBox" class="message"></div>
-                    </div>
-
-                    <script>
-                        async function requestAccess() {{
-                            const btn = document.getElementById('btnSubmit');
-                            const msgBox = document.getElementById('msgBox');
-                            const form = document.getElementById('accessForm');
-                            
-                            btn.disabled = true;
-                            btn.innerText = 'Enviando...';
-                            msgBox.style.display = 'none';
-
-                            const data = {{
-                                ip: "{client_ip}",
-                                nome: document.getElementById('nome').value,
-                                ponto: parseInt(document.getElementById('ponto').value),
-                                secao: document.getElementById('secao').value
-                            }};
-
-                            try {{
-                                const res = await fetch('{api_client_prefix}/access-request', {{
-                                    method: 'POST',
-                                    headers: {{ 'Content-Type': 'application/json' }},
-                                    body: JSON.stringify(data)
-                                }});
-                                
-                                const json = await res.json();
-                                
-                                if (res.ok) {{
-                                    msgBox.className = 'message success';
-                                    msgBox.innerHTML = '✅ Solicitação enviada! Aguarde liberação.';
-                                    msgBox.style.display = 'block';
-                                    form.reset();
-                                }} else {{
-                                    throw new Error(json.detail || 'Erro ao enviar');
-                                }}
-                            }} catch (e) {{
-                                msgBox.className = 'message error';
-                                msgBox.innerHTML = '❌ ' + e.message;
-                                msgBox.style.display = 'block';
-                            }} finally {{
-                                btn.disabled = false;
-                                btn.innerText = 'Solicitar Acesso';
-                            }}
-                        }}
-                    </script>
-                </body>
-                </html>
-                """
-                return HTMLResponse(content=html_content, status_code=403)
-
-        return await call_next(request)
 
 app.add_middleware(AccessControlMiddleware)
 
@@ -761,8 +359,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             "Permissions-Policy", "camera=(self), microphone=(self), geolocation=()"
         )
         path = request.url.path or ""
-        if path.startswith("/api/auth/") or path.startswith("/api/client/"):
+        auth_path = path.removeprefix("/sagra") if path.startswith("/sagra/") else path
+        if auth_path.startswith("/api/auth/") or auth_path.startswith("/api/client/"):
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        if auth_path.rstrip("/") in {"/login/reset", "/login/activate"}:
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["Cache-Control"] = "no-store"
         return response
 
 
@@ -981,6 +583,7 @@ app.include_router(painel_remote_routes.router)
 app.include_router(painel_terminal_routes.router)
 app.include_router(tablet_face_routes.router)
 app.include_router(admin_system_routes.router)
+app.include_router(custos_materia_prima_routes.router)
 app.include_router(admin_restart_routes.router)
 app.include_router(admin_sync_routes.router)
 app.include_router(admin_box_model_routes.router)

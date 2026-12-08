@@ -194,7 +194,6 @@ export function UserDrawer({
     ? isUserPermissionsCustomized(permsBase.values, permsBase)
     : false;
   const draftCustomized = perms ? isUserPermissionsCustomized(perms.values, perms) : false;
-  const showPermissionEditor = internet || savedCustomized;
 
   const compareTerminal = useMemo(() => {
     if (!compareTerminalId) return null;
@@ -268,8 +267,7 @@ export function UserDrawer({
     if (savedCustomized && !draftCustomized) {
       const ok = await confirm({
         title: "Remover permissões próprias?",
-        message:
-          "Com tudo desmarcado o usuário deixa de ter permissões próprias: na rede local passa a valer só o terminal e, via internet, nada é liberado.",
+        message: "Com tudo desmarcado, nenhum módulo ficará liberado para este usuário.",
         confirmLabel: "Salvar assim",
         danger: true,
       });
@@ -313,7 +311,7 @@ export function UserDrawer({
     if (!next) {
       const ok = await confirm({
         title: `Desativar a conta do ponto ${ponto}?`,
-        message: "O usuário não conseguirá entrar com senha (acesso via internet).",
+        message: "A conta perderá o acesso na rede interna e pela internet.",
         confirmLabel: "Desativar",
         danger: true,
       });
@@ -548,9 +546,7 @@ export function UserDrawer({
                 className={cn(inputClass, "font-mono")}
               />
               <p className="mt-1 text-xs text-slate-500">
-                Um IP por linha. Se informados, entrar na intranet fora destes IPs exige senha.
-                Não é o cadastro de terminais — as permissões de cada terminal ficam na aba
-                Terminais.
+                Um IP por linha. Nestes computadores, o usuário pode entrar na intranet usando só o ponto.
               </p>
             </div>
             <button
@@ -571,13 +567,12 @@ export function UserDrawer({
       </DrawerSection>
 
       <DrawerSection
-        title="Acesso internet"
-        description="Login com senha fora da rede local. Vale só o que estiver liberado nas permissões deste usuário."
+        title="Acesso e senha"
+        description="A senha permite entrar na rede interna de computadores sem vínculo e também é exigida pela internet."
       >
         {!internet ? (
           <p className="text-sm text-slate-600">
-            Usuário sem conta internet (sem e-mail nem senha cadastrados). Use “Redefinir senha”
-            para gerar o link de ativação, se necessário.
+            Use “Redefinir senha” para gerar o link de configuração da senha.
           </p>
         ) : (
           <div className="mb-3 space-y-2 text-sm">
@@ -588,19 +583,19 @@ export function UserDrawer({
                 <span className="ml-1 text-xs font-semibold text-amber-700">(ativação pendente)</span>
               ) : null}
             </p>
-            <label className="flex cursor-pointer items-center gap-2">
-              <input
-                type="checkbox"
-                checked={authAtivo}
-                disabled={authSaving}
-                onChange={(e) => void toggleAuthAtivo(e.target.checked)}
-                className="size-4 accent-primary-green"
-              />
-              Conta ativa
-              {authSaving ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
-            </label>
           </div>
         )}
+        <label className="mb-3 flex cursor-pointer items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={authAtivo}
+            disabled={authSaving}
+            onChange={(e) => void toggleAuthAtivo(e.target.checked)}
+            className="size-4 accent-primary-green"
+          />
+          Conta ativa
+          {authSaving ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
+        </label>
         <div className="flex flex-wrap gap-2">
           {user?.Email?.trim() && !emailVerified ? (
             <button
@@ -657,24 +652,12 @@ export function UserDrawer({
       <DrawerSection
         title="Permissões"
         badge={permsDirty ? <DirtyBadge /> : null}
-        description={
-          <>
-            Quando o usuário tem permissões próprias (ao menos uma marcada), elas{" "}
-            <strong>substituem por completo</strong> as do terminal — na rede local e via
-            internet. Sem nenhuma marcada: na rede local vale o terminal; via internet nada é
-            liberado.
-          </>
-        }
+        description="Estas permissões definem o acesso do usuário na rede interna e pela internet."
       >
         {permsError ? (
           <LoadError text={permsError} onRetry={() => void loadPerms()} />
         ) : !perms ? (
           <SectionLoading />
-        ) : !showPermissionEditor ? (
-          <p className="text-sm text-slate-600">
-            Usuário sem conta internet e sem permissões próprias: na rede local vale o que estiver
-            liberado no terminal em que ele entrar.
-          </p>
         ) : (
           <div className="space-y-3">
             <p
@@ -686,8 +669,8 @@ export function UserDrawer({
               )}
             >
               {draftCustomized
-                ? "Permissões próprias ativas: substituem as do terminal."
-                : "Sem permissões próprias: vale o terminal na rede local; via internet, nada é liberado."}
+                ? "Permissões atribuídas ao usuário."
+                : "Nenhum módulo liberado para este usuário."}
             </p>
 
             <div className="grid gap-2 sm:grid-cols-2">

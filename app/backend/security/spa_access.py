@@ -11,6 +11,7 @@ import re
 from typing import Optional
 
 from fastapi import Request
+from security.session_auth import SessionData
 
 # Rotas React → permissão (espelha apps/web nav-config ROUTE_PERMISSIONS)
 SPA_ROUTE_PERMISSIONS: dict[str, str] = {
@@ -39,6 +40,7 @@ SPA_ROUTE_PERMISSIONS: dict[str, str] = {
     "/gravacao-externa": "sb_gravacao_externa",
     "/mensagens": "__AUTHENTICATED_ONLY__",
     "/usuarios": "sb_usuarios",
+    "/admin/acesso": "sb_admin_ips",
     "/admin/ips": "sb_admin_ips",
     "/admin/mensagens": "sb_admin_ips",
     "/admin/configuracoes": "sb_admin_configuracoes",
@@ -120,7 +122,8 @@ def normalize_spa_path(path: str) -> str:
 
 def is_exempt_path(path: str) -> bool:
     lower = path.lower()
-    if lower in ("/health", "/sagra/health"):
+    # /health/live: sonda do watchdog e do iniciar-api (sem sessão, sem DB).
+    if lower in ("/health", "/sagra/health", "/health/live", "/sagra/health/live"):
         return True
     if "client_" in lower:
         return True
@@ -174,7 +177,7 @@ def is_spa_navigation_request(request: Request) -> bool:
 def required_permission_for_spa_path(app_path: str) -> Optional[str]:
     """
     None = rota pública (login, portal).
-    str = permissão exigida em ip_permissions.
+    str = permissão exigida para a página.
     _MASTER_ONLY = rota não mapeada (só MASTER/servidor).
     """
     if is_public_spa_path(app_path):
@@ -206,32 +209,14 @@ def required_permission_for_spa_path(app_path: str) -> Optional[str]:
     return _MASTER_ONLY
 
 
-def resolve_page_permissions(client_ip: str, app_path: str, request: Optional[Request] = None) -> Optional[dict]:
-    """Permissões do IP ou do usuário (internet); None = bloqueio."""
-    if is_public_spa_path(app_path):
-        return {}
+def resolve_page_permissions(request: Request, session: SessionData) -> Optional[dict]:
+    from security.user_permissions import resolve_effective_permissions
 
-    if request is not None:
-        from security.session_auth import get_session_from_request
-        from security.user_permissions import resolve_effective_permissions
-
-        session = get_session_from_request(request)
-        if session is not None:
-            from routers.ip_admin_routes import get_client_permissions
-
-            return resolve_effective_permissions(
-                request,
-                session,
-                get_client_permissions=get_client_permissions,
-            )
-
-    from routers.ip_admin_routes import get_client_permissions
-
-    return get_client_permissions(client_ip)
+    return resolve_effective_permissions(request, session)
 
 
 def is_spa_shell_path(app_path: str) -> bool:
-    """Raiz SPA — no host público o React redireciona conforme ACL do usuário."""
+    """Raiz da SPA, onde o React também pode escolher o destino inicial."""
     return app_path in ("/", "/index.html")
 
 
@@ -246,6 +231,9 @@ def has_screen_access_for_spa_path(app_path: str, perms: dict) -> bool:
         return False
     if required == _PAINEL_CONFIG_ADMIN:
         return False
+
+    if app_path == "/admin/acesso":
+        return bool(perms.get("sb_usuarios") or perms.get("sb_admin_ips"))
 
     if app_path.startswith("/painel"):
         from security.painel_access import check_painel_spa_path_access

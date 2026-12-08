@@ -8,6 +8,18 @@ describe("apiFetch", () => {
     vi.unstubAllGlobals();
   });
 
+  it("preserva a identificação da OS no bloqueio de máquina obrigatória", async () => {
+    const detail = {
+      code: "MAQUINA_OBRIGATORIA", message: "Defina a máquina.", nr_os: 42, ano: 2026, produto: "Folder",
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: false, status: 400, text: async () => JSON.stringify({ detail }),
+    }));
+    await expect(apiFetch("/os/2026/42/history", { method: "POST" })).rejects.toMatchObject({
+      message: "Defina a máquina.", status: 400, apiDetail: detail,
+    });
+  });
+
   it("403 propaga mensagem de bloqueio", async () => {
     vi.stubGlobal(
       "fetch",

@@ -60,13 +60,7 @@ class PontoRegisterResponse(BaseModel):
 def _effective_has_tablet(request: Request) -> bool:
     session = require_session(request)
     try:
-        from routers.ip_admin_routes import get_client_permissions
-
-        perms = resolve_effective_permissions(
-            request,
-            session,
-            get_client_permissions=get_client_permissions,
-        )
+        perms = resolve_effective_permissions(request, session)
         if perms and bool(perms.get("sb_dashboard_tablet")):
             return True
     except Exception as exc:
@@ -113,6 +107,7 @@ async def admin_enroll_face(
 
 
 @router.delete("/admin/users/{ponto}/face")
+@router.post("/admin/users/{ponto}/face/delete")
 async def admin_delete_face(ponto: int, request: Request):
     _require_master_or_usuarios(request)
     face_svc.deactivate_user_face(ponto)

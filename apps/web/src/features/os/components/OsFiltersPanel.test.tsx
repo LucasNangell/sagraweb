@@ -75,12 +75,12 @@ describe("OsFiltersPanel layout responsivo", () => {
     expect(section?.className).toContain("overflow-visible");
     const grid = container.querySelector(".os-filter-group-grid");
     expect(grid?.className).toContain("grid");
-    expect(grid?.className).toContain("@min-[52rem]/os-groups:grid-cols-3");
     expect(grid?.parentElement?.className).toContain("@container/os-groups");
-    const group = container.querySelector(".os-filter-group");
-    expect(group?.className).toContain("overflow-visible");
-    expect(group?.className).not.toContain("overflow-hidden");
-    expect(screen.getByTestId("os-filters-nr-os")).toBeInTheDocument();
+    const [osGroup, detailsGroup] = grid?.children ?? [];
+    expect(osGroup?.className).toContain("overflow-visible");
+    expect(osGroup).toContainElement(screen.getByTestId("os-filters-nr-os"));
+    expect(detailsGroup).toContainElement(screen.getByTestId("os-filters-titulo"));
+    expect(detailsGroup).toContainElement(screen.getByTestId("os-filters-produto"));
     expect(screen.getByTestId("os-filters-categoria")).toBeInTheDocument();
     expect(screen.getByText("Categoria:")).toBeInTheDocument();
   });
@@ -125,10 +125,10 @@ describe("OsFiltersPanel advanced filters", () => {
     expect(screen.getByTestId("os-filters-papel")).toHaveValue("couché");
   });
 
-  it("campos de Dados da OS ficam recolhidos junto com os avançados", () => {
+  it("mostra Título e Produto mesmo com os filtros avançados recolhidos", () => {
     renderPanel();
-    expect(screen.queryByText("Dados da OS")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("os-filters-titulo")).not.toBeInTheDocument();
+    expect(screen.getByTestId("os-filters-titulo")).toBeInTheDocument();
+    expect(screen.getByTestId("os-filters-produto")).toBeInTheDocument();
     expect(screen.queryByTestId("os-filters-maquina")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("os-filters-advanced-toggle"));
@@ -138,12 +138,36 @@ describe("OsFiltersPanel advanced filters", () => {
     expect(screen.getByTestId("os-filters-prioridade")).toBeInTheDocument();
   });
 
-  it("abre automaticamente quando há título filtrado", () => {
+  it("mantém os avançados recolhidos ao carregar Título e Produto preenchidos", () => {
+    const onPatchFilters = vi.fn();
     useOsFiltersStore.setState({
-      filters: { ...defaultOsFilters(), titulo: "convite" },
+      filters: { ...defaultOsFilters(), titulo: "convite", produtos: ["Cartão"] },
     });
-    renderPanel();
+    renderPanel(onPatchFilters);
+    expect(screen.getByTestId("os-filters-advanced-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    const title = screen.getByRole("textbox", { name: "Título" });
+    expect(title).toHaveValue("convite");
+    expect(screen.getByTestId("os-filters-produto")).toHaveTextContent("Cartão");
+    fireEvent.change(title, { target: { value: "folheto" } });
+    expect(onPatchFilters).toHaveBeenCalledWith({ titulo: "folheto", page: 1 });
+  });
+
+  it("mostra Título e Produto preenchidos nos filtros do Relatório", () => {
+    const filtersOverride = {
+      ...defaultOsFilters(),
+      titulo: "convite",
+      produtos: ["Cartão"],
+    };
+    renderPanel(vi.fn(), vi.fn(), {
+      filtersOverride,
+    });
+    const toggle = screen.getByTestId("os-filters-advanced-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByTestId("os-filters-titulo")).toHaveValue("convite");
+    expect(screen.getByTestId("os-filters-produto")).toHaveTextContent("Cartão");
   });
 
   it("não dispara patch da busca ao digitar no dropdown de formato", () => {

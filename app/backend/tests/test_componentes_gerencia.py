@@ -47,6 +47,21 @@ class TestLoteSerialization:
         data = _lote_to_dict(lote)
         assert data["formato"] == "A5"
 
+    def test_lote_to_dict_preserves_acabamento_auto(self):
+        lote = TechSpecLotePayload(
+            id="lote_1",
+            acabamentos=[{"label": "Lombada", "obs": "12 mm", "auto": True}, {"label": "Verniz"}],
+        )
+        acab = _lote_to_dict(lote)["acabamentos"]
+        assert acab[0] == {"label": "Lombada", "obs": "12 mm", "auto": True}
+        assert "auto" not in acab[1]
+
+    def test_lote_to_dict_preserves_faixa_paginas(self):
+        lote = TechSpecLotePayload(id="lote_1", paginas=8, faixa_paginas="  3-10  ")
+        assert _lote_to_dict(lote)["faixa_paginas"] == "3-10"
+        # Vazio = "Todas" as páginas do componente.
+        assert _lote_to_dict(TechSpecLotePayload(id="lote_2"))["faixa_paginas"] == ""
+
 
 class TestSyncComponentesFromTechspec:
     def _cursor_with_existing(self, existing=None):

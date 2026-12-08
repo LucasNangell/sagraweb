@@ -32,7 +32,8 @@ export const activateSchema = z
 export type ActivateFormValues = z.infer<typeof activateSchema>;
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().min(1, "Informe o e-mail").email("Informe um e-mail válido"),
+  ponto: z.string().regex(/^\d{1,10}$/, "Informe o ponto numérico").refine(
+    (ponto) => Number(ponto) > 0 && Number(ponto) <= 2_147_483_647,
+    "Informe um ponto válido",
+  ),
 });
-
-export type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>;

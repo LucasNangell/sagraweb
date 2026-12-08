@@ -14,7 +14,7 @@ import secrets
 
 from datetime import datetime
 
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from urllib.parse import quote
 
@@ -39,6 +39,7 @@ from routers.andamento_helpers import (
 from routers.os_audit_service import log_andamento_added
 
 from security.api_auth import resolve_client_ip
+from services import papelaria_proof_integrity as proof_integrity
 
 from services.proof_files_service import (
 
@@ -110,6 +111,10 @@ def ensure_proof_token(
 
     ponto_clean = (ponto_envio or "").strip() or None
 
+    if proof_integrity.enabled() and proof_integrity.is_papelaria(ano, os_id):
+        return proof_integrity.issue_token(
+            ano, os_id, versao_norm, arquivo_norm, secrets.token_urlsafe(48), ponto_clean
+        )
 
 
     rows = db.execute_query(
@@ -230,8 +235,22 @@ def ensure_prova_web_token(
     """
     versao_norm = str(versao or "1").strip() or "1"
     ponto_clean = (ponto_envio or "").strip() or None
+    if proof_integrity.enabled() and proof_integrity.is_papelaria(ano, os_id):
+        def transaction(cursor):
+            proof_integrity.lock_order(cursor, ano, os_id)
 
-    rows = db.execute_query(
+            def query(sql, args):
+                cursor.execute(sql, args)
+                return cursor.fetchall()
+
+            return _ensure_flipbook_token(os_id, ano, versao_norm, ponto_clean, query)
+
+        return db.execute_transaction([transaction])[0]
+    return _ensure_flipbook_token(os_id, ano, versao_norm, ponto_clean, db.execute_query)
+
+
+def _ensure_flipbook_token(os_id, ano, versao_norm, ponto_clean, query) -> str:
+    rows = query(
         """
         SELECT ID, Token, Versao, TipoProva
         FROM tabProofTokens
@@ -248,7 +267,7 @@ def ensure_prova_web_token(
             continue
         if (str(row.get("Versao") or "").strip() or "1") != versao_norm:
             continue
-        db.execute_query(
+        query(
             """
             UPDATE tabProofTokens
             SET PontoEnvio = %s, DataEnvio = NOW()
@@ -259,7 +278,7 @@ def ensure_prova_web_token(
         return str(row["Token"])
 
     if rows:
-        db.execute_query(
+        query(
             """
             UPDATE tabProofTokens
             SET DataExpiracao = NOW()
@@ -271,7 +290,7 @@ def ensure_prova_web_token(
         )
 
     token = secrets.token_urlsafe(48)
-    db.execute_query(
+    query(
         """
         INSERT INTO tabProofTokens
             (NroProtocolo, AnoProtocolo, Versao, TipoProva, Token, PontoEnvio, DataEnvio)
@@ -302,11 +321,12 @@ def build_proof_portal_url(os_id: int, ano: int, token: str) -> str:
 
 def _validate_proof_token(os_id: int, ano: int, token: str) -> dict:
 
+    integrity_column = ", IntegridadePapelaria" if proof_integrity.enabled() else ""
     rows = db.execute_query(
 
-        """
+        f"""
 
-        SELECT ID, Versao, ArquivoProva, TipoProva, Aprovado, DataExpiracao
+        SELECT ID, Versao, ArquivoProva, TipoProva, Aprovado, DataExpiracao{integrity_column}
 
         FROM tabProofTokens
 
@@ -993,6 +1013,7 @@ def _register_proof_andamento(
 
     client_ip: str,
     papelaria_alteracao: bool = False,
+    before_insert: Callable[[Any], None] | None = None,
 ) -> dict:
 
     ponto_formatado = format_ponto(ponto_cliente)
@@ -1048,6 +1069,8 @@ def _register_proof_andamento(
         )
 
     def transaction(cursor):
+        if before_insert is not None:
+            before_insert(cursor)
         cursor.execute(
             "UPDATE tabAndamento SET UltimoStatus = 0 WHERE NroProtocoloLink = %s AND AnoProtocoloLink = %s",
             (os_id, ano),
@@ -1219,37 +1242,53 @@ def respond_proof(req: ProofResponseRequest, request: Request):
                 detail="Observações são obrigatórias ao solicitar alterações.",
             )
 
-    db.execute_query(
-        """
-        UPDATE tabProofTokens
-        SET Aprovado = %s, Observacao = %s, DataResposta = NOW(),
-            ClienteNome = %s, DataExpiracao = NOW(),
-            AlteracoesJson = %s, JobIdPapelaria = %s
-        WHERE NroProtocolo = %s AND AnoProtocolo = %s AND Token = %s
-        """,
-        (
-            1 if req.aprovado else 0,
-            (req.observacao or "").strip() or None,
-            req.nome_cliente.strip(),
-            alteracoes_json,
-            job_id_papelaria,
-            req.os_id,
-            req.ano,
-            req.token,
-        ),
-    )
+    before_insert = None
+    observacao = (req.observacao or "").strip() or None
+    if proof.get("IntegridadePapelaria") is not None:
+        try:
+            integrity = (
+                proof_integrity.approve(proof, req.ano, req.os_id) if req.aprovado
+                else proof_integrity.manifest(proof["IntegridadePapelaria"])
+            )
+        except (proof_integrity.IntegrityError, OSError) as exc:
+            raise HTTPException(409, "O PDF vinculado a esta prova está indisponível. Solicite o reenvio.") from exc
 
-    andamento = _register_proof_andamento(
-        os_id=req.os_id,
-        ano=req.ano,
-        versao=versao,
-        aprovado=req.aprovado,
-        observacao=req.observacao or "",
-        nome_cliente=req.nome_cliente.strip(),
-        ponto_cliente=req.ponto.strip(),
-        client_ip=client_ip,
-        papelaria_alteracao=papelaria_alteracao,
-    )
+        def before_insert(cursor):
+            proof_integrity.update_response(
+                cursor, ano=req.ano, nro=req.os_id, proof_id=int(proof["ID"]), token=req.token,
+                aprovado=req.aprovado, observacao=observacao, nome=req.nome_cliente.strip(),
+                alteracoes=alteracoes_json, job_id=job_id_papelaria, integrity=integrity,
+            )
+    else:
+        db.execute_query(
+            """
+            UPDATE tabProofTokens
+            SET Aprovado = %s, Observacao = %s, DataResposta = NOW(),
+                ClienteNome = %s, DataExpiracao = NOW(),
+                AlteracoesJson = %s, JobIdPapelaria = %s
+            WHERE NroProtocolo = %s AND AnoProtocolo = %s AND Token = %s
+            """,
+            (
+                int(req.aprovado), observacao, req.nome_cliente.strip(), alteracoes_json,
+                job_id_papelaria, req.os_id, req.ano, req.token,
+            ),
+        )
+
+    try:
+        andamento = _register_proof_andamento(
+            os_id=req.os_id,
+            ano=req.ano,
+            versao=versao,
+            aprovado=req.aprovado,
+            observacao=req.observacao or "",
+            nome_cliente=req.nome_cliente.strip(),
+            ponto_cliente=req.ponto.strip(),
+            client_ip=client_ip,
+            papelaria_alteracao=papelaria_alteracao,
+            before_insert=before_insert,
+        )
+    except proof_integrity.IntegrityError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 

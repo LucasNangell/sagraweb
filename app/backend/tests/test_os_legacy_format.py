@@ -62,7 +62,7 @@ class TestOsNascidaNaWeb:
             "PapelDescricao": "Capa: Couché Fosco 250gr\r\nMiolo: ap 90gr",
             "Cores": "Diversas",
             "CoresDescricao": "Capa: Policromia 4/0\r\nMiolo: Preto 1/1",
-            "DescAcabamento": "- Refile\r\n- Capa: Laminação Brilho",
+            "DescAcabamento": "- Capa: Laminação Brilho\r\n- Refile",
             "FrenteVerso": True,
         }
 
@@ -93,7 +93,7 @@ class TestOsNascidaNaWeb:
 
     def test_texto_livre_geral_fica_literal(self):
         spec = capa_miolo(gerais=[{"label": "Dobra manual"}, {"catalog_id": 1, "label": "Refile"}])
-        assert build_legacy_detalhes(spec)["DescAcabamento"] == "Dobra manual\r\n- Refile"
+        assert build_legacy_detalhes(spec)["DescAcabamento"] == "- Refile\r\nDobra manual"
 
     def test_papel_livre_longo_vira_diversos(self):
         nome = "Supremo Alta Alvura 250g fornecido"
@@ -162,8 +162,23 @@ class TestEstabilidadeComAccess:
         )
         out = build_legacy_detalhes(spec, entrada=entrada)
         assert out["DescAcabamento"] == (
-            "- Laminação Brilho na capa\r\n- Lombada de 33mm\r\n- Refile\r\n- Capa: Laminação Brilho"
+            "- Capa: Laminação Brilho\r\n- Laminação Brilho na capa\r\n- Lombada de 33mm\r\n- Refile"
         )
+
+    def test_descricao_do_acabamento_segue_o_nome(self):
+        spec = capa_miolo(capa_acab=[
+            {"catalog_id": 7, "label": "Orelhas", "obs": "30mm"},
+            {"catalog_id": 5, "label": "Laminação", "variacao_id": 51, "variacao_label": "Fosca", "obs": "Frente"},
+        ])
+        out = build_legacy_detalhes(spec, entrada={})
+        assert out["DescAcabamento"] == "- Capa: Orelhas 30mm\r\n- Capa: Laminação Fosca Frente"
+
+    def test_descricao_antiga_entre_parenteses_nao_e_reescrita(self):
+        # Texto gravado no formato antigo "Nome (obs)" é o mesmo item: o Access fica como está.
+        spec = capa_miolo(capa_acab=[{"catalog_id": 3, "label": "Lombada", "obs": "12 mm"}])
+        atual = {"DescAcabamento": "- Capa: Lombada (12 mm)"}
+        out = build_legacy_detalhes(spec, entrada=dict(atual), atual=dict(atual))
+        assert out["DescAcabamento"] == "- Capa: Lombada (12 mm)"
 
     def test_linha_livre_digitada_na_tela_e_preservada(self):
         spec = capa_miolo(gerais=[{"catalog_id": 1, "label": "Refile"}])

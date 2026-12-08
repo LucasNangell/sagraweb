@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { findFormatoForDimensions, resolveFormatoDimensions } from "./formatoDimensions";
 import { createEmptyGerenciaForm } from "./defaults";
+import casosCota from "./__fixtures__/cota-cores-casos.json";
 import type { GerenciaFormState } from "./types";
-import type { TechSpec } from "./techSpec";
+import type { TechSpec, TechSpecComponente } from "./techSpec";
 import {
   calculateCoefA4,
   detailsToForm,
@@ -26,6 +27,57 @@ import {
   validateEntregaDataForSave,
   defaultEntradaInicialSetor,
 } from "./utils";
+
+describe("cota por categoria em paridade com o Access", () => {
+  it.each(casosCota.cotas)("confere $nome", (caso) => {
+    const spec: TechSpec = {
+      version: 1,
+      componentes: caso.componentes.map((comp) => ({
+        ...comp,
+        nome: "Arquivo",
+        tipo: ("tipo" in comp ? comp.tipo : undefined) as TechSpecComponente["tipo"],
+        lotes: comp.lotes.map((lote, index) => ({
+          id: String(index), maquina_link: "", papel_link: "", papel_desc: "",
+          cores_link: "", cores_desc: "", frente_verso: false, acabamentos: [], ...lote,
+        })),
+      })),
+    };
+    const form = {
+      ...createEmptyGerenciaForm(),
+      req_categoria: caso.categoria, op_os: String(caso.nro),
+      val_cores: ("cores" in caso ? caso.cores : "") ?? "",
+      txt_cores_desc: ("cores_descricao" in caso ? caso.cores_descricao : "") ?? "",
+      val_modelos: "3", calc_tiragem: "10", calc_coef_a4: "1,3",
+    };
+    expect(getGerenciaCotaPaginas(form, { techSpec: spec })).toBe(caso.soma_access);
+    expect(recalculateGerenciaCalcs(form, { techSpec: spec, updateCota: true }).calc_cota_total)
+      .toBe(formatCotaEstimada(caso.soma_access * 3 * 10 / 1.3));
+  });
+
+  it.each(["Pantone", "Duas Cores", "PB + Pantone", "Azul", "Diversas", ""])(
+    "aplica fator 4 sem especificação técnica: %s", (cores) => {
+      const form = { ...createEmptyGerenciaForm(), req_categoria: "Deputado", op_os: "100", val_pgs: "6", val_cores: cores };
+      expect(getGerenciaCotaPaginas(form)).toBe(24);
+    },
+  );
+
+  it("aplica a cor especial também quando o lote tem formato próprio", () => {
+    const form = {
+      ...createEmptyGerenciaForm(), req_categoria: "Deputado", op_os: "100",
+      val_cores: "Preto", calc_tiragem: "10", val_modelos: "1", calc_coef_a4: "1,3",
+    };
+    const spec: TechSpec = {
+      version: 1,
+      componentes: [{ nome: "Miolo", tipo: "MIOLO", lotes: [{
+        id: "especial", paginas: 8, maquina_link: "", papel_link: "", papel_desc: "",
+        cores_link: "Pantone", cores_desc: "", impressao: "1/1", frente_verso: true,
+        formato: "A4", acabamentos: [],
+      }] }],
+    };
+    const cota = recalculateGerenciaCalcs(form, { techSpec: spec, updateCota: true });
+    expect(cota.calc_cota_total).toBe(formatCotaEstimada(8 * 4 * 10 / 0.9));
+  });
+});
 
 describe("defaultEntradaInicialSetor", () => {
   it("usa o setor do usuário quando informado", () => {

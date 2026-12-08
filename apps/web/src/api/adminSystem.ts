@@ -1150,6 +1150,17 @@ export async function updateOrcamentoFaixa(
   });
 }
 
+export async function setProdutoMaquinaObrigatoria(
+  label: string,
+  maquinaObrigatoria: boolean,
+): Promise<{ item: SystemCatalogItemRecord }> {
+  return apiFetch("/admin/system/catalog/produto/maquina-obrigatoria", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label, maquina_obrigatoria: maquinaObrigatoria }),
+  });
+}
+
 export async function ensureProdutoCatalogItem(
   label: string,
 ): Promise<{ item: SystemCatalogItemRecord }> {

@@ -5,7 +5,7 @@ export const loginSchema = z.object({
     .string()
     .min(1, "Informe o ponto (somente números)")
     .regex(/^\d+$/, "O ponto deve conter apenas números, sem letras ou símbolos"),
-  nome: z.string().min(2, "Informe seu nome completo"),
+  nome: z.string(),
   password: z.string().optional(),
 });
 

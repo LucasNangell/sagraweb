@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 
 from database import db
+from schema_utils import ensure_columns
 
 logger = logging.getLogger(__name__)
 
@@ -13,6 +14,7 @@ CREATE TABLE IF NOT EXISTS tabSystemCatalog (
     Categoria VARCHAR(32) NOT NULL,
     Rotulo VARCHAR(255) NOT NULL,
     Ativo TINYINT(1) NOT NULL DEFAULT 1,
+    MaquinaObrigatoria TINYINT(1) NOT NULL DEFAULT 0,
     Ordem INT NOT NULL DEFAULT 50,
     Origem VARCHAR(16) NOT NULL DEFAULT 'catalog',
     CriadoEm TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -94,6 +96,7 @@ def _seed_laminacao_variacoes() -> None:
 
 def ensure_system_catalog_schema() -> None:
     db.execute_query(_CREATE_SQL)
+    ensure_columns("tabSystemCatalog", {"MaquinaObrigatoria": "TINYINT(1) NOT NULL DEFAULT 0"})
     db.execute_query(_CREATE_VARIACAO_SQL)
     _seed_acabamento_catalog()
     _seed_laminacao_variacoes()

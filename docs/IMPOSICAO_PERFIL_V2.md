@@ -85,6 +85,16 @@ verso = páginas 2 e 4). Na geração o sistema conta as páginas do BaseSefoc:
 
 ## Banco
 
+### Conferência de integridade da prova aprovada
+
+- A API arquiva novas provas PDF de Papelaria vinculadas ao link do portal em `storage/papelaria_provas_aprovadas`. Preserve essa pasta entre releases e restrinja a escrita à conta da API. Inclua a pasta e o banco no mesmo plano de recuperação.
+- Configure `SAGRA_PAPELARIA_PROOF_KEYS` com um objeto JSON cujos valores sejam chaves aleatórias de pelo menos 32 bytes em hexadecimal. `SAGRA_PAPELARIA_PROOF_ACTIVE_KEY` identifica a chave usada nos novos selos. Mantenha as chaves anteriores no objeto durante a rotação, enquanto houver aprovações que dependam delas. A coluna `tabProofTokens.IntegridadePapelaria` é criada pela migração de inicialização do portal.
+- Com as chaves configuradas e `SAGRA_PAPELARIA_PROOF_ENFORCE` vazio, as conferências de imposição apenas registram o resultado no log da API. Compare os resultados em DEV e no ciclo real de produção antes de habilitar cada par de formato e pipeline. Os pares disponíveis são `a4:direta`, `produto:direta`, `a4:pre_impresso` e `produto:pre_impresso`.
+- Para o bloqueio com Apogee, aponte `SAGRA_PAPELARIA_PROOF_APOGEE_DIR` para um compartilhamento com escrita exclusiva da conta da API e leitura pelo Apogee. Preserve a entrada de cada job até a confirmação de consumo. Os PDFs referenciados pelo JDF ficam nesse compartilhamento e o JDF continua no hotfolder atual.
+- A comparação estrutural é deliberadamente estrita. Dois PDFs produzidos por exportações diferentes podem sair visualmente iguais e exigir homologação adicional. Provas anteriores à implantação e OSs sem vínculo com o portal usam o fluxo anterior. Uma revisão posterior sem selo em uma OS já vinculada impede reaproveitar a aprovação anterior. Ao bloquear uma juntada, todas as OSs do lote precisam de aprovação conferida.
+
+### Perfis de imposição
+
 As tabelas são criadas automaticamente na primeira leitura. Se o usuário do
 banco não tiver permissão de `CREATE`, aplique antes:
 

@@ -173,6 +173,9 @@ def insert_andamento_as_ultimo(
     Insere andamento como único UltimoStatus=1 da OS (padrão POST /os/.../history).
     Zera todos os UltimoStatus da OS, depois INSERT já com UltimoStatus=1.
     """
+    from services.os_maquina_obrigatoria_service import validate_maquina_saida_sefoc
+
+    validate_maquina_saida_sefoc(cursor, nro, ano, situacao, setor)
     cursor.execute(
         """
         UPDATE tabAndamento SET UltimoStatus = 0

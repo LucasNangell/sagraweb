@@ -81,8 +81,8 @@ class TestSpaAccessHelpers:
         assert required_permission_for_spa_path("/os/invalida") == "__MASTER_ONLY__"
 
 
-class TestResolveClientIpCloudflare:
-    def test_cf_connecting_ip_preferred_over_xff(self):
+class TestResolveClientIp:
+    def test_resolved_asgi_address_is_authoritative(self):
         from security.api_auth import resolve_client_ip
 
         scope = {
@@ -94,9 +94,9 @@ class TestResolveClientIpCloudflare:
                 (b"x-forwarded-for", b"104.28.193.83, 10.1.1.73"),
                 (b"cf-connecting-ip", b"203.0.113.40"),
             ],
-            "client": ("127.0.0.1", 50000),
+            "client": ("198.51.100.8", 50000),
         }
-        assert resolve_client_ip(Request(scope)) == "203.0.113.40"
+        assert resolve_client_ip(Request(scope)) == "198.51.100.8"
 
 
 class TestAccessControlPublicPassword:

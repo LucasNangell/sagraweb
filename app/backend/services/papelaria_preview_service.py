@@ -245,11 +245,15 @@ def ensure_proof_preview_pages(
     proof_id: int,
     pdf_path: str,
 ) -> dict[str, Any]:
-    """Garante PNGs do PDF de prova (portal cliente) em Sefoc/.preview/proof_{id}/."""
-    sefoc_base = _get_sefoc_base_for_os(ano, os_id)
-    _sefoc_base_from_pdf_path(pdf_path, sefoc_base)
+    """Garante PNGs da revisão de prova exibida no portal do cliente."""
+    from services.papelaria_proof_integrity import is_archive_path
 
-    cache_dir = _preview_dir_for_proof(sefoc_base, proof_id)
+    if is_archive_path(pdf_path, ano, os_id):
+        cache_dir = os.path.splitext(pdf_path)[0] + ".preview"
+    else:
+        sefoc_base = _get_sefoc_base_for_os(ano, os_id)
+        _sefoc_base_from_pdf_path(pdf_path, sefoc_base)
+        cache_dir = _preview_dir_for_proof(sefoc_base, proof_id)
     png_paths = _render_pdf_pages(pdf_path, cache_dir)
 
     import fitz
@@ -258,6 +262,7 @@ def ensure_proof_preview_pages(
         total_pages = len(doc)
 
     return {
+        "cache_dir": cache_dir,
         "pages": [
             {"page": idx + 1, "path": path}
             for idx, path in enumerate(png_paths)
@@ -315,8 +320,7 @@ def resolve_proof_preview_page_path(
     for item in meta["pages"]:
         if item["page"] == page:
             path = item["path"]
-            sefoc_base = _get_sefoc_base_for_os(ano, os_id)
-            preview_root = os.path.realpath(_preview_dir_for_proof(sefoc_base, proof_id))
+            preview_root = os.path.realpath(meta["cache_dir"])
             real_path = os.path.realpath(path)
             if not (
                 real_path == preview_root

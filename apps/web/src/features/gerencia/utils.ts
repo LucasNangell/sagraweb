@@ -6,7 +6,7 @@ import {
 } from "./formatoDimensions";
 import {
   calculateCotaPagesFromTechSpec,
-  classifyCoresKind,
+  classificarCorCota,
   computeComponentCalcs,
   loteCotaColorBreakdown,
   loteIsVersoZero,
@@ -386,16 +386,22 @@ const GERENCIA_CORES_HINT_KEYS = [
   "val_cores_mio2",
 ] as const satisfies readonly (keyof GerenciaCotaForm)[];
 
-/** Infere P/B ou policromia a partir dos campos de cor da OS. */
+/** Infere o fator da OS: preto/sem tinta ×1; especial/múltiplas tintas ×4. */
 export function inferCoresKindFromForm(
   form: Pick<GerenciaCotaForm, (typeof GERENCIA_CORES_HINT_KEYS)[number]>,
 ): "PB" | "COLOR" | null {
   let sawColor = false;
   let sawPb = false;
   for (const key of GERENCIA_CORES_HINT_KEYS) {
-    const kind = classifyCoresKind(String(form[key] ?? ""));
-    if (kind === "COLOR") sawColor = true;
-    if (kind === "PB") sawPb = true;
+    const text = String(form[key] ?? "");
+    const labeled = key === "txt_cores_desc"
+      ? text.split(/[\n|]/).map((s) => s.replace(/^\s*(Capa|Miolo|Encarte):\s*/i, ""))
+      : [text];
+    for (const value of labeled) {
+      const kind = classificarCorCota(value);
+      if (kind === "ESPECIAL" || kind === "MULTI") sawColor = true;
+      if (kind === "PRETO" || kind === "SEM_TINTA") sawPb = true;
+    }
   }
   if (sawColor) return "COLOR";
   if (sawPb) return "PB";
@@ -410,18 +416,10 @@ function applyDeputadoPolychromeQuota(
 ): number {
   const outras = Math.max(0, physical - color - pb);
 
-  if (color === 0 && pb === 0 && physical > 0) {
-    if (coresKind === "COLOR") {
-      return physical * DEPUTADO_POLYCHROME_QUOTA_FACTOR;
-    }
-    return physical;
-  }
-
   let effectiveColor = color;
   let effectivePb = pb;
   if (outras > 0) {
-    if (coresKind === "COLOR") effectiveColor += outras;
-    else if (coresKind === "PB") effectivePb += outras;
+    if (coresKind === "PB") effectivePb += outras;
     else effectiveColor += outras;
   }
 
@@ -430,11 +428,13 @@ function applyDeputadoPolychromeQuota(
   );
 }
 
-/** OS reprográfica de Deputado (<5000): policromia consome 4× na cota. */
+/** Deputado (0 < OS < 5000): tinta especial, múltipla ou indefinida ×4; preto/sem tinta ×1. */
 export function isDeputadoOsQuotaRule(
   form: Pick<GerenciaFormState, "req_categoria" | "op_os">,
 ): boolean {
-  if (form.req_categoria.trim().toLowerCase() !== "deputado") return false;
+  const categoria = form.req_categoria.normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+  if (categoria !== "deputado") return false;
   const nro = parseInt(String(form.op_os ?? "").trim(), 10);
   return Number.isFinite(nro) && nro > 0 && nro < PAPELARIA_OS_MIN;
 }
@@ -467,8 +467,7 @@ export function getGerenciaTotalPaginas(
   return options?.totalPaginas ?? parsedPgs;
 }
 
-/** Páginas efetivas para cota/tiragem máxima (policromia ×4 só em OS Deputado <5000). */
-/** Páginas impressas por modelo, sem o fator de policromia da cota de Deputado. */
+/** Páginas impressas por modelo, antes do fator de cor da cota de Deputado. */
 function getGerenciaPaginasFisicas(
   form: GerenciaPaginasForm,
   options?: GerenciaCalcOptions,
@@ -609,16 +608,6 @@ type GerenciaCotaRecalcForm = Pick<
   | "val_cores_mio2"
 > & { calc_coef_a4?: string };
 
-function inferLoteCoresKind(
-  lote: Pick<TechSpecLote, "impressao" | "cores_link" | "cores_desc">,
-): "PB" | "COLOR" | null {
-  return (
-    classifyCoresKind(lote.impressao || "") ||
-    classifyCoresKind(lote.cores_link) ||
-    classifyCoresKind(lote.cores_desc)
-  );
-}
-
 function loteCotaPagesForQuota(
   lote: TechSpecLote,
   comp: TechSpecComponente,
@@ -634,7 +623,7 @@ function loteCotaPagesForQuota(
     printed,
     color,
     pb,
-    inferLoteCoresKind(lote) ?? inferCoresKindFromForm(form),
+    inferCoresKindFromForm(form),
   );
 }
 

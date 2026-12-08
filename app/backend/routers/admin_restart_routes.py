@@ -23,15 +23,7 @@ def require_system_restart_access(
     """MASTER_IP ou usuário/terminal com sb_reiniciar_sistema."""
     if is_master_client(request):
         return session
-    from routers.ip_admin_routes import get_client_permissions
-
-    perms = resolve_effective_permissions(
-        request,
-        session,
-        path="/",
-        method="GET",
-        get_client_permissions=get_client_permissions,
-    )
+    perms = resolve_effective_permissions(request, session)
     if perms and bool(perms.get("sb_reiniciar_sistema")):
         return session
     logger.warning(

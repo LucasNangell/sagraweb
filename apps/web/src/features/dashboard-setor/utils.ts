@@ -187,7 +187,12 @@ export function osBelongsToAnyDashboardSector(
   item: PcpQueueItem,
   sectors: string[],
 ): boolean {
-  return sectors.some((sector) => osBelongsToDashboardSector(item, sector));
+  return sectors.some((sector) => osBelongsToDashboardSector(item, sector) || (
+    item.row_kind !== "sub_os" &&
+    (item.situacao ?? "").trim().toLocaleLowerCase("pt-BR").startsWith("saída parcial") &&
+    (item.andamentos_anteriores ?? (item.andamento_anterior ? [item.andamento_anterior] : []))
+      .some((previous) => (previous.setor ?? "").trim() === sector.trim())
+  ));
 }
 
 /** Resolve o setor efetivo da coluna (override ou herança do painel). */
@@ -267,6 +272,9 @@ export function mergePcpOrderIntoItems(
 }
 
 export function dashboardItemKey(item: PcpQueueItem): string {
+  if (item.dashboard_anterior) {
+    return `${item.nr_os}-${item.ano}-anterior-${item.dashboard_anterior_indice ?? 0}`;
+  }
   if (item.row_kind === "sub_os" && item.sub_os_id != null) {
     return `${item.parent_nr_os ?? item.nr_os}-${item.parent_ano ?? item.ano}-sub-${item.sub_os_id}`;
   }
@@ -395,6 +403,7 @@ export function hashDashboardItems(items: Iterable<PcpQueueItem>): string {
         item.observacao ?? "",
         item.prioridade ?? "",
         item.andamento_usuario ?? "",
+        JSON.stringify(item.andamentos_anteriores ?? item.andamento_anterior ?? null),
       ].join("|");
     })
     .sort()
@@ -558,6 +567,25 @@ export function processDashboardData(
   let hasNewItems = false;
   const newItemPriorities: DashboardPriorityType[] = [];
   const sectors = collectDashboardSectors(config);
+  const expandedData = rawData.flatMap((item) => {
+    const history = item.andamentos_anteriores ?? (item.andamento_anterior ? [item.andamento_anterior] : []);
+    if (item.row_kind === "sub_os" || !history.length ||
+        !(item.situacao ?? "").trim().toLocaleLowerCase("pt-BR").startsWith("saída parcial")) {
+      return [item];
+    }
+    const entries: PcpQueueItem[] = [item, ...history.map((previous, index) => ({
+      ...item, ...previous, andamento_anterior: null, andamentos_anteriores: null,
+      dashboard_anterior: true, dashboard_anterior_indice: index,
+    }))];
+    const seenColumns = new Set<string>();
+    return entries.filter((entry) => {
+      if (!sectors.some((sector) => osBelongsToDashboardSector(entry, sector))) return false;
+      const column = findColumnId(config, entry);
+      if (column && seenColumns.has(column)) return false;
+      if (column) seenColumns.add(column);
+      return true;
+    });
+  });
   const presenceKeys = (item: PcpQueueItem) =>
     sectors
       .filter((sector) => osBelongsToDashboardSector(item, sector))
@@ -572,7 +600,7 @@ export function processDashboardData(
   );
   const arrivalPriorities: DashboardPriorityType[] = [];
   if (!isInitialLoad) {
-    for (const item of rawData) {
+    for (const item of expandedData) {
       if (presenceKeys(item).some((key) => !previousPresence.has(key))) {
         arrivalPriorities.push(resolvePriorityType(item.prioridade));
       }
@@ -587,7 +615,7 @@ export function processDashboardData(
   const tempUnmapped: DashboardOsItem[] = [];
   let hidden = 0;
 
-  for (const os of rawData) {
+  for (const os of expandedData) {
     const uniqueKey = dashboardItemKey(os);
     incomingIds.add(uniqueKey);
     const currentColumnId = findColumnId(config, os);

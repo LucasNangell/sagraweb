@@ -23,21 +23,13 @@ import {
 } from "@/features/gerencia/components/gerenciaFormUi";
 import { cn } from "@sagra/ui";
 
+import { acabamentoFlag, OrcamentoResumoServico } from "./OrcamentoResumoServico";
+
 export function formatOrcamentoBrl(n: number | undefined) {
   return (n ?? 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
 export type OrcamentoCamposVariant = "page" | "compact";
-
-function acabamentoFlag(label: string): string | null {
-  const text = label.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  if (/lamin/.test(text)) return "laminacao";
-  if (/espiral|wire[\s-]?o/.test(text)) return "espiral";
-  if (/gramp/.test(text)) return "grampo";
-  if (/cola|hot\s*melt|lombada/.test(text)) return "cola";
-  if (/pvc|capa\s*plast/.test(text)) return "capa_pvc";
-  return null;
-}
 
 export function OrcamentoCamposPanel({
   variant = "page",
@@ -46,6 +38,7 @@ export function OrcamentoCamposPanel({
   onEntradaChange,
   recalcError,
   pdfError,
+  readOnly = false,
 }: {
   variant?: OrcamentoCamposVariant;
   entrada: OrcamentoEntrada;
@@ -53,6 +46,8 @@ export function OrcamentoCamposPanel({
   onEntradaChange: (next: OrcamentoEntrada) => void;
   recalcError?: string | null;
   pdfError?: string | null;
+  /** Modal da OS: dados do serviço viram resumo de Detalhes Técnicos (sem edição). */
+  readOnly?: boolean;
 }) {
   const compact = variant === "compact";
   const inputClass = compact ? gerenciaInputClass : "mt-0.5 w-full rounded border px-2 py-1";
@@ -60,7 +55,9 @@ export function OrcamentoCamposPanel({
   const papeis = computed.opcoes?.papeis ?? [];
   const alertasGerais = r.alertas.filter((alerta) => alerta !== "Papel não selecionado");
 
-  const dados = (
+  const dados = readOnly ? (
+    <OrcamentoResumoServico computed={computed} entrada={entrada} compact={compact} />
+  ) : (
     <div
       className={cn(
         "rounded-lg border border-slate-200 bg-white",
@@ -140,6 +137,7 @@ export function OrcamentoCamposPanel({
         digital={r.digital}
         offset={r.offset}
         escolhida={r.tecnologia_escolhida}
+        simulacao={readOnly}
         onEscolher={(tec) => onEntradaChange({ ...entrada, tecnologia: tec })}
       />
       {computed.comparativo && r.escolhido.usa_pessoal_hora ? (
@@ -153,7 +151,7 @@ export function OrcamentoCamposPanel({
     <div className="space-y-3">
       {pdfError ? <p className="text-xs text-red-700">{pdfError}</p> : null}
       {alertasGerais.length > 0 ? (
-        <div className="sagra-btn sagra-btn--warning sagra-btn--sm">
+        <div className="inline-flex rounded-full border border-amber-200 bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
           {alertasGerais.join(" · ")}
         </div>
       ) : null}
@@ -175,23 +173,27 @@ export function OrcamentoCamposPanel({
 
 export function OrcamentoCamposEmbed({
   variant = "compact",
+  readOnly = false,
 }: {
   variant?: OrcamentoCamposVariant;
+  readOnly?: boolean;
 }) {
   const editor = useOrcamentoEditorContext();
   if (!editor?.enabled) return null;
 
   return (
     <PermissionGate permission="ctx_orcamento">
-      <OrcamentoCamposEmbedBody variant={variant} />
+      <OrcamentoCamposEmbedBody variant={variant} readOnly={readOnly} />
     </PermissionGate>
   );
 }
 
 function OrcamentoCamposEmbedBody({
   variant,
+  readOnly,
 }: {
   variant: OrcamentoCamposVariant;
+  readOnly: boolean;
 }) {
   const editor = useOrcamentoEditorContext();
   if (!editor?.enabled) return null;
@@ -221,6 +223,7 @@ function OrcamentoCamposEmbedBody({
       onEntradaChange={editor.setEntrada}
       recalcError={editor.recalcError}
       pdfError={editor.pdfError}
+      readOnly={readOnly}
     />
   );
 }
@@ -385,11 +388,13 @@ function Comparativo({
   digital,
   offset,
   escolhida,
+  simulacao = false,
   onEscolher,
 }: {
   digital: OrcamentoConsolidado;
   offset: OrcamentoConsolidado;
   escolhida: string;
+  simulacao?: boolean;
   onEscolher: (tec: "digital" | "offset") => void;
 }) {
   return (
@@ -398,7 +403,9 @@ function Comparativo({
         Comparativo Digital × Offset
       </h2>
       <p className="mb-2 text-[11px] text-slate-500">
-        Clique no card para orçar nessa máquina.
+        {simulacao
+          ? "Clique no card para simular nessa máquina (não altera a OS)."
+          : "Clique no card para orçar nessa máquina."}
       </p>
       <div className="grid grid-cols-2 gap-2 text-xs">
         <TechCard

@@ -500,6 +500,10 @@ export function useDashboardSetorData({
 
       if (data.type === "system_update" || data.type === "pcp_queue_update") {
         if (
+          !(data.type === "system_update" && data.id != null && data.ano != null && (
+            itemsMapRef.current.has(osUpdateKey(data.id, data.ano)) ||
+            (data.situacao ?? "").trim().toLocaleLowerCase("pt-BR").startsWith("saída parcial")
+          )) &&
           !wsEventAffectsSectors(
             data,
             collectDashboardSectors(configRef.current),

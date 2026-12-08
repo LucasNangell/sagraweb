@@ -1,4 +1,4 @@
-import { apiUrl } from "@/lib/api";
+import { apiFetch, apiUrl } from "@/lib/api";
 
 export type ClienteTipoConta = "gabinete" | "orgao";
 
@@ -152,8 +152,9 @@ export async function adminCreateCliente(body: {
   tipo_conta: ClienteTipoConta;
   vinculo: string;
 }): Promise<{ status: string; email: string; gabinete: string; tipo_conta: ClienteTipoConta }> {
-  return clienteFetch("/admin/clientes", {
+  return apiFetch("/admin/clientes", {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
 }
@@ -185,20 +186,21 @@ export async function adminUpdateClienteNav(
   clienteId: number,
   body: { nav_credencial_depol: boolean },
 ): Promise<{ status: string; id: number; nav_credencial_depol: boolean }> {
-  return clienteFetch(`/admin/clientes/${clienteId}/nav`, {
-    method: "PUT",
+  return apiFetch(`/admin/clientes/${clienteId}/nav/update`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
 }
 
 export async function adminResendClienteActivation(clienteId: number): Promise<{ status: string }> {
-  return clienteFetch(`/admin/clientes/${clienteId}/resend-activation`, {
+  return apiFetch(`/admin/clientes/${clienteId}/resend-activation`, {
     method: "POST",
   });
 }
 
 export async function adminDeleteCliente(clienteId: number): Promise<{ status: string; id: number }> {
-  return clienteFetch(`/admin/clientes/${clienteId}/delete`, {
+  return apiFetch(`/admin/clientes/${clienteId}/delete`, {
     method: "POST",
   });
 }

@@ -13,10 +13,11 @@ import tempfile
 import threading
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from config_manager import PROJECT_ROOT
 from database import db
+from services import papelaria_proof_integrity as proof_integrity
 
 logger = logging.getLogger(__name__)
 
@@ -799,6 +800,7 @@ def _prepare_pre_impresso_jdf_config(
     nro: int,
     sefoc_dir: str,
     gang_pdf_path: str = "",
+    arte_dir: Optional[str] = None,
 ) -> tuple[dict[str, Any], str]:
     """
     Folha 745×605, placements por centro, marcas com OP e gang pré-rotacionado.
@@ -821,6 +823,7 @@ def _prepare_pre_impresso_jdf_config(
             nro=nro,
             sefoc_dir=sefoc_dir,
             gang_pdf_path=gang_pdf_path,
+            arte_dir=arte_dir,
         )
 
     cfg = dict(config or {})
@@ -872,7 +875,7 @@ def _prepare_pre_impresso_jdf_config(
     while len(rotations) < jdf_svc.read_pdf_page_count(gang_src):
         rotations.append(0)
     baked_path = os.path.normpath(
-        os.path.join(sefoc_dir, f"{prefix}-ImposicaoGang-Rotated.pdf")
+        os.path.join(arte_dir or sefoc_dir, f"{prefix}-ImposicaoGang-Rotated.pdf")
     )
     baked_path = jdf_svc.bake_page_rotations_into_pdf(
         source_pdf_path=gang_src,
@@ -918,6 +921,26 @@ def _prepare_pre_impresso_jdf_config(
         }
     )
     return cfg, baked_path
+
+
+@contextmanager
+def _checked_pre_impresso_config(
+    *, config: dict[str, Any], produto: str, dados: dict[str, Any],
+    ano: int, nro: int, gang_path: str, relevo_seco: bool,
+):
+    if proof_integrity.enforcing_pipeline("pre_impresso") and not os.path.isfile(gang_path) and dados.get("imposicao_v2"):
+        from services import papelaria_imposicao_arte_pdf as arte_pdf_svc
+
+        arte_pdf_svc.garantir_pdfs_pre_impresso(dados, gang_path)
+    with proof_integrity.checked_input(
+        gang_path, "pre_impresso", lambda path: proof_integrity.check_gang(dados, path)
+    ) as (path, checks, _digest):
+        cfg, arte = _prepare_pre_impresso_jdf_config(
+            config=config, produto=produto, dados=dados, ano=ano, nro=nro,
+            sefoc_dir=os.path.dirname(gang_path) or ".", gang_pdf_path=path,
+            arte_dir=os.path.dirname(path) if checks else None,
+        )
+        yield cfg, _arte_imposicao_sem_guias(arte, relevo_seco), checks
 
 
 def _arquivo_dentro_da_pasta(path: str, pasta: str) -> bool:
@@ -1071,6 +1094,50 @@ def _build_imposicao_jdf_artifacts(
     *,
     ano: int,
     nro: int,
+    base_pdf_path: str,
+    relevo_seco: bool = False,
+    integrity_checks: Optional[list[tuple[int, int, int]]] = None,
+    before_publish: Optional[Callable[[], None]] = None,
+    **kwargs: Any,
+) -> dict[str, str]:
+    if integrity_checks is not None:
+        if integrity_checks:
+            base_pdf_path = proof_integrity.apogee_input(base_pdf_path, None)
+        return _write_imposicao_jdf_artifacts(
+            ano=ano, nro=nro, base_pdf_path=base_pdf_path, integrity_checks=integrity_checks,
+            before_publish=before_publish, **kwargs,
+        )
+    with proof_integrity.checked_input(
+        base_pdf_path, "direta",
+        lambda path: proof_integrity.check_direct(ano, nro, path, relevo=relevo_seco),
+    ) as (path, checks, digest):
+        if checks:
+            path = proof_integrity.apogee_input(path, digest)
+        return _write_imposicao_jdf_artifacts(
+            ano=ano, nro=nro, base_pdf_path=path, integrity_checks=checks,
+            before_publish=before_publish, **kwargs,
+        )
+
+
+def _publicar_imposicao_com_verificacao(
+    *, ano: int, nro: int, dados: Optional[dict[str, Any]],
+    checks: list[tuple[int, int, int]], action: Callable[[], Any],
+):
+    lote = (dados or {}).get("juntada_lote") or []
+    pre = bool(lote or (dados or {}).get("usar_pre_impresso"))
+    pipeline = "pre_impresso" if pre else "direta"
+    if not checks and not proof_integrity.enforcing_pipeline(pipeline):
+        return action()
+    orders = tuple(sorted({(int(item["ano"]), int(item["nro"])) for item in lote} | {(ano, nro)}))
+    return proof_integrity.publish(
+        checks, action, pipeline=pipeline, orders=orders,
+    )
+
+
+def _write_imposicao_jdf_artifacts(
+    *,
+    ano: int,
+    nro: int,
     produto: str,
     config: dict[str, Any],
     base_pdf_path: str,
@@ -1079,12 +1146,19 @@ def _build_imposicao_jdf_artifacts(
     jdf_dir: Optional[str] = None,
     sem_imposicao: bool = False,
     dados: Optional[dict[str, Any]] = None,
+    lote_nros: Optional[list[int]] = None,
+    integrity_checks: list[tuple[int, int, int]],
+    before_publish: Optional[Callable[[], None]] = None,
 ) -> dict[str, str]:
     """
     Monta XML/nome/pasta do JDF e grava no hotfolder Apogee (síncrono na API).
     ``dados`` do job (reenvio): perfil/variante/OPs para recriar o PDF de marcas.
+    ``lote_nros``: OSs da juntada para o Job Name; sem ela, vem de ``dados``.
     """
     from services import papelaria_jdf_service as jdf_svc
+
+    if lote_nros is None and dados:
+        lote_nros = _lote_nros_from_dados(dados, ano=ano, nro=nro)
 
     sefoc_dir = resolve_os_papelaria_dir(ano, nro, create=False)
     if not sem_imposicao:
@@ -1146,6 +1220,7 @@ def _build_imposicao_jdf_artifacts(
             page_w_mm=page_w_mm,
             page_h_mm=page_h_mm,
             n_pages=jdf_svc.read_pdf_page_count(base_pdf_path),
+            lote_nros=lote_nros,
         )
     else:
         jdf_xml = jdf_svc.build_apogee_jdf_xml(
@@ -1160,9 +1235,42 @@ def _build_imposicao_jdf_artifacts(
             config=config,
             page_w_mm=page_w_mm,
             page_h_mm=page_h_mm,
+            lote_nros=lote_nros,
         )
+
+    def write() -> str:
+        if before_publish is not None:
+            before_publish()
+        return jdf_svc.write_jdf_file(jdf_xml, resolved_jdf_dir, jdf_name)
+
     try:
-        jdf_path = jdf_svc.write_jdf_file(jdf_xml, resolved_jdf_dir, jdf_name)
+        if integrity_checks:
+            os.makedirs(resolved_jdf_dir, exist_ok=True)
+            jdf_path = os.path.normpath(os.path.join(resolved_jdf_dir, jdf_name))
+            staged_path = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", newline="\n", prefix=".sagra-",
+                    suffix=".tmp", dir=resolved_jdf_dir, delete=False,
+                ) as staged:
+                    staged_path = staged.name
+                    staged.write(jdf_xml)
+
+                def replace_jdf() -> None:
+                    if before_publish is not None:
+                        before_publish()
+                    os.replace(staged_path, jdf_path)
+
+                _publicar_imposicao_com_verificacao(
+                    ano=ano, nro=nro, dados=dados, checks=integrity_checks, action=replace_jdf,
+                )
+            finally:
+                if staged_path and os.path.isfile(staged_path):
+                    os.unlink(staged_path)
+        else:
+            jdf_path = _publicar_imposicao_com_verificacao(
+                ano=ano, nro=nro, dados=dados, checks=integrity_checks, action=write,
+            )
     except OSError as exc:
         raise RuntimeError(
             f"Não foi possível gravar o JDF em {resolved_jdf_dir}: {exc}"
@@ -1596,13 +1704,22 @@ def create_imposicao_job(
             },
         )
 
-    removed_digital = clear_digital_imposicao_pdfs(sefoc_dir)
+    removed_digital: list[str] = []
+
+    def clear_before_publish() -> None:
+        removed_digital.extend(clear_digital_imposicao_pdfs(sefoc_dir))
+
+    guarded = proof_integrity.enforcing_pipeline("direta")
+    if not guarded:
+        clear_before_publish()
     artifacts = _build_imposicao_jdf_artifacts(
         ano=ano,
         nro=nro,
         produto=produto_job,
         config=config,
         base_pdf_path=base_pdf_path,
+        relevo_seco=relevo_seco,
+        before_publish=clear_before_publish if guarded else None,
     )
 
     dados_clean = {
@@ -1706,28 +1823,34 @@ def resend_imposicao_jdf(
         if readaptada is not None:
             config = readaptada
 
+    relevo_seco = _job_imposicao_usa_relevo_seco(job)
+    jdf_kwargs = {
+        "ano": ano,
+        "nro": nro,
+        "produto": produto,
+        "jdf_dir": str(dados.get("jdf_import_root") or "") or None,
+        "sem_imposicao": sem_imposicao,
+        "dados": dados,
+    }
     if usar_pre and not sem_imposicao:
-        config, base_pdf_path = _prepare_pre_impresso_jdf_config(
+        with _checked_pre_impresso_config(
             config=config,
             produto=produto,
             dados=dados,
             ano=ano,
             nro=nro,
-            sefoc_dir=os.path.dirname(gang_path or base_pdf_path) or ".",
-            gang_pdf_path=gang_path or base_pdf_path,
+            gang_path=gang_path or base_pdf_path,
+            relevo_seco=relevo_seco,
+        ) as (config, base_pdf_path, checks):
+            artifacts = _build_imposicao_jdf_artifacts(
+                **jdf_kwargs, config=config, base_pdf_path=base_pdf_path, integrity_checks=checks,
+            )
+    else:
+        base_pdf_path = _arte_imposicao_sem_guias(base_pdf_path, relevo_seco)
+        artifacts = _build_imposicao_jdf_artifacts(
+            **jdf_kwargs, config=config, base_pdf_path=base_pdf_path, relevo_seco=relevo_seco,
         )
-    base_pdf_path = _arte_imposicao_sem_guias(base_pdf_path, _job_imposicao_usa_relevo_seco(job))
     base_pdf_name = os.path.basename(base_pdf_path)
-    artifacts = _build_imposicao_jdf_artifacts(
-        ano=ano,
-        nro=nro,
-        produto=produto,
-        config=config,
-        base_pdf_path=base_pdf_path,
-        jdf_dir=str(dados.get("jdf_import_root") or "") or None,
-        sem_imposicao=sem_imposicao,
-        dados=dados,
-    )
 
     dados_next = dict(dados)
     dados_next.update(
@@ -3964,7 +4087,30 @@ def registrar_pdf_digital_anterior(ano: int, nro: int, dados: dict[str, Any]) ->
 
 @contextmanager
 def _publish_internal_imposicao(
-    *, ano: int, nro: int, sefoc_dir: str, base_pdf_path: str, dados: dict[str, Any]
+    *, ano: int, nro: int, sefoc_dir: str, base_pdf_path: str, dados: dict[str, Any],
+    integrity_checks: Optional[list[tuple[int, int, int]]] = None,
+) -> Iterator[str]:
+    if integrity_checks is not None:
+        with _publish_internal_checked(
+            ano=ano, nro=nro, sefoc_dir=sefoc_dir, base_pdf_path=base_pdf_path,
+            dados=dados, checks=integrity_checks,
+        ) as pdf:
+            yield pdf
+        return
+    with proof_integrity.checked_input(
+        base_pdf_path, "direta",
+        lambda path: proof_integrity.check_direct(ano, nro, path, relevo=bool(dados.get("relevo_seco"))),
+    ) as (path, checks, _digest):
+        with _publish_internal_checked(
+            ano=ano, nro=nro, sefoc_dir=sefoc_dir, base_pdf_path=path, dados=dados, checks=checks,
+        ) as pdf:
+            yield pdf
+
+
+@contextmanager
+def _publish_internal_checked(
+    *, ano: int, nro: int, sefoc_dir: str, base_pdf_path: str, dados: dict[str, Any],
+    checks: list[tuple[int, int, int]],
 ) -> Iterator[str]:
     """Entrega o PDF por renomeação atômica e restaura a versão anterior se a gravação do job falhar."""
     from services.papelaria_imposicao_pdf_service import gerar_pdf_imposicao
@@ -4011,14 +4157,24 @@ def _publish_internal_imposicao(
         tinha_pdf = os.path.isfile(dest)
         if tinha_pdf:
             shutil.copyfile(dest, backup)
-        os.replace(staged, dest)
+        published = False
+
+        def replace_pdf() -> None:
+            nonlocal published
+            os.replace(staged, dest)
+            published = True
+
         try:
+            _publicar_imposicao_com_verificacao(
+                ano=ano, nro=nro, dados=dados, checks=checks, action=replace_pdf,
+            )
             yield rel_pdf
         except Exception:
-            if tinha_pdf:
-                os.replace(backup, dest)
-            else:
-                os.unlink(dest)
+            if published:
+                if tinha_pdf:
+                    os.replace(backup, dest)
+                else:
+                    os.unlink(dest)
             raise
 
         # Uma mudança no tamanho/grade produz outro nome. Limpa somente saídas de
@@ -4106,17 +4262,28 @@ def _complete_pre_impresso_imposicao_job(
     ano = int(job["ano_protocolo"])
     nro = int(job["nro_protocolo"])
     produto = str(job.get("produto") or "Papelaria")
-    comment = str(dados.get("jdf_comment") or "").strip() or None
-    config, baked_pdf = _prepare_pre_impresso_jdf_config(
+    with _checked_pre_impresso_config(
         config=config,
         produto=produto,
         dados=dados,
         ano=ano,
         nro=nro,
-        sefoc_dir=os.path.dirname(gang_path) or ".",
-        gang_pdf_path=gang_path,
-    )
-    baked_pdf = _arte_imposicao_sem_guias(baked_pdf, _job_imposicao_usa_relevo_seco(job))
+        gang_path=gang_path,
+        relevo_seco=_job_imposicao_usa_relevo_seco(job),
+    ) as (config, baked_pdf, checks):
+        return _complete_pre_impresso_publication(
+            job_id=job_id, worker_id=worker_id, log_resumo=log_resumo, dados=dados,
+            ano=ano, nro=nro, produto=produto, gang_path=gang_path, config=config,
+            baked_pdf=baked_pdf, checks=checks,
+        )
+
+
+def _complete_pre_impresso_publication(
+    *, job_id: int, worker_id: str, log_resumo: str, dados: dict[str, Any],
+    ano: int, nro: int, produto: str, gang_path: str, config: dict[str, Any],
+    baked_pdf: str, checks: list[tuple[int, int, int]],
+) -> dict[str, Any]:
+    comment = str(dados.get("jdf_comment") or "").strip() or None
     if dados.get("imposicao_interna"):
         dados.update({
             "base_pdf": os.path.basename(baked_pdf),
@@ -4126,6 +4293,7 @@ def _complete_pre_impresso_imposicao_job(
         with _publish_internal_imposicao(
             ano=ano, nro=nro, sefoc_dir=os.path.dirname(gang_path),
             base_pdf_path=baked_pdf, dados=dados,
+            integrity_checks=checks,
         ) as pdf:
             def _complete(cursor) -> None:
                 cursor.execute(
@@ -4163,6 +4331,8 @@ def _complete_pre_impresso_imposicao_job(
         descriptive_name=str((dados.get("ancora") or {}).get("label") or "") or None,
         jdf_dir=str(dados.get("jdf_import_root") or "") or None,
         sem_imposicao=False,
+        lote_nros=_lote_nros_from_dados(dados, ano=ano, nro=nro),
+        integrity_checks=checks,
     )
     dados.update(
         {

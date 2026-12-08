@@ -1,6 +1,7 @@
 """Acesso mobile/PWA — Cloudflare e binding de IP para push/notificação."""
 from __future__ import annotations
 
+import time
 from unittest.mock import MagicMock
 
 from security.cloudflare_access import is_cloudflare_public_request
@@ -82,7 +83,7 @@ class TestCloudflareAuthenticatedApi:
             ponto=1234,
             nome="Teste",
             ip="10.0.0.1",
-            iat=1_700_000_000,
+            iat=int(time.time()),
             auth_mode="password",
         )
         req = _request(
@@ -97,7 +98,7 @@ class TestCloudflareAuthenticatedApi:
             ponto=5678,
             nome="Local",
             ip="10.0.0.2",
-            iat=1_700_000_000,
+            iat=int(time.time()),
             auth_mode="local",
         )
         req = _request(path="/sagra/api/push/subscribe", method="POST", session=session)

@@ -18,6 +18,8 @@ import { describeOsList } from "../osListMultiselect";
 import { silentRefreshOsSearch } from "../osRealtimeSync";
 import type { OsSearchRow } from "../types";
 import { formatUsuarioPontoLabel } from "./OsAndamentoEditor";
+import { maquinaObrigatoriaWarning, type MaquinaObrigatoriaWarning } from "../maquinaObrigatoria";
+import { OsMaquinaObrigatoriaModal } from "./OsMaquinaObrigatoriaModal";
 
 interface FormLote {
   situacao: string;
@@ -51,6 +53,7 @@ export function OsAndamentoLotePanel({
   const [saving, setSaving] = useState(false);
   const [progresso, setProgresso] = useState<string | null>(null);
   const [form, setForm] = useState<FormLote>(vazio);
+  const [maquinaWarnings, setMaquinaWarnings] = useState<MaquinaObrigatoriaWarning[]>([]);
 
   const setEditingState = useCallback(
     (next: boolean) => {
@@ -96,14 +99,25 @@ export function OsAndamentoLotePanel({
     const usuario = sanitizePontoDigits(form.usuario.split("(", 1)[0] ?? form.usuario);
     const alvos = rows.map((r) => ({ ano: r.ano, nro: r.nr_os }));
     setSaving(true);
+    const warnings: MaquinaObrigatoriaWarning[] = [];
     setProgresso(`0/${alvos.length}`);
     try {
       const resultado = await lancarAndamentoEmLote(
         alvos,
         { situacao: form.situacao, setor: form.setor, obs: form.obs, usuario },
-        (ano, nro, payload) => addOsHistory(ano, nro, payload),
+        async (ano, nro, payload) => {
+          try {
+            return await addOsHistory(ano, nro, payload);
+          } catch (error) {
+            const row = rows.find((r) => r.ano === ano && r.nr_os === nro);
+            const warning = row ? maquinaObrigatoriaWarning(error, { row, usuario }) : null;
+            if (warning) warnings.push(warning);
+            throw error;
+          }
+        },
         (feitos, total) => setProgresso(`${feitos}/${total}`),
       );
+      setMaquinaWarnings(warnings);
       for (const alvo of alvos) {
         void queryClient.invalidateQueries({
           queryKey: queryKeys.os.history(alvo.ano, alvo.nro),
@@ -137,6 +151,13 @@ export function OsAndamentoLotePanel({
       className="flex min-h-0 flex-1 flex-col overflow-hidden sm:flex-row"
       data-testid={homeTestIds.osAndamentoLoteRoot}
     >
+      {maquinaWarnings[0] ? (
+        <OsMaquinaObrigatoriaModal
+          key={`${maquinaWarnings[0].row.ano}-${maquinaWarnings[0].row.nr_os}`}
+          warning={maquinaWarnings[0]}
+          onClose={() => setMaquinaWarnings((current) => current.slice(1))}
+        />
+      ) : null}
       <div className="relative max-h-[min(40vh,280px)] min-h-[140px] min-w-0 shrink-0 overflow-hidden border-b border-sagra-border sm:max-h-none sm:h-auto sm:w-[45.6%] sm:border-r sm:border-b-0 portrait:sm:w-[54%]">
         <table className="w-full min-w-0 table-fixed border-collapse text-xs">
           <thead className="bg-slate-100">

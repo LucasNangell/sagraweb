@@ -16,8 +16,9 @@ def ws_app():
 
 
 @pytest.fixture
-def ws_client(ws_app):
-    return TestClient(ws_app)
+def ws_client(ws_app, monkeypatch):
+    monkeypatch.setattr("security.user_permissions.staff_account_is_active", lambda *a, **k: True)
+    return TestClient(ws_app, client=("127.0.0.1", 50000))
 
 
 class TestWebSocket:

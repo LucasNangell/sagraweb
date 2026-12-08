@@ -772,9 +772,19 @@ def get_admin_reload_command():
 
 
 async def _handle_websocket(websocket: WebSocket) -> None:
+    from security.api_auth import resolve_client_ip
+    from security.public_access import is_password_session, staff_session_matches_origin
     from security.session_auth import get_websocket_session, is_cliente_session
+    from security.user_permissions import staff_account_is_active
 
     session = get_websocket_session(websocket)
+    if session is not None and not is_cliente_session(session):
+        if (
+            not staff_session_matches_origin(websocket, session, resolve_client_ip(websocket))
+            or not staff_account_is_active(session.ponto, require_verified_email=is_password_session(session))
+        ):
+            await websocket.close(code=1008)
+            return
     if session is not None and is_cliente_session(session):
         scope = "cliente"
         ponto = None
@@ -831,8 +841,6 @@ async def _handle_websocket(websocket: WebSocket) -> None:
                 ip = ""
                 try:
                     # Atrás do Nginx/Cloudflare: IP real (X-Forwarded-For etc.).
-                    from security.api_auth import resolve_client_ip
-
                     ip = resolve_client_ip(websocket)  # type: ignore[arg-type]
                 except Exception:
                     try:

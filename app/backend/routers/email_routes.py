@@ -902,7 +902,10 @@ def resolve_gal_contacts(
 
 
 @router.get("/inbox")
-def get_email_inbox(session: SessionData = Depends(require_session)):
+def get_email_inbox(request: Request, session: SessionData = Depends(require_session)):
+    permissions = getattr(request.state, "sagra_permissions", {})
+    if not permissions.get("sb_email"):
+        raise HTTPException(status_code=403, detail="Sem permissão para acessar a caixa de entrada.")
     try:
         return fetch_exchange_emails(str(session.ponto))
     except HTTPException:

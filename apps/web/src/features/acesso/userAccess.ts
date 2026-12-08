@@ -73,8 +73,7 @@ export function resolvePainelSetoresSelection(
 }
 
 /**
- * Espelha `is_user_permissions_customized` do backend: basta uma flag ou setor liberado
- * para o cadastro do usuário substituir as permissões do terminal.
+ * Indica se o usuário tem ao menos uma permissão ou setor liberado.
  */
 export function isUserPermissionsCustomized(
   values: Partial<Record<PermissionKey, boolean>>,

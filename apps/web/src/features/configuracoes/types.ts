@@ -295,6 +295,7 @@ export interface SystemCatalogAdminItem {
   ordem: number;
   source: "catalog" | "usage";
   in_use: boolean;
+  maquina_obrigatoria?: boolean;
   estado_access?: SystemCatalogEstadoAccess | null;
 }
 
@@ -322,6 +323,7 @@ export interface SystemCatalogItemRecord {
   active: boolean;
   ordem: number;
   source: string;
+  maquina_obrigatoria?: boolean;
   created_at?: string | null;
   updated_at?: string | null;
   updated_by_ponto?: string | null;

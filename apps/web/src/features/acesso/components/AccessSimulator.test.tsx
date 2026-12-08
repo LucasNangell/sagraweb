@@ -39,15 +39,17 @@ describe("AccessSimulator", () => {
       ponto: 123,
       ip: "10.1.1.5",
       origem: "local",
-      modo: "local_terminal",
-      descricao: "Rede local: valem as permissões do terminal.",
+      modo: "local_usuario",
+      descricao: "Rede local: valem as permissões do usuário.",
       acesso: true,
+      requer_senha: true,
+      senha_configurada: true,
       usuario: {
         ponto: 123,
         nome: "Fulano",
         conta_ativa: true,
         email_verificado: true,
-        permissoes_proprias: false,
+        permissoes_proprias: true,
       },
       terminal: {
         privilegiado: false,
@@ -56,9 +58,9 @@ describe("AccessSimulator", () => {
       permissoes,
       painel_setores: [],
       painel_setores_legacy_all: false,
-      origem_por_chave: Object.fromEntries(PERMISSION_KEYS.map((k) => [k, "ip"])),
+      origem_por_chave: Object.fromEntries(PERMISSION_KEYS.map((k) => [k, "user"])),
       permissoes_terminal: permissoes,
-      permissoes_usuario: null,
+      permissoes_usuario: permissoes,
     });
 
     renderSim(123);
@@ -72,6 +74,7 @@ describe("AccessSimulator", () => {
       "/admin/access/preview?ponto=123&ip=10.1.1.5&origem=local",
     );
     expect(within(result).getByText("Acesso permitido")).toBeInTheDocument();
+    expect(within(result).getByText("Login com senha.")).toBeInTheDocument();
     expect(within(result).getByText(/por curinga/)).toBeInTheDocument();
     expect(within(result).getAllByText("liberado")).toHaveLength(1);
   });

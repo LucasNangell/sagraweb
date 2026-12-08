@@ -1,4 +1,4 @@
-import { apiFetch, apiUrl } from "@/api/client";
+import { apiFetch } from "@/api/client";
 import type {
   AccessRequestRecord,
   IpPermissionPayload,
@@ -6,33 +6,12 @@ import type {
   IpPermissionUpdatePayload,
 } from "@/features/acesso/types";
 
-async function parseApiError(res: Response): Promise<string> {
-  const text = await res.text().catch(() => res.statusText);
-  try {
-    const data = JSON.parse(text) as { detail?: string | { msg?: string }[] };
-    if (typeof data.detail === "string" && data.detail.trim()) {
-      return data.detail;
-    }
-    if (Array.isArray(data.detail) && data.detail[0]?.msg) {
-      return data.detail[0].msg;
-    }
-  } catch {
-    /* ignore */
-  }
-  return text || res.statusText;
-}
-
 async function apiPost<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(apiUrl(path), {
+  return apiFetch<T>(path, {
     method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) {
-    throw new Error(await parseApiError(res));
-  }
-  return res.json() as Promise<T>;
 }
 
 export async function fetchAdminIpList(): Promise<IpPermissionRecord[]> {

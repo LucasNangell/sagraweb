@@ -138,5 +138,5 @@ export async function enrollUserFace(
 }
 
 export async function deleteUserFace(ponto: number): Promise<void> {
-  await apiFetch(`/admin/users/${ponto}/face`, { method: "DELETE" });
+  await apiFetch(`/admin/users/${ponto}/face/delete`, { method: "POST" });
 }

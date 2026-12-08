@@ -14,6 +14,7 @@ from os_calc_fields import (
     compute_detalhes_calc_fields,
 )
 from database import db
+from services.os_maquina_obrigatoria_service import validate_maquina_saida_sefoc
 from .andamento_helpers import format_andamento_obs, format_ponto
 import hashlib
 from pcp_queue_service import ensure_pcp_table
@@ -188,6 +189,8 @@ class TechSpecAcabamentoPayload(BaseModel):
     variacao_id: Optional[int] = None
     variacao_label: Optional[str] = None
     obs: Optional[str] = None
+    # Incluído automaticamente pela Web (lombada do miolo > 80 pg). Só MySQL.
+    auto: Optional[bool] = None
 
 
 class TechSpecLotePayload(BaseModel):
@@ -201,6 +204,9 @@ class TechSpecLotePayload(BaseModel):
     impressao: Optional[str] = None
     frente_verso: Optional[bool] = False
     formato: Optional[str] = None
+    # Páginas do componente a que a variação se aplica ("1-4, 9"); vazio = todas.
+    # Só Web/MySQL: o Access não tem campo equivalente.
+    faixa_paginas: Optional[str] = None
     acabamentos: List[TechSpecAcabamentoPayload] = Field(default_factory=list)
 
 
@@ -879,6 +885,16 @@ def save_os(data: SaveOSRequest, request: Request):
     Se NroProtocolo e AnoProtocolo forem fornecidos e existirem -> UPDATE.
     Caso contrário -> INSERT (Gera novo ID).
     """
+    permissions = getattr(request.state, "sagra_permissions", {})
+
+    def require_save_permission(is_update: bool) -> None:
+        if is_update:
+            allowed = permissions.get("ctx_editar_os")
+        else:
+            allowed = permissions.get("ctx_nova_os") or permissions.get("ctx_duplicar_os")
+        if not allowed:
+            raise HTTPException(status_code=403, detail="Sem permissão para salvar esta ordem de serviço.")
+
     # Sanitize empty strings to None to avoid DB errors or bad data
     if data.EntregData == "": data.EntregData = None
     if data.DataEntrada == "": data.DataEntrada = None
@@ -895,6 +911,7 @@ def save_os(data: SaveOSRequest, request: Request):
             (data.NroProtocolo, data.AnoProtocolo),
         )
         updating_existing = bool(existing)
+    require_save_permission(updating_existing)
     if updating_existing:
         from services.os_edit_lock_service import enforce_interactive_lock
 
@@ -941,6 +958,7 @@ def save_os(data: SaveOSRequest, request: Request):
             if cursor.fetchone():
                 is_update = True
         
+        require_save_permission(is_update)
         old_proto = None
         old_det = None
         if is_update and data.NroProtocolo and data.AnoProtocolo:
@@ -2145,6 +2163,7 @@ def add_os_history(ano: int, id: int, item: HistoryItem, request: Request):
             return next_cod_status_for_os(cursor, nro, ano_os)
 
         def _insert_andamento_for(nro: int, ano_os: int) -> str:
+            validate_maquina_saida_sefoc(cursor, nro, ano_os, item.situacao, item.setor)
             cursor.execute(
                 "UPDATE tabAndamento SET UltimoStatus = 0 "
                 "WHERE NroProtocoloLink = %(id)s AND AnoProtocoloLink = %(ano)s AND UltimoStatus = 1",
@@ -2441,25 +2460,14 @@ def _pares_vinculo_validados(
     ano_b: Optional[int],
     req: "VinculoRequest | VinculoNovaOsRequest",
 ) -> list:
-    """Pares andamento+setor do grupo; exige ao menos um quando nenhuma OS tem grupo.
-
-    numero/ano_b = None quando a outra OS ainda vai ser criada (sem grupo).
-    """
-    from services.os_vinculo_grupo_service import (
-        get_grupo_id_for_os,
-        normalize_andamentos_input,
-    )
+    """Normaliza pares opcionais, rejeitando seleções incompletas."""
+    from services.os_vinculo_grupo_service import normalize_andamentos_input
 
     andamentos_payload = [item.model_dump() for item in (req.andamentos or [])]
-    pares = normalize_andamentos_input(andamentos_payload, req.situacao, req.setor)
-    grupo_a = get_grupo_id_for_os(id, ano)
-    grupo_b = get_grupo_id_for_os(numero, ano_b) if numero is not None else None
-    if grupo_a is None and grupo_b is None and not pares:
-        raise HTTPException(
-            status_code=400,
-            detail="Informe ao menos um andamento e setor para definir o comportamento do grupo.",
-        )
-    return pares
+    pares_informados = andamentos_payload or [{"situacao": req.situacao, "setor": req.setor}]
+    if any(bool((p.get("situacao") or "").strip()) != bool((p.get("setor") or "").strip()) for p in pares_informados):
+        raise HTTPException(status_code=400, detail="Selecione andamento e setor para cada par informado.")
+    return normalize_andamentos_input(andamentos_payload, req.situacao, req.setor)
 
 
 def _inserir_vinculo_cursor(
@@ -2523,11 +2531,11 @@ def _sync_observ_vinculo_mdb(nro: int, ano: int) -> None:
 def create_vinculo(ano: int, id: int, req: VinculoRequest):
     """Cria vínculo entre a OS (id, ano) e (req.numero, req.ano).
 
-    Como o Access, põe a nota "Grupo de OS's" no Observ da OS vinculada.
+    Acrescenta a composição do grupo ao Observ de todas as OSs vinculadas.
     """
     try:
         from services.os_protocolo_guard import OsProtocoloGuardError, normalize_ano
-        from services.os_vinculo_observ_service import aplicar_nota_grupo_cursor
+        from services.os_vinculo_observ_service import aplicar_grupo_cursor
 
         try:
             ano = normalize_ano(ano)
@@ -2557,18 +2565,16 @@ def create_vinculo(ano: int, id: int, req: VinculoRequest):
             _inserir_vinculo_cursor(
                 cursor, id=id, ano=ano, numero=req.numero, ano_b=req.ano, req=req, pares=pares
             )
-            return aplicar_nota_grupo_cursor(
+            return aplicar_grupo_cursor(
                 cursor,
-                alvo_nro=req.numero,
-                alvo_ano=req.ano,
-                atual_nro=id,
-                atual_ano=ano,
+                nro=id,
+                ano=ano,
                 ponto=_ponto_vinculo(req.criado_por),
             )
 
-        observ_alterado = db.execute_transaction([transaction_logic])[0]
-        if observ_alterado:
-            _sync_observ_vinculo_mdb(req.numero, req.ano)
+        observ_alterados = db.execute_transaction([transaction_logic])[0]
+        for nro_alterado, ano_alterado in observ_alterados:
+            _sync_observ_vinculo_mdb(nro_alterado, ano_alterado)
         return StatusResponse(status="ok")
     except HTTPException:
         raise
@@ -2598,7 +2604,7 @@ def create_vinculo_nova_os(ano: int, id: int, req: VinculoNovaOsRequest):
     try:
         from services.os_duplicate_service import duplicate_os_sql
         from services.os_protocolo_guard import OsProtocoloGuardError, normalize_ano
-        from services.os_vinculo_observ_service import nota_grupo_os
+        from services.os_vinculo_observ_service import aplicar_grupo_cursor
 
         try:
             ano = normalize_ano(ano)
@@ -2619,7 +2625,7 @@ def create_vinculo_nova_os(ano: int, id: int, req: VinculoNovaOsRequest):
                 obs_andamento=f"Desmembrado da OS {id}/{ano}",
                 cursor=cursor,
                 como_access=True,
-                nota_observ_fn=lambda nro, ano_novo: nota_grupo_os(id, ano, nro, ano_novo),
+                registrar_nota=False,
             )
             _inserir_vinculo_cursor(
                 cursor,
@@ -2630,9 +2636,16 @@ def create_vinculo_nova_os(ano: int, id: int, req: VinculoNovaOsRequest):
                 req=req,
                 pares=pares,
             )
-            return dup
+            alterados = aplicar_grupo_cursor(
+                cursor, nro=id, ano=ano, ponto=_ponto_vinculo(req.criado_por)
+            )
+            return dup, alterados
 
-        dup = db.execute_transaction([transaction_logic])[0]
+        dup, observ_alterados = db.execute_transaction([transaction_logic])[0]
+
+        for nro_alterado, ano_alterado in observ_alterados:
+            if (nro_alterado, ano_alterado) != (dup.new_id, dup.new_year):
+                _sync_observ_vinculo_mdb(nro_alterado, ano_alterado)
 
         _broadcast_os_system_update(dup.new_id, dup.new_year, "os_created")
 
@@ -2669,6 +2682,8 @@ def create_vinculo_nova_os(ano: int, id: int, req: VinculoNovaOsRequest):
 @router.delete("/os/{ano}/{id}/vinculo/{v_num}/{v_ano}", response_model=StatusResponse)
 @router.post("/os/{ano}/{id}/vinculo/{v_num}/{v_ano}/delete", response_model=StatusResponse)
 def delete_vinculo(ano: int, id: int, v_num: int, v_ano: int):
+    from services.os_vinculo_observ_service import aplicar_grupo_cursor
+
     def transaction_logic(cursor):
         cursor.execute(
             "DELETE FROM tabOSVinculadas WHERE (os_principal_numero=%s AND os_principal_ano=%s AND os_vinculada_numero=%s AND os_vinculada_ano=%s) OR (os_principal_numero=%s AND os_principal_ano=%s AND os_vinculada_numero=%s AND os_vinculada_ano=%s)",
@@ -2681,10 +2696,14 @@ def delete_vinculo(ano: int, id: int, v_num: int, v_ano: int):
             vinculo_nro=v_num,
             vinculo_ano=v_ano,
         )
-        return {"status": "ok"}
+        alterados = aplicar_grupo_cursor(cursor, nro=id, ano=ano)
+        alterados += aplicar_grupo_cursor(cursor, nro=v_num, ano=v_ano)
+        return set(alterados)
 
     try:
-        db.execute_transaction([transaction_logic])
+        alterados = db.execute_transaction([transaction_logic])[0]
+        for nro_alterado, ano_alterado in alterados:
+            _sync_observ_vinculo_mdb(nro_alterado, ano_alterado)
         return StatusResponse(status="ok")
     except Exception as e:
         logger.error(f"Error deleting vinculo: {e}")
@@ -2713,10 +2732,9 @@ def update_vinculo_grupo_andamentos(
                 status_code=400,
                 detail="OS não possui grupo de vínculo.",
             )
-        replace_grupo_andamentos(
-            grupo_id,
-            [item.model_dump() for item in body.andamentos],
-        )
+        db.execute_transaction([lambda cursor: replace_grupo_andamentos(
+            grupo_id, [item.model_dump() for item in body.andamentos], cursor=cursor
+        )])
         config = get_grupo_config_for_os(id, ano)
         if not config:
             return VinculoGrupoConfigResponse(
@@ -2791,6 +2809,7 @@ def replicate_history(ano: int, id: int, item: HistoryItem, request: Request):
 
         inserted = []
         for t_num, t_ano in targets:
+            validate_maquina_saida_sefoc(cursor, t_num, t_ano, item.situacao, item.setor)
             cursor.execute(
                 "UPDATE tabAndamento SET UltimoStatus = 0 "
                 "WHERE NroProtocoloLink = %s AND AnoProtocoloLink = %s AND UltimoStatus = 1",
@@ -3030,6 +3049,7 @@ def reorder_os_history(
 
 
 @router.put("/os/{ano}/{id}/history", response_model=StatusResponse)
+@router.post("/os/{ano}/{id}/history/update", response_model=StatusResponse)
 def update_os_history(ano: int, id: int, item: HistoryUpdateItem, request: Request):
     logger.info(f"DEBUG: PUT History Payload: {item}")
     from services.os_edit_lock_service import (
@@ -3041,6 +3061,7 @@ def update_os_history(ano: int, id: int, item: HistoryUpdateItem, request: Reque
     ponto_formatado = format_ponto(''.join(filter(str.isdigit, item.usuario or '')))
 
     def transaction_logic(cursor):
+        validate_maquina_saida_sefoc(cursor, id, ano, item.situacao, item.setor)
         cursor.execute(
             """
             SELECT SituacaoLink, SetorLink, Observaçao, Ponto

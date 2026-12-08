@@ -150,7 +150,7 @@ def test_build_apogee_jdf_xml_a5_2x1(tmp_path: Path):
         page_w_mm=148,
         page_h_mm=210,
     )
-    assert 'JobID="2026"' in xml
+    assert 'JobID="2026_SP"' in xml
     assert 'JobPartID="06227"' in xml
     assert 'DescriptiveName="06227"' in xml
     assert "xmlns:mis=" not in xml
@@ -360,6 +360,7 @@ def test_build_apogee_passthrough_jdf_xml(tmp_path: Path):
         n_pages=2,
     )
     assert 'NPage="2"' in xml
+    assert 'JobID="2026_SP"' in xml
     assert "ContentObject" not in xml
     assert "ImpositionPreparation" not in xml
     assert "<Layout " not in xml
@@ -453,3 +454,81 @@ def test_duplex_marcas_de_duas_paginas_usa_a_segunda_no_verso(tmp_path: Path):
     assert 'ContentObject Ord="3"' not in _surface(xml, "Front")
     assert 'Run="MarcasVerso" Pages="1"' in xml
     assert 'NPage="4"' in xml
+
+
+def test_build_jdf_job_name_avulsa_e_juntada():
+    from services.papelaria_jdf_service import build_jdf_job_name
+
+    assert build_jdf_job_name(6151) == "06151"
+    assert build_jdf_job_name(6151, []) == "06151"
+    assert build_jdf_job_name(6151, [6151]) == "06151"
+    assert (
+        build_jdf_job_name(5621, [5621, 5874, 5962, 6023])
+        == "05621-05874-05962-06023"
+    )
+    # Mesma ordem do lote (e do PDF de marcas); repetidas/inválidas saem.
+    assert build_jdf_job_name(5874, [5874, 5621, 5874, 0]) == "05874-05621"
+
+
+def test_build_apogee_jdf_xml_juntada_job_name(tmp_path: Path):
+    from services.papelaria_jdf_service import build_apogee_jdf_xml
+
+    pdf = tmp_path / "05621-Nome-ImposicaoGang.pdf"
+    pdf.write_bytes(b"%PDF")
+    xml = build_apogee_jdf_xml(
+        ano=2026,
+        nro=5621,
+        descriptive_name="Nome",
+        comment="juntada",
+        export_folder=str(tmp_path),
+        export_filename="Nome.pdf",
+        base_pdf_path=str(pdf),
+        base_pdf_user_name=pdf.stem,
+        config=_base_config(),
+        page_w_mm=148,
+        page_h_mm=210,
+        lote_nros=[5621, 5874, 5962, 6023],
+    )
+    assert 'DescriptiveName="05621-05874-05962-06023"' in xml
+    # JobPartID e IDs internos continuam só com a âncora.
+    assert 'JobPartID="05621"' in xml
+    assert 'ID="ROOT_05621"' in xml
+    assert 'JobID="2026_SP"' in xml
+
+
+def test_artifacts_juntada_usa_lote_no_job_name(tmp_path: Path, monkeypatch):
+    from services import papelaria_jobs_service as jobs
+
+    monkeypatch.setattr(jobs, "resolve_os_papelaria_dir", lambda *a, **k: str(tmp_path))
+    monkeypatch.setattr(jobs, "ensure_marcas_pdf_na_pasta_os", lambda config, **k: config)
+    monkeypatch.setattr(jobs, "get_os_folder_basename", lambda ano, nro: f"{nro:05d}-Nome")
+    pdf = tmp_path / "gang.pdf"
+    pdf.write_bytes(b"%PDF")
+    dados = {
+        "juntada_lote": [
+            {"ano": 2026, "nro": 5621},
+            {"ano": 2026, "nro": 5874},
+            {"ano": 2026, "nro": 5962},
+            {"ano": 2026, "nro": 6023},
+        ]
+    }
+    out = jobs._build_imposicao_jdf_artifacts(
+        ano=2026,
+        nro=5621,
+        produto="Timbrado A4",
+        config=_base_config(),
+        base_pdf_path=str(pdf),
+        jdf_dir=str(tmp_path / "hot"),
+        dados=dados,
+    )
+    assert 'DescriptiveName="05621-05874-05962-06023"' in out["jdf_xml"]
+
+    avulsa = jobs._build_imposicao_jdf_artifacts(
+        ano=2026,
+        nro=6151,
+        produto="Timbrado A4",
+        config=_base_config(),
+        base_pdf_path=str(pdf),
+        jdf_dir=str(tmp_path / "hot"),
+    )
+    assert 'DescriptiveName="06151"' in avulsa["jdf_xml"]

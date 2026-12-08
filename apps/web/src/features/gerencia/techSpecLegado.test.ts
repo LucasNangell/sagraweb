@@ -40,12 +40,12 @@ function capaMiolo(
 
 // Mesmos casos de app/backend/tests/test_os_legacy_format.py (paridade com o formatador Python).
 describe("DescAcabamento no padrão do Access", () => {
-  it("gerais primeiro e específicos com o nome do componente", () => {
+  it("componentes primeiro (com o nome), depois os do produto", () => {
     const spec = capaMiolo(
       [{ catalog_id: 5, label: "Laminação", variacao_id: 9, variacao_label: "Laminação Brilho" }],
       [{ catalog_id: 1, label: "Refile" }],
     );
-    expect(buildDescAcabamentoFromTechSpec(spec)).toBe("- Refile\n- Capa: Laminação Brilho");
+    expect(buildDescAcabamentoFromTechSpec(spec)).toBe("- Capa: Laminação Brilho\n- Refile");
   });
 
   it("gerais não se repetem por componente", () => {
@@ -70,7 +70,7 @@ describe("DescAcabamento no padrão do Access", () => {
       [{ label: "- Laminação Brilho na capa\r\n- Lombada de 33mm\r\n- Refile" }],
     );
     expect(buildDescAcabamentoFromTechSpec(spec)).toBe(
-      "- Laminação Brilho na capa\n- Lombada de 33mm\n- Refile\n- Capa: Laminação Brilho",
+      "- Capa: Laminação Brilho\n- Laminação Brilho na capa\n- Lombada de 33mm\n- Refile",
     );
   });
 });

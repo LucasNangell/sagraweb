@@ -27,6 +27,8 @@ function mapSearchRowToQueueItem(row: OsSearchRowWithPcp): PcpQueueItem {
     last_update: row.last_update,
     andamento_usuario: row.andamento_usuario ?? null,
     observacao: row.observacao,
+    andamento_anterior: row.andamento_anterior ?? null,
+    andamentos_anteriores: row.andamentos_anteriores ?? null,
     pcp_ordem: row.pcp_ordem ?? null,
     pcp_ultima_atualizacao: row.pcp_ultima_atualizacao ?? null,
     fornecedor_ponto: row.fornecedor_ponto ?? null,

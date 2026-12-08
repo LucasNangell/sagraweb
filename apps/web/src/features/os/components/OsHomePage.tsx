@@ -101,8 +101,10 @@ export function OsHomePage() {
   const [manualRefresh, setManualRefresh] = useState(false);
   const [userListFetchPending, setUserListFetchPending] = useState(false);
   const [vincularOpen, setVincularOpen] = useState(false);
+  const [vincularRow, setVincularRow] = useState<OsSearchRow | null>(null);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [gerenciaDetailOpen, setGerenciaDetailOpen] = useState(false);
+  const [gerenciaRowOverride, setGerenciaRowOverride] = useState<OsSearchRow | null>(null);
   const [printModePickerOpen, setPrintModePickerOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   const [printMode, setPrintMode] = useState<
@@ -639,6 +641,7 @@ export function OsHomePage() {
             }
           : row;
       setSelected(target);
+      setGerenciaRowOverride(null);
       setGerenciaDetailOpen(true);
     },
     [can, setSelected],
@@ -820,9 +823,15 @@ export function OsHomePage() {
       </div>
 
       <OsVincularModal
-        row={selected}
+        row={vincularRow ?? selected}
         open={vincularOpen}
-        onClose={() => setVincularOpen(false)}
+        onClose={() => { setVincularOpen(false); setVincularRow(null); }}
+        onNovaOsCriada={(novaOs) => {
+          setVincularOpen(false);
+          setVincularRow(null);
+          setGerenciaRowOverride(novaOs);
+          setGerenciaDetailOpen(true);
+        }}
       />
 
       <OsAuditLogModal
@@ -833,9 +842,10 @@ export function OsHomePage() {
 
       {gerenciaDetailOpen ? (
         <OsGerenciaDetailModal
-          row={selected}
+          row={gerenciaRowOverride ?? selected}
           open={gerenciaDetailOpen}
-          onClose={() => setGerenciaDetailOpen(false)}
+          onClose={() => { setGerenciaDetailOpen(false); setGerenciaRowOverride(null); }}
+          onNovaOsCriada={setGerenciaRowOverride}
         />
       ) : null}
 
@@ -901,7 +911,7 @@ export function OsHomePage() {
 
       {/* Expõe abertura de modais para o menu de contexto via eventos customizados */}
       <OsHomeModalsBridge
-        onVincular={() => setVincularOpen(true)}
+        onVincular={(row) => { setVincularRow(row); setVincularOpen(true); }}
         onAuditLog={() => setAuditLogOpen(true)}
         onFolderBrowser={() => setFolderBrowserOpen(true)}
         onMoverPastas={() => setMoverPastasOpen(true)}
@@ -935,7 +945,7 @@ function OsHomeModalsBridge({
   onNotificar,
   onSeparador,
 }: {
-  onVincular: () => void;
+  onVincular: (row: OsSearchRow | null) => void;
   onAuditLog: () => void;
   onFolderBrowser: () => void;
   onMoverPastas: () => void;
@@ -944,7 +954,7 @@ function OsHomeModalsBridge({
   onSeparador: () => void;
 }) {
   useEffect(() => {
-    const onVinc = () => onVincular();
+    const onVinc = (event: Event) => onVincular((event as CustomEvent<OsSearchRow>).detail ?? null);
     const onAudit = () => onAuditLog();
     const onFolder = () => onFolderBrowser();
     const onMove = () => onMoverPastas();

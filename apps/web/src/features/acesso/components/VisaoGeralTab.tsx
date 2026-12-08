@@ -86,13 +86,12 @@ export function VisaoGeralTab({ canOpen, onOpen, simulatorPonto }: VisaoGeralTab
             sem elas, nada é liberado. Conta inativa ou não ativada não entra.
           </li>
           <li>
-            <strong>Rede local</strong> — permissões do terminal (IP exato, ou o padrão com % mais
-            específico). Se o usuário tiver permissões próprias, elas{" "}
-            <strong>substituem</strong> as do terminal.
+            <strong>Rede local.</strong> O usuário entra com ponto e senha. Um IP vinculado ao ponto
+            permite dispensar a senha. O acesso aos módulos segue as permissões do usuário.
           </li>
           <li>
-            <strong>Terminal MASTER / servidor</strong> — acesso total e único lugar onde esta
-            página administra dados. Usuário com permissões próprias vê o menu conforme elas.
+            <strong>Terminal MASTER / servidor.</strong> Operações administrativas restritas seguem
+            as regras de acesso MASTER.
           </li>
         </ol>
       </section>

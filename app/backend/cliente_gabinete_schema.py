@@ -124,6 +124,7 @@ def _ensure_proof_tokens_columns(cursor) -> None:
         ("JobIdPapelaria", "INT NULL AFTER AlteracoesJson"),
         # NULL = prova PDF tradicional; 'prova_web' = flipbook da pasta da OS.
         ("TipoProva", "VARCHAR(16) NULL AFTER ArquivoProva"),
+        ("IntegridadePapelaria", "JSON NULL"),
     )
     for col_name, col_def in columns:
         _ensure_column(cursor, "tabProofTokens", col_name, col_def)

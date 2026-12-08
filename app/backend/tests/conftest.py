@@ -38,9 +38,13 @@ def valid_session_token(session_secret):
 
 
 @pytest.fixture
-def session_cookies(valid_session_token):
+def session_cookies(valid_session_token, monkeypatch):
     from security.session_auth import SESSION_COOKIE_NAME
 
+    monkeypatch.setattr(
+        "services.user_registered_ips_service.user_ip_is_registered",
+        lambda ponto, ip: ponto == 918713 and ip == "127.0.0.1",
+    )
     return {SESSION_COOKIE_NAME: valid_session_token}
 
 
@@ -81,6 +85,10 @@ def api_test_app(monkeypatch):
         _allow_permissions,
     )
     monkeypatch.setattr(
+        "services.user_registered_ips_service.user_ip_is_registered",
+        lambda ponto, ip: ponto == 918713 and ip == "127.0.0.1",
+    )
+    monkeypatch.setattr(
         "security.api_auth.is_master_client",
         lambda _request: False,
     )
@@ -95,7 +103,7 @@ def api_test_app(monkeypatch):
 def api_client(api_test_app):
     from fastapi.testclient import TestClient
 
-    return TestClient(api_test_app)
+    return TestClient(api_test_app, client=("127.0.0.1", 50000))
 
 
 @pytest.fixture(autouse=True)

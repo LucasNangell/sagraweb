@@ -93,6 +93,7 @@ def duplicate_os_sql(
     cursor: Any = None,
     como_access: bool = True,
     nota_observ_fn: Optional[Callable[[int, int], str]] = None,
+    registrar_nota: bool = True,
 ) -> DuplicateOsResult:
     """
     Duplica OS. Se `cursor` for passado, usa a transação externa;
@@ -170,7 +171,7 @@ def duplicate_os_sql(
             (new_id, current_year, source_nro, source_ano),
         )
 
-        if como_access:
+        if como_access and registrar_nota:
             nota = (
                 nota_observ_fn(new_id, current_year)
                 if nota_observ_fn is not None

@@ -132,6 +132,8 @@ vi.mock(
       ) =>
         section === "material" ? (
           actual.renderGerenciaSection(section, props)
+        ) : section === "tecnicos" ? (
+          <div data-os-machine-field><button disabled={props.readOnly}>Máquina de impressão</button></div>
         ) : (
           <div>seção gerência</div>
         ),
@@ -181,16 +183,46 @@ const row: OsSearchRow = {
   solicitante: "Maria",
 };
 
-function renderModal() {
+function renderModal(options: Partial<Parameters<typeof OsGerenciaDetailModal>[0]> = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <OsGerenciaDetailModal row={row} open onClose={vi.fn()} />
+      <OsGerenciaDetailModal row={row} open onClose={vi.fn()} {...options} />
     </QueryClientProvider>,
   );
 }
+
+describe("abertura para definir máquina", () => {
+  beforeEach(() => {
+    editorState.loading = false;
+    editorState.loadError = null;
+    allowed.add("ctx_editar_os");
+    fetchOsVinculos.mockResolvedValue([]);
+    acquireLock.mockClear();
+  });
+
+  it("abre Detalhes Técnicos em edição e foca os campos destacados", async () => {
+    renderModal({ initialSection: "tecnicos", highlightMaquinas: true, startEditing: true });
+    await waitFor(() => expect(screen.getByTestId("os-gerencia-save")).toBeInTheDocument());
+    expect(screen.getByTestId("os-gerencia-section-tecnicos")).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Máquina de impressão" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Máquina de impressão" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Máquina de impressão" }).closest("[data-highlight-maquinas]")).toHaveAttribute("data-highlight-maquinas", "true");
+    expect(acquireLock).toHaveBeenCalledOnce();
+  });
+
+  it("aguarda a carga da OS antes de entrar em edição", async () => {
+    editorState.loading = true;
+    const options = { initialSection: "tecnicos" as const, highlightMaquinas: true, startEditing: true };
+    const { rerender } = renderModal(options);
+    expect(acquireLock).not.toHaveBeenCalled();
+    editorState.loading = false;
+    rerender(<QueryClientProvider client={new QueryClient()}><OsGerenciaDetailModal row={row} open onClose={vi.fn()} {...options} /></QueryClientProvider>);
+    await waitFor(() => expect(screen.getByTestId("os-gerencia-save")).toBeInTheDocument());
+  });
+});
 
 describe("buildGerenciaModalNavSections", () => {
   it("inclui Vínculos da OS só quando pedido", () => {

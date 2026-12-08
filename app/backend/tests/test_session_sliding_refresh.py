@@ -77,7 +77,7 @@ class TestSessionSlidingRefresh:
         assert res.status_code == 403
         assert res.json()["code"] == SESSION_ERROR_IP_MISMATCH
 
-    def test_permission_denied_has_no_session_code(
+    def test_inactive_account_returns_session_code(
         self, api_client, session_cookies, monkeypatch
     ):
         monkeypatch.setattr(
@@ -86,7 +86,7 @@ class TestSessionSlidingRefresh:
         )
         res = api_client.get("/api/protected", cookies=session_cookies)
         assert res.status_code == 403
-        assert "code" not in res.json()
+        assert res.json()["code"] == "session_invalid"
 
     def test_session_needs_refresh_threshold(self, session_secret):
         from security.session_auth import (

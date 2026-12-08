@@ -144,15 +144,7 @@ def _require_papelaria_access(
 ) -> SessionData:
     if is_master_client(request):
         return session
-    from routers.ip_admin_routes import get_client_permissions
-
-    perms = resolve_effective_permissions(
-        request,
-        session,
-        path="/papelaria",
-        method="GET",
-        get_client_permissions=get_client_permissions,
-    )
+    perms = resolve_effective_permissions(request, session)
     from configuracoes_permissions import has_configuration_access
     config_media = request.method == "GET" and (
         ("/modelos/" in request.url.path and has_configuration_access(perms, "papelaria"))

@@ -63,9 +63,8 @@ export function AcessoPage({ search }: AcessoPageProps) {
               Controle de Acesso
             </h1>
             <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-slate-600">
-              Quem acessa (usuários) e de onde (terminais). Na rede local valem as permissões do
-              terminal, substituídas pelas do usuário quando ele tem permissões próprias; via
-              internet valem só as do usuário. Alterações só podem ser feitas do terminal MASTER.
+              As permissões de cada usuário definem quais módulos ele pode acessar. Vincule os IPs
+              no perfil do usuário para dispensar a senha nesses computadores da rede interna.
             </p>
             <div
               role="tablist"

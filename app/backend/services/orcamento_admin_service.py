@@ -448,7 +448,19 @@ def load_catalog() -> dict:
     except Exception:
         logger.exception("Orçamento: falha ao carregar etapas de produto")
         passos_acabamento = []
+    usar_vinculos = params.get("usar_vinculos_materia_prima", True)
+    if not isinstance(usar_vinculos, bool):
+        usar_vinculos = str(usar_vinculos).strip() in {"1", "true", "True", "sim"}
+    vinculos: dict = {"ativo": False, "papel": {}, "acabamento": []}
+    if usar_vinculos:
+        try:
+            from services.orcamento_vinculos_service import load_vinculos
+
+            vinculos = {"ativo": True, **load_vinculos()}
+        except Exception:
+            logger.exception("Orçamento: falha ao carregar vínculos de matéria-prima")
     return {
+        "vinculos": vinculos,
         "insumos": list_insumos(include_inactive=False, overlay=False),
         "parametros": params,
         "formatos": list_formatos(include_inactive=False),

@@ -234,7 +234,7 @@ def _andamentos_with_fallback(
 
 
 def _sync_parent_pair(grupo_id: int, pares: list[dict[str, str]], *, cursor=None) -> None:
-    first = pares[0]
+    first = pares[0] if pares else {"situacao": "", "setor": ""}
     sql = """
         UPDATE tabOSVinculoGrupos
         SET situacao = %s, setor = %s
@@ -273,11 +273,8 @@ def replace_grupo_andamentos(
     setor: str | None = None,
     cursor=None,
 ) -> list[dict[str, str]]:
-    """Substitui a lista de pares do grupo. Exige pelo menos um par."""
+    """Substitui a lista de pares do grupo, que pode ficar vazia."""
     pares = normalize_andamentos_input(andamentos, situacao, setor)
-    if not pares:
-        raise ValueError("Informe ao menos um andamento e setor para o grupo.")
-
     delete_sql = "DELETE FROM tabOSVinculoGrupoAndamentos WHERE grupo_id = %s"
     if cursor is not None:
         cursor.execute(delete_sql, (grupo_id,))
@@ -333,10 +330,7 @@ def create_grupo(
     cursor=None,
 ) -> int:
     pares = normalize_andamentos_input(andamentos, situacao, setor)
-    if not pares:
-        raise ValueError("Situação e setor são obrigatórios para o grupo.")
-
-    first = pares[0]
+    first = pares[0] if pares else {"situacao": "", "setor": ""}
     ponto_fmt = format_ponto(_clean_ponto(criado_por_ponto)) if criado_por_ponto else None
     sql = """
         INSERT INTO tabOSVinculoGrupos (situacao, setor, criado_por_ponto)
@@ -428,10 +422,6 @@ def resolve_grupo_for_new_vinculo(
     elif grupo_b:
         grupo_id = grupo_b
     else:
-        if not pares:
-            raise ValueError(
-                "Informe andamento e setor para definir o comportamento do grupo."
-            )
         grupo_id = create_grupo(
             criado_por_ponto=criado_por_ponto,
             andamentos=pares,

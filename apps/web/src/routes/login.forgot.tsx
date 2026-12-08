@@ -1,124 +1,124 @@
-import { zodResolver } from "@hookform/resolvers/zod";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { CheckCircle2, Loader2 } from "lucide-react";
-import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { type FormEvent, useState } from "react";
 
-import { requestPasswordReset } from "@/features/auth/api";
-import {
-  forgotPasswordSchema,
-  type ForgotPasswordFormValues,
-} from "@/features/auth/passwordLoginSchema";
+import { lookupPasswordEmail, requestPasswordReset, type PasswordEmailPreview } from "@/features/auth/api";
+import { forgotPasswordSchema } from "@/features/auth/passwordLoginSchema";
 
 export const Route = createFileRoute("/login/forgot")({
+  validateSearch: (search: Record<string, unknown>): { ponto?: string; primeiro?: boolean } => {
+    const point = search["ponto"];
+    return {
+      ponto: typeof point === "string" || typeof point === "number" ? String(point) : undefined,
+      primeiro: search["primeiro"] === true ? true : undefined,
+    };
+  },
   component: ForgotPasswordPage,
 });
 
 function ForgotPasswordPage() {
-  const navigate = useNavigate();
+  const { ponto, primeiro } = Route.useSearch();
+  const [point, setPoint] = useState(ponto ?? "");
+  const [recipient, setRecipient] = useState<(PasswordEmailPreview & { ponto: number }) | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState("");
-
-  const {
-    register,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<ForgotPasswordFormValues>({
-    resolver: zodResolver(forgotPasswordSchema),
-    defaultValues: { email: "" },
-  });
-
-  const onSubmit = handleSubmit(async (values) => {
+  const lookup = async (event: FormEvent) => {
+    event.preventDefault();
+    const values = forgotPasswordSchema.safeParse({ ponto: point.trim() });
+    if (!values.success) {
+      setError(values.error.issues[0]?.message ?? "Informe um ponto válido.");
+      return;
+    }
     setSubmitting(true);
-    setSubmitError(null);
+    setError(null);
     try {
-      const res = await requestPasswordReset(values.email);
-      setSuccessMessage(
-        res.message ||
-          "Se o e-mail estiver cadastrado, você receberá um link para redefinir sua senha.",
-      );
-      setDone(true);
+      const pointNumber = Number(values.data.ponto);
+      setRecipient({ ...await lookupPasswordEmail(pointNumber), ponto: pointNumber });
     } catch (err) {
-      setSubmitError(
-        err instanceof Error ? err.message : "Falha ao solicitar recuperação de senha.",
-      );
+      setError(err instanceof Error ? err.message : "Não foi possível consultar o ponto.");
     } finally {
       setSubmitting(false);
     }
-  });
+  };
 
-  if (done) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-secondary-blue/95 p-4">
-        <div className="w-full max-w-sm rounded-lg bg-white p-8 text-center shadow-xl">
-          <CheckCircle2 className="mx-auto mb-3 size-10 text-primary-green" aria-hidden />
-          <h1 className="text-lg font-semibold text-secondary-blue">Verifique seu e-mail</h1>
-          <p className="mt-2 text-sm text-neutral-600">{successMessage}</p>
-          <button
-            type="button"
-            onClick={() => void navigate({ to: "/login" })}
-            className="mt-4 w-full sagra-btn sagra-btn--primary sagra-btn--sm hover:bg-primary-green/90"
-          >
-            Voltar ao login
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const confirm = async () => {
+    if (!recipient) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const result = await requestPasswordReset(recipient.ponto, recipient.confirmation);
+      setSuccessMessage(result.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível enviar o link.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-secondary-blue/95 p-4">
       <div className="w-full max-w-sm rounded-lg border-t-4 border-secondary-blue bg-white p-8 shadow-xl">
         <div className="mb-6 text-center">
-          <h1 className="text-xl font-semibold text-secondary-blue">Esqueci minha senha</h1>
-          <p className="mt-1 text-sm text-neutral-600">
-            Informe o e-mail cadastrado para receber o link de recuperação
-          </p>
+          {successMessage && <CheckCircle2 className="mx-auto mb-3 size-10 text-primary-green" aria-hidden />}
+          <h1 className="text-xl font-semibold text-secondary-blue">
+            {successMessage ? "Verifique seu e-mail" : primeiro ? "Primeiro acesso" : "Recuperar senha"}
+          </h1>
+          {successMessage && <p className="mt-2 text-sm text-neutral-600" role="status">{successMessage}</p>}
         </div>
 
-        <form onSubmit={(e) => void onSubmit(e)} className="space-y-4">
-          <div>
-            <label htmlFor="email" className="mb-1 block text-sm font-medium text-sagra-text">
-              E-mail
-            </label>
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              className="w-full rounded-md border border-sagra-border px-3 py-2 text-sm outline-none focus:border-primary-green focus:ring-1 focus:ring-primary-green"
-              placeholder="seu.email@exemplo.com"
-              {...register("email")}
-            />
-            {errors.email && (
-              <p className="mt-1 text-xs text-sagra-danger">{errors.email.message}</p>
-            )}
-          </div>
-
-          {submitError && (
-            <div
-              role="alert"
-              className="rounded-md border border-sagra-danger/30 bg-red-50 px-3 py-2 text-sm text-sagra-danger"
+        {!successMessage && (recipient ? (
+          <div className="space-y-4">
+            <p className="text-sm text-sagra-text">
+              Confirme o envio do link para o e-mail vinculado ao seu ponto.
+            </p>
+            <p className="break-all rounded-md bg-neutral-50 px-3 py-2 text-sm font-medium text-sagra-text">
+              {recipient.email}
+            </p>
+            <button type="button" disabled={submitting} onClick={() => void confirm()} className="sagra-btn sagra-btn--primary sagra-btn--md w-full">
+              {submitting && <Loader2 className="size-4 animate-spin" aria-hidden />}
+              Confirmar envio
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => { setRecipient(null); setError(null); }}
+              className="text-sm text-secondary-blue hover:underline"
             >
-              {submitError}
+              Consultar ponto novamente
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={(event) => void lookup(event)} className="space-y-4">
+            <div>
+              <label htmlFor="recovery-ponto" className="mb-1 block text-sm font-medium text-sagra-text">
+                Ponto (apenas números)
+              </label>
+              <input
+                id="recovery-ponto"
+                type="text"
+                inputMode="numeric"
+                autoComplete="username"
+                disabled={submitting}
+                value={point}
+                onChange={(event) => setPoint(event.target.value)}
+                className="w-full rounded-md border border-sagra-border px-3 py-2 text-sm outline-none focus:border-primary-green focus:ring-1 focus:ring-primary-green"
+              />
             </div>
-          )}
+            <button type="submit" disabled={submitting} className="sagra-btn sagra-btn--primary sagra-btn--md w-full">
+              {submitting && <Loader2 className="size-4 animate-spin" aria-hidden />}
+              Localizar e-mail
+            </button>
+          </form>
+        ))}
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="sagra-btn sagra-btn--primary sagra-btn--md"
-          >
-            {submitting && <Loader2 className="size-4 animate-spin" />}
-            Enviar link de recuperação
-          </button>
-        </form>
-
+        {error && (
+          <p role="alert" className="mt-4 rounded-md border border-sagra-danger/30 bg-red-50 px-3 py-2 text-sm text-sagra-danger">
+            {error}
+          </p>
+        )}
         <p className="mt-4 text-center text-sm">
-          <Link to="/login" className="text-secondary-blue hover:underline">
-            Voltar ao login
-          </Link>
+          <Link to="/login" search={{ redirect: undefined }} className="text-secondary-blue hover:underline">Voltar ao login</Link>
         </p>
       </div>
     </div>

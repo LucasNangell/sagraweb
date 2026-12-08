@@ -6,9 +6,9 @@ o Access calcula ``Soma = Σ(CalcQtdCores_i × CalcPgs_i) × ModelosArq`` e
 ``cota por exemplar = Soma / CoeficienteA4``. Para a sugestão do Access bater com a cota da
 Web, a Web grava:
 - CalcPgs1..3: páginas impressas da linha (CAPA / MIOLO / ENCARTE).
-- CalcQtdCores1..3: 4 só para policromia em OS de Deputado < 5000 (regra de cota da Web);
-  nos demais casos 1. Componente que mistura policromia e P/B nessa regra vira o layout por
-  tipo (linha 1 = policromia ×4, linha 2 = P/B ×1), para a soma continuar exata.
+- CalcQtdCores1..3: Deputado com 0 < OS < 5000 conta tinta especial, múltiplas cores e
+  cor indefinida ×4; preto e sem tinta ×1. Demais categorias e papelaria contam sempre ×1.
+  Componente misto vira layout por fator (linha 1 = cor ×4, linha 2 = P/B ×1).
 - CalcCor1..3: texto de cores da linha (tech spec ou CoresDescricao).
 - CoeficienteA4: coeficiente usado na cota da Web (1 casa decimal, como o front).
 - TiragemSolicitada: tiragem pretendida (campo op_tiragem_pret / TiragemSolicitada).
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from typing import Any, Dict, Optional
 
 COMPONENT_SLOT_ORDER = ("CAPA", "MIOLO", "ENCARTE")
@@ -131,6 +132,7 @@ def printed_pages_for_cota(
     *,
     impressao: Optional[str] = None,
     cores_link: Optional[str] = None,
+    cores_desc: Optional[str] = None,
     verso_em_branco: bool = False,
 ) -> int:
     pages = max(0, int(pages or 0))
@@ -139,7 +141,7 @@ def printed_pages_for_cota(
         return math.ceil(pages / 2) if parsed[1] == 0 else pages
     if verso_em_branco:
         return math.ceil(pages / 2)
-    parsed_cores = parse_impressao(cores_link)
+    parsed_cores = parse_impressao(cores_link) or parse_impressao(cores_desc)
     if parsed_cores is not None and parsed_cores[1] == 0:
         return math.ceil(pages / 2)
     return pages
@@ -174,6 +176,49 @@ def classify_cores_kind(cores: Optional[str]) -> Optional[str]:
     if "4" in c or "CMYK" in c or "POLIC" in c or "COLOR" in c:
         return "COLOR"
     return None
+
+
+def _normalize_quota_text(texto: Any) -> str:
+    return "".join(
+        c for c in unicodedata.normalize("NFD", str(texto or ""))
+        if unicodedata.category(c) != "Mn"
+    ).strip().upper()
+
+
+def classificar_cor_cota(texto: Optional[str]) -> Optional[str]:
+    """Classe exclusiva da cota; não altera a classificação legada de impressão."""
+    text = _normalize_quota_text(texto)
+    if not text or text in ("DIVERSAS", "DIVERSOS"):
+        return None
+    parsed = parse_impressao(text)
+    nome = _CORES_XY_RE.sub("", text).strip()
+    # P/B é uma única tinta; outras combinações de nomes indicam múltiplas tintas.
+    combinacao = re.search(r"[+/]", nome.replace("P/B", "PB"))
+    if (parsed and max(parsed) >= 2) or combinacao or re.search(
+        r"POLIC|CMYK|DUAS\s+CORES|COLOR", text
+    ) or text == "COR":
+        return "MULTI"
+    if re.search(r"RELEV|SEM\s+COR", text) or nome in ("BRANCO", "EM BRANCO"):
+        return "SEM_TINTA"
+    if nome in ("PRETO", "PB", "P/B") or (parsed and not nome):
+        return "PRETO"
+    return "ESPECIAL"
+
+
+def _quota_bucket(kind: Optional[str]) -> str:
+    if kind in ("PRETO", "SEM_TINTA"):
+        return "pb"
+    if kind in ("ESPECIAL", "MULTI"):
+        return "color"
+    return "outras"
+
+
+def _is_polychrome(texto: Optional[str]) -> bool:
+    parsed = parse_impressao(texto)
+    return bool(
+        (parsed and max(parsed) >= 4)
+        or re.search(r"POLIC|CMYK", _normalize_quota_text(texto))
+    )
 
 
 def _parse_cores_descricao(cores_descricao: Optional[str]) -> Dict[str, str]:
@@ -225,7 +270,8 @@ def _comp_get(comp: Any, key: str) -> Any:
     return getattr(comp, key, None)
 
 
-def _lote_printed_kind(lote: Any, *, verso_em_branco: bool) -> tuple[int, Optional[str]]:
+def _lote_cota_allocation(lote: Any, *, verso_em_branco: bool) -> tuple[Dict[str, int], int]:
+    """Baldes da cota e páginas ×4 que são efetivamente policromia."""
     pages = _to_int(_lote_get(lote, "paginas")) or 0
     impressao = _lote_get(lote, "impressao")
     cores_link = _lote_get(lote, "cores_link")
@@ -234,13 +280,42 @@ def _lote_printed_kind(lote: Any, *, verso_em_branco: bool) -> tuple[int, Option
         pages,
         impressao=impressao,
         cores_link=cores_link,
+        cores_desc=cores_desc,
         verso_em_branco=verso_em_branco,
     )
-    kind = classify_cores_kind(impressao) or classify_cores_kind(cores_link) or classify_cores_kind(cores_desc)
-    return printed, kind
+    cores = str(cores_link or "").strip() or str(cores_desc or "").strip()
+    kind = classificar_cor_cota(cores)
+    parsed = parse_impressao(impressao) or parse_impressao(cores_link) or parse_impressao(cores_desc)
+    nome = _CORES_XY_RE.sub("", _normalize_quota_text(cores)).strip()
+    especial = bool(nome) and kind in ("ESPECIAL", "MULTI")
+    policromia = bool(re.search(r"POLIC|CMYK", _normalize_quota_text(cores)))
+    buckets = {"color": 0, "pb": 0, "outras": 0}
+    poly_pages = 0
+    if parsed:
+        frente, verso = parsed
+        lados = [(frente, printed)] if verso == 0 else [
+            (frente, math.ceil(printed / 2)), (verso, math.floor(printed / 2)),
+        ]
+        for tintas, pgs in lados:
+            bucket = "color" if tintas >= 2 or especial else "pb"
+            buckets[bucket] += pgs
+            if bucket == "color" and (tintas >= 4 or policromia):
+                poly_pages += pgs
+    else:
+        bucket = _quota_bucket(kind)
+        buckets[bucket] = printed
+        if bucket == "color" and policromia:
+            poly_pages = printed
+    return buckets, poly_pages
 
 
-def _component_pages_from_techspec(techspec: Any) -> Dict[str, Dict[str, int]]:
+def _lote_cota_pages(lote: Any, *, verso_em_branco: bool = False) -> Dict[str, int]:
+    return _lote_cota_allocation(lote, verso_em_branco=verso_em_branco)[0]
+
+
+def _component_pages_from_techspec(
+    techspec: Any, *, polychrome_pages: Optional[Dict[str, int]] = None,
+) -> Dict[str, Dict[str, int]]:
     """Páginas impressas color / PB / sem tipo ("outras") por componente."""
     result: Dict[str, Dict[str, int]] = {
         t: {"color": 0, "pb": 0, "outras": 0} for t in COMPONENT_SLOT_ORDER
@@ -251,24 +326,24 @@ def _component_pages_from_techspec(techspec: Any) -> Dict[str, Dict[str, int]]:
     if componentes is None and isinstance(techspec, dict):
         componentes = techspec.get("componentes") or []
 
-    def _somar(comp: Any) -> Dict[str, int]:
+    def _somar(comp: Any, tipo: str) -> Dict[str, int]:
         lotes = _comp_get(comp, "lotes") or []
         verso_em_branco = bool(_comp_get(comp, "verso_em_branco"))
         soma = {"color": 0, "pb": 0, "outras": 0}
+        poly = 0
         for lote in lotes or []:
-            pages, kind = _lote_printed_kind(lote, verso_em_branco=verso_em_branco)
-            if kind == "PB":
-                soma["pb"] += pages
-            elif kind == "COLOR":
-                soma["color"] += pages
-            else:
-                soma["outras"] += pages
+            buckets, lote_poly = _lote_cota_allocation(lote, verso_em_branco=verso_em_branco)
+            for bucket, pages in buckets.items():
+                soma[bucket] += pages
+            poly += lote_poly
+        if polychrome_pages is not None:
+            polychrome_pages[tipo] = poly
         return soma
 
     for comp in componentes or []:
         tipo = str(_comp_get(comp, "tipo") or "").upper()
         if tipo in result:
-            result[tipo] = _somar(comp)
+            result[tipo] = _somar(comp, tipo)
 
     if not any(sum(result[t].values()) for t in COMPONENT_SLOT_ORDER):
         # Componente genérico (sem CAPA/MIOLO/ENCARTE): ocupa a linha do MIOLO.
@@ -276,7 +351,7 @@ def _component_pages_from_techspec(techspec: Any) -> Dict[str, Dict[str, int]]:
             tipo = str(_comp_get(comp, "tipo") or "").upper()
             if tipo in result:
                 continue
-            soma = _somar(comp)
+            soma = _somar(comp, "MIOLO")
             if sum(soma.values()):
                 result["MIOLO"] = soma
                 break
@@ -355,7 +430,7 @@ DEPUTADO_POLICROMIA_FATOR = 4
 
 def is_deputado_os_quota_rule(categoria: Any, nro: Any) -> bool:
     """Mesma regra do front (isDeputadoOsQuotaRule): Deputado e OS reprográfica (< 5000)."""
-    if str(categoria or "").strip().lower() != "deputado":
+    if _normalize_quota_text(categoria) != "DEPUTADO":
         return False
     n = _to_int(nro)
     return n is not None and 0 < n < PAPELARIA_OS_MIN
@@ -368,14 +443,22 @@ def round_coef_a4(coef: float) -> float:
     return math.floor(coef * 10 + 0.5) / 10
 
 
+def _cores_texts_from_form(cores: Optional[str], cores_descricao: Optional[str]) -> list[str]:
+    componentes = _parse_cores_descricao(cores_descricao)
+    return [cores or "", *(
+        componentes.values() if any(componentes.values()) else [cores_descricao or ""]
+    )]
+
+
 def _cores_kind_from_form(cores: Optional[str], cores_descricao: Optional[str]) -> Optional[str]:
-    """Como ``inferCoresKindFromForm`` do front: policromia vence P/B."""
-    textos = [cores or "", cores_descricao or ""]
-    textos.extend(_parse_cores_descricao(cores_descricao).values())
-    kinds = {classify_cores_kind(t) for t in textos if t and str(t).strip()}
-    if "COLOR" in kinds:
+    """Como o front: tinta especial/múltipla vence preto/sem tinta."""
+    kinds = {
+        _quota_bucket(classificar_cor_cota(t))
+        for t in _cores_texts_from_form(cores, cores_descricao)
+    }
+    if "color" in kinds:
         return "COLOR"
-    if "PB" in kinds:
+    if "pb" in kinds:
         return "PB"
     return None
 
@@ -422,7 +505,8 @@ def compute_detalhes_calc_fields(
     coef = round_coef_a4(coef)
 
     pages_cal = _component_pages_from_calculos(cal)
-    pages_spec = _component_pages_from_techspec(techspec)
+    polychrome_pages: Dict[str, int] = {}
+    pages_spec = _component_pages_from_techspec(techspec, polychrome_pages=polychrome_pages)
     cores_by_tipo = _cores_text_per_component(techspec, cores_descricao, cores)
     deputado = is_deputado_os_quota_rule(categoria, nro)
 
@@ -437,19 +521,33 @@ def compute_detalhes_calc_fields(
             componentes[tipo] = {
                 "color": pcal.get("color", 0), "pb": pcal.get("pb", 0), "outras": 0,
             }
+            polychrome_pages[tipo] = (
+                componentes[tipo]["color"]
+                if _is_polychrome(cores_by_tipo[tipo]) else 0
+            )
 
     # linha (1..3) -> (páginas, qtd de cores, rótulo de cores ou None = texto do componente)
     linhas: Dict[int, tuple] = {}
     if deputado:
-        # Páginas sem tipo seguem as cores da OS (padrão policromia, como o front).
+        # Páginas sem tipo seguem a OS; indefinidas contam ×4, como o front.
         destino = "pb" if _cores_kind_from_form(cores, cores_descricao) == "PB" else "color"
-        for pg in componentes.values():
-            pg[destino] += pg.pop("outras", 0)
+        color_texts = [
+            t for t in _cores_texts_from_form(cores, cores_descricao)
+            if _quota_bucket(classificar_cor_cota(t)) == "color"
+        ]
+        form_polychrome = bool(color_texts) and all(_is_polychrome(t) for t in color_texts)
+        for tipo, pg in componentes.items():
+            outras = pg.pop("outras", 0)
+            pg[destino] += outras
+            if destino == "color" and form_polychrome:
+                polychrome_pages[tipo] = polychrome_pages.get(tipo, 0) + outras
         if any(pg["color"] and pg["pb"] for pg in componentes.values()):
             linhas[1] = (
                 sum(pg["color"] for pg in componentes.values()),
                 DEPUTADO_POLICROMIA_FATOR,
-                "Policromia",
+                "Policromia" if sum(polychrome_pages.values()) == sum(
+                    pg["color"] for pg in componentes.values()
+                ) else "Cor",
             )
             linhas[2] = (sum(pg["pb"] for pg in componentes.values()), 1, "P/B")
         else:

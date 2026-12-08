@@ -71,8 +71,8 @@ export async function updateUserPermissions(
     painel_setores?: string[];
   },
 ): Promise<void> {
-  await apiFetch(`/admin/users/${ponto}/permissions`, {
-    method: "PUT",
+  await apiFetch(`/admin/users/${ponto}/permissions/update`, {
+    method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(perms),
   });
@@ -99,8 +99,8 @@ export async function updateUserProfile(
   ponto: number,
   payload: UpdateUserProfilePayload,
 ): Promise<void> {
-  await apiFetch(`/admin/users/${ponto}`, {
-    method: "PUT",
+  await apiFetch(`/admin/users/${ponto}/update`, {
+    method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
@@ -113,8 +113,8 @@ export async function fetchUserIps(
 }
 
 export async function updateUserIps(ponto: number, ips: string[]): Promise<void> {
-  await apiFetch(`/admin/users/${ponto}/ips`, {
-    method: "PUT",
+  await apiFetch(`/admin/users/${ponto}/ips/update`, {
+    method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ips }),
   });

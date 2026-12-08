@@ -1,7 +1,11 @@
 import { cn } from "@sagra/ui";
-import { ChevronDown } from "lucide-react";
-import { Fragment, useId, useState } from "react";
+import { ChevronDown, Search } from "lucide-react";
+import { Fragment, useId, useMemo, useState } from "react";
 
+import { OS_HOME_TABLE_COLUMN_LABELS as labels } from "@/features/os/osHomeTableLayout";
+import { formatDateBr } from "@/lib/format";
+import { buildGravacaoOrdens } from "../ordens";
+import type { OsSearchRow } from "@/features/os/types";
 import type { PrintqTicket } from "../types";
 
 function statusLabel(status: string | null): string {
@@ -14,13 +18,11 @@ function statusLabel(status: string | null): string {
   }
 }
 
-function statusClass(status: string | null): string {
-  switch (status?.toLowerCase()) {
-    case "printing": return "bg-blue-100 text-blue-800";
-    case "printed": return "bg-green-100 text-green-800";
-    case "ready": return "bg-slate-100 text-slate-700";
-    default: return "bg-amber-100 text-amber-800";
-  }
+function Status({ text }: { text: string }) {
+  return <span className={cn("inline-flex rounded-full px-2 py-1 text-xs font-medium",
+    text === "Em gravação" ? "bg-blue-100 text-blue-800" :
+    text === "Gravada" ? "bg-green-100 text-green-800" :
+    text === "Gravação parcial" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-600")}>{text}</span>;
 }
 
 function duration(ticket: PrintqTicket, readAt: string | null): string {
@@ -30,130 +32,128 @@ function duration(ticket: PrintqTicket, readAt: string | null): string {
   const seconds = Math.floor((Date.parse(end) - Date.parse(ticket.started_at)) / 1000);
   if (!Number.isFinite(seconds) || seconds < 0) return "Não disponível";
   const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const remaining = seconds % 60;
-  const formatted = `${hours ? `${hours}h ` : ""}${minutes}min ${remaining}s`;
+  const formatted = `${hours ? `${hours}h ` : ""}${Math.floor((seconds % 3600) / 60)}min ${seconds % 60}s`;
   return ticket.time_source === "observado" ? `${formatted} (aprox.)` : formatted;
 }
 
-export function GravacaoJobsTable({ tickets, history = [], readAt = null }: { tickets: PrintqTicket[]; history?: PrintqTicket[]; readAt?: string | null }) {
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const detailsId = useId();
-  const toggleTicket = (key: string) => {
-    setExpanded((previous) => {
-      const next = new Set(previous);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-  const active = tickets.filter((ticket) =>
-    ticket.status?.toLowerCase() === "printing" ||
-    ticket.paths.some((path) => path.status?.toLowerCase() === "printing"),
-  );
-
-  return (
-    <div className="space-y-4">
-      <section className="rounded-lg border border-sagra-border bg-white p-4 shadow-sm">
-        <h2 className="font-semibold text-secondary-blue">Em gravação</h2>
-        {active.length === 0 ? (
-          <p className="mt-2 text-sm text-neutral-500">Nenhum trabalho informado como em gravação.</p>
-        ) : active.map((ticket, index) => (
-          <div key={`${ticket.name}-${index}`} className="mt-3 rounded-md bg-blue-50 p-3 text-sm">
-            <p className="break-words font-semibold text-secondary-blue">{ticket.name || "Trabalho sem nome"}</p>
-            <p className="mt-1 text-neutral-700">
-              {ticket.paths.filter((path) => path.status?.toLowerCase() === "printed").length} de {ticket.paths.length} chapas gravadas
-              {ticket.machine ? ` · Máquina ${ticket.machine}` : ""}
-            </p>
-            <p className="mt-1 text-neutral-700">Tempo de gravação: {duration(ticket, readAt)}</p>
-            {ticket.paths.filter((path) => path.status?.toLowerCase() === "printing").map((path, pathIndex) => (
-              <p key={`${path.name}-${pathIndex}`} className="mt-1 break-words text-blue-800">
-                Chapa em gravação: {path.name || "sem nome"}{path.colour ? ` · Cor ${path.colour}` : ""}
-              </p>
-            ))}
-          </div>
-        ))}
-      </section>
-
-      <section className="rounded-lg border border-sagra-border bg-white shadow-sm">
-        <h2 className="border-b border-sagra-border px-4 py-3 font-semibold text-secondary-blue">Fila PrintQ ({tickets.length})</h2>
-        <p className="px-4 pt-2 text-xs text-neutral-500">Trabalhos na ordem informada pelo PrintQ. Clique para ver as chapas.</p>
-        {tickets.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-neutral-500">Nenhum trabalho na fila.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase text-neutral-500"><tr>
-                <th className="px-3 py-2">Trabalho</th><th className="px-3 py-2">OS</th>
-                <th className="px-3 py-2">Status</th><th className="px-3 py-2">Chapas gravadas</th>
-                <th className="px-3 py-2">Tempo de gravação</th><th className="px-3 py-2">Prioridade</th><th className="px-3 py-2">Mídia</th>
-              </tr></thead>
-              <tbody>{tickets.map((ticket, index) => {
-                const key = JSON.stringify([ticket.name, ticket.template, ticket.created_at]);
-                const isExpanded = expanded.has(key);
-                const panelId = `${detailsId}-${index}`;
-                return (
-                  <Fragment key={key}>
-                  <tr onClick={() => toggleTicket(key)} className="cursor-pointer border-t border-sagra-border/60 hover:bg-slate-50">
-                  <td className="min-w-48 break-words px-3 py-2 font-medium">
-                    <button
-                      type="button"
-                      aria-expanded={isExpanded}
-                      aria-controls={isExpanded ? panelId : undefined}
-                      onClick={(event) => { event.stopPropagation(); toggleTicket(key); }}
-                      className="inline-flex items-center gap-2 text-left text-secondary-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-green"
-                    >
-                      <ChevronDown aria-hidden="true" className={cn("size-4 shrink-0 transition-transform", isExpanded && "rotate-180")} />
-                      {ticket.name || "Trabalho sem nome"}
-                    </button>
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2">{ticket.nr_os ? `${ticket.nr_os}/${ticket.ano}` : "—"}</td>
-                  <td className="px-3 py-2"><span className={cn("rounded px-1.5 py-0.5 text-xs", statusClass(ticket.status))}>{statusLabel(ticket.status)}</span></td>
-                  <td className="px-3 py-2 tabular-nums">{ticket.paths.filter((path) => path.status?.toLowerCase() === "printed").length}/{ticket.paths.length}</td>
-                  <td className="whitespace-nowrap px-3 py-2">{duration(ticket, readAt)}</td>
-                  <td className="px-3 py-2">{ticket.priority || "—"}</td>
-                  <td className="px-3 py-2">{ticket.media || "—"}</td>
-                </tr>
-                {isExpanded && <tr id={panelId} className="bg-slate-50">
-                  <td colSpan={7} className="px-4 py-3">
-                    <h3 className="mb-2 text-sm font-semibold text-secondary-blue">Chapas ({ticket.paths.length})</h3>
-                    {ticket.paths.length === 0 ? <p className="text-sm text-neutral-500">Nenhuma chapa informada.</p> : (
-                      <div className="max-h-96 overflow-auto rounded border border-sagra-border bg-white">
-                        <table aria-label={`Chapas do trabalho ${ticket.name || "sem nome"}`} className="w-full text-left text-sm">
-                          <thead className="sticky top-0 bg-slate-50 text-xs uppercase text-neutral-500"><tr>
-                            <th className="px-3 py-2">Chapa</th><th className="px-3 py-2">Cor</th><th className="px-3 py-2">Status</th>
-                          </tr></thead><tbody>{ticket.paths.map((path, pathIndex) => (
-                            <tr key={`${path.name}-${pathIndex}`} className="border-t border-sagra-border/60">
-                              <td className="break-words px-3 py-2">{path.name || "—"}</td><td className="px-3 py-2">{path.colour || "—"}</td>
-                              <td className="px-3 py-2"><span className={cn("rounded px-1.5 py-0.5 text-xs", statusClass(path.status))}>{statusLabel(path.status)}</span></td>
-                            </tr>
-                          ))}</tbody>
-                        </table>
-                      </div>
-                    )}
-                  </td>
-                </tr>}
-                  </Fragment>
-                );
-              })}</tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <section className="rounded-lg border border-sagra-border bg-white p-4 shadow-sm">
-        <h2 className="font-semibold text-secondary-blue">Trabalhos que saíram da fila</h2>
-        <p className="mt-1 text-xs text-neutral-500">Últimos 100 trabalhos registrados pelo monitor. A saída da fila não confirma a conclusão.</p>
-        {history.length === 0 ? <p className="mt-3 text-sm text-neutral-500">Nenhum histórico registrado.</p> : (
-          <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-neutral-500"><tr>
-            <th className="px-3 py-2">Trabalho</th><th className="px-3 py-2">Último status</th><th className="px-3 py-2">Tempo de gravação</th>
-          </tr></thead><tbody>{history.map((ticket, index) => <tr key={`${ticket.name}-${index}`} className="border-t border-sagra-border/60">
-            <td className="break-words px-3 py-2">{ticket.name || "—"}</td><td className="px-3 py-2">{statusLabel(ticket.status)}</td>
-            <td className="whitespace-nowrap px-3 py-2">{duration(ticket, null)}</td>
-          </tr>)}</tbody></table></div>
-        )}
-      </section>
-
+function TicketDetails({ ticket, readAt }: { ticket: PrintqTicket; readAt: string | null }) {
+  return <section className="overflow-hidden rounded-lg border border-sagra-border bg-white">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sagra-border bg-slate-50 px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <h3 className="break-words text-sm font-semibold text-secondary-blue">{ticket.name || "Arquivo sem nome"}</h3>
+        <p className="mt-1 text-xs text-neutral-500">{ticket.paths.length} chapas · Máquina: {ticket.media || "—"} · Tempo de gravação: {duration(ticket, readAt)}</p>
+      </div>
+      <Status text={statusLabel(ticket.status)} />
     </div>
-  );
+    {ticket.paths.length === 0 ? <p className="p-4 text-sm text-neutral-500">Nenhuma chapa informada.</p> :
+      <div className="max-h-96 overflow-auto">
+        <table aria-label={`Chapas do trabalho ${ticket.name || "sem nome"}`} className="w-full text-left text-sm">
+          <thead className="sticky top-0 bg-slate-50 text-xs uppercase text-neutral-500"><tr>
+            <th className="px-4 py-2">Chapa</th><th className="px-4 py-2">Cor</th><th className="px-4 py-2">Status</th>
+          </tr></thead>
+          <tbody>{ticket.paths.map((path, index) => <tr key={`${path.name}-${index}`} className="border-t border-sagra-border/60">
+            <td className="break-words px-4 py-2">{path.name || "—"}</td>
+            <td className="px-4 py-2">{path.colour || "—"}</td>
+            <td className="px-4 py-2"><Status text={statusLabel(path.status)} /></td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+  </section>;
+}
+
+const headings = [labels.nr_os, labels.ano, labels.data_entrada, labels.produto,
+  labels.solicitante, labels.titulo, "STATUS", "Chapas gravadas", "Máquina", labels.prioridade, labels.data_entrega];
+
+export function GravacaoJobsTable({ orders, tickets, readAt = null, queueAvailable = true }: {
+  orders: OsSearchRow[];
+  tickets: PrintqTicket[];
+  readAt?: string | null;
+  queueAvailable?: boolean;
+}) {
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [search, setSearch] = useState("");
+  const detailsId = useId();
+  const rows = useMemo(() => buildGravacaoOrdens(orders, queueAvailable ? tickets : []), [orders, tickets, queueAvailable]);
+  const printingOrders = rows.filter((row) => row.status === "Em gravação");
+  const waitingPlates = rows.reduce((sum, row) => sum + row.tickets.reduce((count, ticket) =>
+    count + ticket.paths.filter((path) => path.status?.toLowerCase() === "ready").length, 0), 0);
+  const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const visible = rows.filter(({ os, maquina }) => normalize(`${os.nr_os} ${os.ano} ${os.produto ?? ""} ${os.solicitante ?? ""} ${os.titulo ?? ""} ${maquina}`).includes(normalize(search.trim())));
+  const toggle = (key: string) => setExpanded((previous) => {
+    const next = new Set(previous);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+
+  return <div className="space-y-4">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+      {[
+        ["Quantidade de OPs na fila", String(rows.length)],
+        ["Quantidade de chapas na fila", queueAvailable ? String(waitingPlates) : "—"],
+      ].map(([label, value]) => <div key={label} role="group" aria-label={label} className="rounded-lg border border-sagra-border bg-white px-4 py-3 shadow-sm">
+        <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">{label}</p>
+        <p className="mt-1 text-2xl font-semibold tabular-nums text-secondary-blue">{value}</p>
+      </div>)}
+      <div role="group" aria-label="Em gravação" className="min-w-0 rounded-lg border border-sagra-border bg-white px-4 py-3 shadow-sm sm:col-span-2">
+        <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">Em gravação</p>
+        {!queueAvailable ? <p className="mt-1 text-sm text-neutral-500">Não disponível</p> :
+          printingOrders.length === 0 ? <p className="mt-1 text-sm text-neutral-500">Nenhuma OS em gravação</p> :
+            <div className="mt-1 space-y-2">{printingOrders.map(({ os }) => <div key={`${os.ano}-${os.nr_os}`}>
+              <p className="text-2xl font-semibold tabular-nums text-secondary-blue">{os.nr_os < 5000 ? "OS" : "SP"} {os.nr_os}/{os.ano}</p>
+            </div>)}</div>}
+      </div>
+    </div>
+    <section className="overflow-hidden rounded-lg border border-sagra-border bg-white shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-sagra-border p-4">
+        <div><h2 className="font-semibold text-secondary-blue">Ordens de serviço em Gravação ({rows.length})</h2>
+          <p className="mt-1 text-xs text-neutral-500">Clique em uma OS para consultar os arquivos e as chapas. Inclui saídas parciais do setor.</p>
+        </div>
+        <label className="flex items-center gap-2 rounded-md border border-sagra-border px-3 py-2 text-sm focus-within:ring-2 focus-within:ring-primary-green">
+          <Search aria-hidden="true" className="size-4 text-neutral-400" />
+          <input aria-label="Buscar OS, produto, solicitante, título ou máquina" placeholder="Buscar nesta lista…" value={search} onChange={(event) => setSearch(event.target.value)} className="w-56 max-w-full bg-transparent outline-none" />
+        </label>
+      </div>
+      <div className="overflow-x-auto">
+        <table aria-label="Ordens de serviço em Gravação" className="w-full text-left text-sm">
+          <thead className="bg-slate-50 text-xs uppercase text-neutral-500"><tr>{headings.map((label) =>
+            <th key={label} scope="col" className="whitespace-nowrap px-3 py-3 font-semibold">{label}</th>)}</tr></thead>
+          <tbody>{visible.map(({ os, tickets: matched, status, gravadas, total, maquina }) => {
+            const key = `${os.ano}-${os.nr_os}`;
+            const isExpanded = expanded.has(key);
+            const panelId = `${detailsId}-${key}`;
+            return <Fragment key={key}>
+              <tr onClick={() => toggle(key)} className={cn("cursor-pointer border-t border-sagra-border/60 transition-colors hover:bg-blue-50/50", isExpanded && "bg-blue-50/60")}>
+                <td className="px-3 py-3 font-semibold tabular-nums text-secondary-blue">
+                  <button type="button" aria-label={`Chapas da OS ${os.nr_os}/${os.ano}`} aria-expanded={isExpanded} aria-controls={isExpanded ? panelId : undefined}
+                    onClick={(event) => { event.stopPropagation(); toggle(key); }} className="inline-flex items-center gap-2 rounded focus-visible:outline-2 focus-visible:outline-primary-green">
+                    <ChevronDown aria-hidden="true" className={cn("size-4 transition-transform", isExpanded && "rotate-180")} />{os.nr_os}
+                  </button>
+                </td>
+                <td className="px-3 py-3 tabular-nums">{os.ano}</td>
+                <td className="whitespace-nowrap px-3 py-3 tabular-nums">{formatDateBr(os.data_entrada) || "—"}</td>
+                <td className="min-w-32 px-3 py-3">{os.produto || "—"}</td>
+                <td className="min-w-40 px-3 py-3">{os.solicitante || "—"}</td>
+                <td className="min-w-56 px-3 py-3 font-medium">{os.titulo || "—"}</td>
+                <td className="px-3 py-3"><Status text={queueAvailable ? status : "Fila indisponível"} /></td>
+                <td className="whitespace-nowrap px-3 py-3 tabular-nums">{queueAvailable && matched.length ? `${gravadas} / ${total}` : "—"}</td>
+                <td className="px-3 py-3">{maquina}</td>
+                <td className="whitespace-nowrap px-3 py-3"><span className={cn("rounded px-1.5 py-0.5 text-xs",
+                  os.prioridade?.includes("Prometido") ? "bg-red-100 text-red-900" : os.prioridade?.includes("Solicitado") ? "bg-amber-100 text-amber-900" : "text-neutral-600")}>{os.prioridade || "—"}</span></td>
+                <td className="whitespace-nowrap px-3 py-3 tabular-nums">{formatDateBr(os.data_entrega) || "—"}</td>
+              </tr>
+              {isExpanded && <tr id={panelId} className="bg-slate-50"><td colSpan={headings.length} className="p-4">
+                <div className="space-y-3">
+                  <h3 className="text-sm font-semibold text-secondary-blue">Chapas da OS {os.nr_os}/{os.ano}</h3>
+                  {!queueAvailable ? <p className="text-sm text-amber-800">Aguarde uma leitura válida da fila para consultar as chapas.</p> :
+                    matched.length === 0 ? <p className="text-sm text-neutral-500">Nenhum arquivo com o número e o ano desta OS foi encontrado na fila PrintQ.</p> :
+                    matched.map((ticket) => <TicketDetails key={JSON.stringify([ticket.name, ticket.template, ticket.created_at])} ticket={ticket} readAt={readAt} />)}
+                </div>
+              </td></tr>}
+            </Fragment>;
+          })}</tbody>
+        </table>
+      </div>
+      {visible.length === 0 && <p className="p-8 text-center text-sm text-neutral-500">{rows.length ? "Nenhuma OS corresponde à busca." : "Nenhuma OS no setor Gravação."}</p>}
+    </section>
+  </div>;
 }

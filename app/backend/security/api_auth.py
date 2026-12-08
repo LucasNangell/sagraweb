@@ -2,7 +2,7 @@
 
 Autenticação/autorização da API — Fase B (sessão HttpOnly) + RBAC por IP.
 
-Sem fail-open: sem sessão válida ou IP não cadastrado → HTTP 403.
+As APIs internas exigem uma sessão válida e aplicam as permissões do usuário.
 
 """
 
@@ -20,6 +20,7 @@ from typing import Optional, Set, Tuple
 
 
 from fastapi import HTTPException, Request
+from starlette.requests import HTTPConnection
 
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -76,6 +77,8 @@ _PUBLIC_GET_EXACT: Set[str] = {
 }
 
 _PUBLIC_POST_EXACT: Set[str] = {
+    "/api/auth/activate/check",
+    "/api/auth/reset-password/check",
 
     "/api/access-request",
 
@@ -85,6 +88,7 @@ _PUBLIC_POST_EXACT: Set[str] = {
 
     "/api/auth/activate",
 
+    "/api/auth/password-email",
     "/api/auth/forgot-password",
 
     "/api/auth/reset-password",
@@ -148,83 +152,35 @@ _ADMIN_EXACT: Set[str] = {
 
 
 
-def _trusted_proxy_peers() -> set[str]:
-    from config_manager import config_manager
+def resolve_client_ip(request: HTTPConnection) -> str:
+    """Endereço ASGI, já resolvido pelo Uvicorn para proxies confiáveis."""
+    from ipaddress import IPv6Address, ip_address
 
-    master, local = _get_allowed_ips_config()
-    server_host = str(config_manager.get("server_host") or local or "10.1.1.73")
-    return {master, local, server_host, "127.0.0.1", "::1", "10.1.1.73", "10.120.2.11"}
-
-
-def _ips_from_forwarded_headers(request: Request) -> list[str]:
-    """Todos os IPs informados pelo Nginx (cadeia X-Forwarded-For + X-Real-IP)."""
-    found: list[str] = []
-    xff = (request.headers.get("x-forwarded-for") or "").strip()
-    if xff:
-        for part in xff.split(","):
-            ip = part.strip()
-            if ip and ip not in found:
-                found.append(ip)
-    x_real = (request.headers.get("x-real-ip") or "").strip()
-    if x_real and x_real not in found:
-        found.append(x_real)
-    return found
-
-
-def resolve_client_ip(request: Request) -> str:
-    """IP do cliente; atrás do Nginx/Cloudflare usa CF-Connecting-IP / X-Forwarded-For / X-Real-IP."""
-    # Cloudflare: IP real do visitante (evitar edge 104.x no primeiro hop do XFF).
-    cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
-    if cf_ip:
-        return cf_ip.split(",")[0].strip()
-
-    peer = request.client.host if request.client else "unknown"
-    forwarded = _ips_from_forwarded_headers(request)
-    trusted = _trusted_proxy_peers()
-
-    if peer in trusted or forwarded:
-        if forwarded:
-            return forwarded[0]
-        if peer in trusted:
-            return peer
-
-    if peer in ("127.0.0.1", "::1"):
-        if forwarded:
-            return forwarded[0]
-        if _is_development_mode():
-            dev_ip = os.getenv("SAGRA_DEV_CLIENT_IP", "").strip()
-            if dev_ip:
-                return dev_ip
-
-    return peer
+    try:
+        addr = ip_address(request.client.host if request.client else "")
+    except ValueError:
+        return "unknown"
+    if isinstance(addr, IPv6Address) and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return str(addr)
 
 
 def is_privileged_ip(ip: str) -> bool:
-    """MASTER (10.120.2.11), servidor local e loopback — acesso total."""
-    if not ip or ip == "unknown":
-        return False
+    """MASTER, servidor local e loopback são terminais administrativos."""
     master, local = _get_allowed_ips_config()
-    privileged = _trusted_proxy_peers() | {master, local}
-    if ip in privileged:
+    from config_manager import config_manager
+
+    server_host = str(config_manager.get("server_host") or local)
+    if ip in {master, local, server_host, "127.0.0.1", "::1"}:
         return True
-    if _is_development_mode():
-        dev_ip = os.getenv("SAGRA_DEV_CLIENT_IP", "").strip()
-        if dev_ip and ip == dev_ip:
-            return True
-    return False
+    return _is_development_mode() and ip == os.getenv("SAGRA_DEV_CLIENT_IP", "").strip()
 
 
 def is_privileged_request(request: Request) -> bool:
-    """True se qualquer IP da requisição (incl. X-Forwarded-For) for MASTER/servidor."""
-    candidates = [resolve_client_ip(request)]
-    candidates.extend(_ips_from_forwarded_headers(request))
-    peer = request.client.host if request.client else ""
-    if peer:
-        candidates.append(peer)
-    return any(is_privileged_ip(ip) for ip in candidates)
+    from security.public_access import is_local_login_request
 
-
-
+    client_ip = resolve_client_ip(request)
+    return is_local_login_request(request, client_ip) and is_privileged_ip(client_ip)
 
 
 def _get_allowed_ips_config():
@@ -476,12 +432,9 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
 
         from security.painel_access import (
             allow_painel_anonymous_api,
-            resolve_permissions_for_api,
-            should_skip_session_ip_binding,
         )
         from security.session_auth import (
             get_cliente_session_from_request,
-            get_session_from_request,
             is_cliente_session,
         )
 
@@ -539,58 +492,24 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
                 SESSION_ERROR_INVALID,
             )
 
-        from security.public_access import should_use_user_permissions
+        from security.public_access import AUTH_MODE_LOCAL, staff_session_matches_origin
 
-        use_user_perms = should_use_user_permissions(request, session)
+        from security.letreiro_service import (
+            AUTH_MODE_LETREIRO,
+            is_letreiro_api_route,
+            is_letreiro_session,
+            letreiro_service_permissions,
+        )
 
-        # Produção: IP da sessão deve coincidir (exceto painel e login password via internet)
-        if (
-            not _is_development_mode()
-            and not use_user_perms
-            and session.ip != client_ip
-            and not should_skip_session_ip_binding(api_path, method)
-        ):
-            logger.warning(
-                "API 403: IP da sessão (%s) != IP atual (%s) path=%s",
-                session.ip,
-                client_ip,
-                path,
-            )
-            # #region agent log
-            try:
-                import json as _json, time as _time
-                from pathlib import Path as _Path
-                _log = _Path(__file__).resolve().parents[3] / "debug-68f609.log"
-                _log.open("a", encoding="utf-8").write(
-                    _json.dumps(
-                        {
-                            "sessionId": "68f609",
-                            "hypothesisId": "A",
-                            "location": "api_auth.py:ip_mismatch",
-                            "message": "API 403 IP divergente",
-                            "data": {
-                                "path": path,
-                                "api_path": api_path,
-                                "method": method,
-                                "session_ip": session.ip,
-                                "client_ip": client_ip,
-                                "auth_mode": session.auth_mode,
-                                "skip_ip": should_skip_session_ip_binding(
-                                    api_path, method
-                                ),
-                            },
-                            "timestamp": int(_time.time() * 1000),
-                        }
-                    )
-                    + "\n"
+        if not staff_session_matches_origin(request, session, client_ip):
+            if session.auth_mode in (AUTH_MODE_LOCAL, AUTH_MODE_LETREIRO) and session.ip != client_ip:
+                return _forbidden(
+                    "O endereço IP do computador mudou. Faça login novamente.",
+                    SESSION_ERROR_IP_MISMATCH,
                 )
-            except Exception:
-                pass
-            # #endregion
             return _forbidden(
-                "Sessão inválida para este terminal (o endereço IP do computador mudou). "
-                "Faça login novamente.",
-                SESSION_ERROR_IP_MISMATCH,
+                "Sessão inválida para este acesso. Faça login novamente.",
+                SESSION_ERROR_INVALID,
             )
 
         if api_path.startswith("/api/sync/"):
@@ -619,6 +538,32 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
 
 
 
+        from security.user_permissions import has_any_user_permission, resolve_effective_permissions
+
+        if is_letreiro_session(session):
+            if not is_letreiro_api_route(api_path, method):
+                logger.warning("API 403: sessão do Letreiro fora do escopo ip=%s path=%s", client_ip, path)
+                return _forbidden("A sessão do Letreiro não dá acesso a esta função.")
+            request.state.sagra_session = session
+            request.state.sagra_permissions = letreiro_service_permissions(client_ip)
+            response = await call_next(request)
+            _maybe_refresh_session(response, session)
+            return response
+
+        perms = resolve_effective_permissions(request, session)
+
+        if perms is None:
+            logger.warning(
+                "API 403: sem permissão ponto=%s ip=%s path=%s",
+                session.ponto,
+                session.ip,
+                path,
+            )
+            return _forbidden("Sessão inválida ou conta desativada.", SESSION_ERROR_INVALID)
+
+        request.state.sagra_session = session
+        request.state.sagra_permissions = perms
+
         if _is_admin_api(api_path):
 
             if not is_master_client(request):
@@ -633,27 +578,8 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
 
 
 
-        from security.user_permissions import resolve_effective_permissions
-
-        perms = resolve_effective_permissions(
-            request,
-            session,
-            path=api_path,
-            method=method,
-            get_client_permissions=get_client_permissions,
-        )
-
-        if perms is None:
-            logger.warning(
-                "API 403: sem permissão ponto=%s ip=%s path=%s",
-                session.ponto,
-                session.ip,
-                path,
-            )
-            return _forbidden("Acesso não autorizado para esta API.")
-
-        request.state.sagra_session = session
-        request.state.sagra_permissions = perms
+        if api_path != "/api/permissions" and not has_any_user_permission(perms):
+            return _forbidden("Sua conta não tem permissões de acesso ao sistema.")
 
         from configuracoes_permissions import configuration_api_tabs, has_configuration_access
         config_tabs = configuration_api_tabs(api_path, method)

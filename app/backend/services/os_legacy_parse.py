@@ -383,6 +383,15 @@ def lote_cores_value(lote: Dict[str, Any]) -> str:
 # DescAcabamento
 # ---------------------------------------------------------------------------
 
+def acabamento_text_key(text: Any) -> str:
+    """
+    Chave de um item de acabamento. Ignora parênteses: a descrição antes saía como
+    "Lombada (12 mm)" e agora sai como "Lombada 12 mm" — os dois são o mesmo item,
+    então o texto já gravado no Access não é reescrito só por causa do formato.
+    """
+    return norm_key(re.sub(r"[()]", " ", str(text or "")))
+
+
 def acabamento_line_key(line: str, known_labels: Sequence[str] = ()) -> Tuple[Optional[str], str]:
     """(rótulo do componente ou None, chave do item) de uma linha do DescAcabamento."""
     hit = _match_label(line, known_labels)
@@ -392,9 +401,9 @@ def acabamento_line_key(line: str, known_labels: Sequence[str] = ()) -> Tuple[Op
             return hit.label, ""
         sep = re.match(r"^\s*(?:[-•*]\s*)?[^:\-–]+?\s*[:\-–]", line)
         if sep or hit.tipo is None:
-            return hit.label, norm_key(_BULLET_RE.sub("", hit.value))
+            return hit.label, acabamento_text_key(_BULLET_RE.sub("", hit.value))
     body = _BULLET_RE.sub("", line, count=1)
-    return None, norm_key(body)
+    return None, acabamento_text_key(body)
 
 
 @dataclass

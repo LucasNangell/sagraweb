@@ -70,14 +70,9 @@ def require_configuration_access(request: Request, session: SessionData, *tabs: 
     from fastapi import HTTPException
     from security.api_auth import is_master_client
     from security.user_permissions import resolve_effective_permissions
-    from routers.ip_admin_routes import get_client_permissions
-
     if is_master_client(request):
         return session
-    perms = resolve_effective_permissions(
-        request, session, path="/admin/configuracoes", method="GET",
-        get_client_permissions=get_client_permissions,
-    )
+    perms = resolve_effective_permissions(request, session)
     if not has_configuration_access(perms, *tabs):
         raise HTTPException(403, "Sem permissão para esta seção de configurações.")
     return session

@@ -62,6 +62,31 @@ describe("TerminalDrawer", () => {
     expect(mutations.add).not.toHaveBeenCalled();
   });
 
+  it("mantém o foco nos campos de IP e descrição durante a digitação", () => {
+    wrap(
+      <TerminalDrawer
+        mode="create"
+        allTerminals={[]}
+        groups={[]}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const ipInput = screen.getByLabelText(/Endereço IP/);
+    ipInput.focus();
+    fireEvent.change(ipInput, { target: { value: "1" } });
+    expect(ipInput).toHaveFocus();
+    fireEvent.change(ipInput, { target: { value: "19" } });
+    expect(ipInput).toHaveFocus();
+
+    const descriptionInput = screen.getByLabelText(/Descrição/);
+    descriptionInput.focus();
+    fireEvent.change(descriptionInput, { target: { value: "R" } });
+    expect(descriptionInput).toHaveFocus();
+    fireEvent.change(descriptionInput, { target: { value: "Recepção" } });
+    expect(descriptionInput).toHaveFocus();
+  });
+
   it("aprovar solicitação cadastra com padrões, vincula usuário e remove a solicitação", async () => {
     const onClose = vi.fn();
     wrap(

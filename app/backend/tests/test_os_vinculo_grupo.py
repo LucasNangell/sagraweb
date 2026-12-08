@@ -53,11 +53,21 @@ def test_andamento_matches_any_casefold():
     assert andamento_matches_any("Entregue", "SEFOC", andamentos) is None
 
 
-def test_replace_grupo_andamentos_rejects_empty():
+def test_replace_grupo_andamentos_accepts_empty():
     from services.os_vinculo_grupo_service import replace_grupo_andamentos
 
-    with pytest.raises(ValueError, match="ao menos um andamento"):
-        replace_grupo_andamentos(1, [])
+    cursor = MagicMock()
+    assert replace_grupo_andamentos(1, [], cursor=cursor) == []
+    assert cursor.execute.call_args_list[-1].args[1] == ("", "", 1)
+
+
+def test_create_grupo_without_andamentos():
+    from services.os_vinculo_grupo_service import create_grupo
+
+    cursor = MagicMock()
+    cursor.lastrowid = 7
+    assert create_grupo(cursor=cursor) == 7
+    assert cursor.execute.call_args.args[1] == ("", "", None)
 
 
 @patch("services.os_vinculo_grupo_service.db")

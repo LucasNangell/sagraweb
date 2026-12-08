@@ -134,7 +134,6 @@ class TestRemoteMaster:
         perms = resolve_effective_permissions(
             request,
             session,
-            get_client_permissions=lambda _ip: None,
         )
         assert perms is not None
         assert perms["sb_admin_ips"] is True
@@ -200,12 +199,7 @@ class TestPublicUserPermissionsOverride:
             }
         )
 
-        generous_ip = {"ip": "203.0.113.90", "sb_inicio": True, "sb_admin_ips": True}
-        perms = resolve_effective_permissions(
-            request,
-            session,
-            get_client_permissions=lambda _ip: generous_ip,
-        )
+        perms = resolve_effective_permissions(request, session)
         assert perms is not None
         assert perms["sb_inicio"] is False
         assert perms["sb_admin_ips"] is False
@@ -247,17 +241,7 @@ class TestPublicUserPermissionsOverride:
             }
         )
 
-        ip_with_admin = {
-            "ip": "203.0.113.91",
-            "sb_inicio": False,
-            "sb_analise": False,
-            "sb_admin_ips": True,
-        }
-        perms = resolve_effective_permissions(
-            request,
-            session,
-            get_client_permissions=lambda _ip: ip_with_admin,
-        )
+        perms = resolve_effective_permissions(request, session)
         assert perms is not None
         assert perms["sb_inicio"] is True
         assert perms["sb_analise"] is True

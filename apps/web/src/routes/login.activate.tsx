@@ -4,7 +4,7 @@ import { CheckCircle2, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 
-import { activateAccount, checkActivationToken } from "@/features/auth/api";
+import { activateAccount, checkActivationToken, readPasswordLinkToken } from "@/features/auth/api";
 import {
   activateSchema,
   type ActivateFormValues,
@@ -18,7 +18,7 @@ export const Route = createFileRoute("/login/activate")({
 });
 
 function ActivatePage() {
-  const { token } = Route.useSearch();
+  const token = readPasswordLinkToken(Route.useSearch().token);
   const navigate = useNavigate();
   const [checking, setChecking] = useState(true);
   const [checkError, setCheckError] = useState<string | null>(null);

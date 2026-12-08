@@ -12,7 +12,7 @@ from typing import Deque, Dict, Tuple
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from security.api_auth import resolve_client_ip
+from security.api_auth import _normalize_api_middleware_path, resolve_client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 _RATE_RULES: dict[tuple[str, str], tuple[int, int]] = {
     ("POST", "/api/auth/login"): (10, 900),
     ("POST", "/api/auth/session"): (20, 900),
+    ("POST", "/api/auth/password-email"): (15, 900),
     ("POST", "/api/auth/forgot-password"): (5, 3600),
     ("POST", "/api/auth/reset-password"): (10, 3600),
     ("POST", "/api/auth/activate"): (10, 3600),
@@ -28,7 +29,6 @@ _RATE_RULES: dict[tuple[str, str], tuple[int, int]] = {
     ("POST", "/api/auth/cliente/login"): (10, 900),
     ("POST", "/api/auth/cliente/activate"): (10, 3600),
     ("GET", "/api/auth/cliente/activate/check"): (30, 900),
-    ("POST", "/api/users/identify"): (20, 900),
 }
 
 # (method, path_regex, bucket_alias, (max_requests, window_seconds))
@@ -65,7 +65,11 @@ def check_rate_limit(request: Request) -> JSONResponse | None:
         return None
 
     method = request.method.upper()
-    path = _normalize_path(request.url.path)
+    path = _normalize_api_middleware_path(_normalize_path(request.url.path))
+    if path == "/api/users/identify":
+        path = "/api/auth/session"
+    if method == "POST" and path in {"/api/auth/activate/check", "/api/auth/reset-password/check"}:
+        method = "GET"  # Os clientes legados compartilham o mesmo limite.
     rule = _RATE_RULES.get((method, path))
     bucket_path = path
     if rule is None:

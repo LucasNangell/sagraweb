@@ -130,13 +130,13 @@ const TAB_META: Record<
   custos: {
     label: "Custos",
     description:
-      "Cadastro de funções da gráfica e custo de mão de obra (custo mensal → custo/hora automático).",
+      "Mão de obra (custo mensal → custo/hora) e matéria-prima: preços dos insumos e vínculos de papel e acabamento usados no orçamento.",
     icon: <Wallet className="size-3.5" aria-hidden />,
   },
   orcamento: {
     label: "Orçamento",
     description:
-      "Alíquotas, cliques, formatos e textos do ofício usados no cálculo Digital/Offset. Preços de material vêm do estoque.",
+      "Alíquotas, cliques, formatos e textos do ofício usados no cálculo Digital/Offset. Preços de material e vínculos ficam na aba Custos.",
     icon: <Calculator className="size-3.5" aria-hidden />,
   },
   paineis_setor: {
@@ -159,9 +159,15 @@ const TAB_META: Record<
   },
 };
 
-export function ConfiguracoesPage() {
+function isConfigTab(value: string | undefined): value is ConfigTab {
+  return Boolean(value) && Object.prototype.hasOwnProperty.call(TAB_META, value as string);
+}
+
+export function ConfiguracoesPage({ initialTab }: { initialTab?: string } = {}) {
   const permissions = useAuthStore((state) => state.permissions);
-  const [selectedTab, setActiveTab] = useState<ConfigTab>("analise");
+  const [selectedTab, setActiveTab] = useState<ConfigTab>(() =>
+    isConfigTab(initialTab) ? initialTab : "analise",
+  );
   const [openedTabs, setOpenedTabs] = useState<ConfigTab[]>([]);
   const allowedTabs = (Object.keys(TAB_META) as ConfigTab[]).filter(
     (tab) => hasPermission(permissions, "sb_admin_configuracoes") &&

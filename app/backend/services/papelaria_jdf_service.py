@@ -17,6 +17,15 @@ _EXPORT_FEATURE = "resultexport ExportPDF_Sefoc"
 _ROOT_EXPORT_FEATURE = f"{_EXPORT_FEATURE} resultexport@Export ExportPDF_Sefoc"
 
 
+# Sufixo do Order Number (@JobID) enviado ao Apogee: 2026 -> 2026_SP.
+JDF_ORDER_SUFFIX = "_SP"
+
+
+def build_jdf_order_number(ano: int) -> str:
+    """Order Number do Apogee (@JobID): ``{ano}_SP`` (ex.: 2026_SP)."""
+    return f"{int(ano)}{JDF_ORDER_SUFFIX}"
+
+
 def mm_to_pt(mm: float) -> float:
     return float(mm) * MM_TO_PT
 
@@ -147,6 +156,26 @@ def ensure_os_prefixed_name(text: str, nro: int) -> str:
     if not rest:
         return num
     return f"{num}-{rest}"
+
+
+def build_jdf_job_name(nro: int, lote_nros: list[int] | None = None) -> str:
+    """
+    Job Name (@DescriptiveName) do Apogee.
+
+    OS avulsa: ``06151``. Juntada: todos os números do lote, na ordem do lote
+    (mesma do PDF de marcas), separados por "-": ``05621-05874-05962-06023``.
+    """
+    nums: list[str] = []
+    for n in lote_nros or []:
+        try:
+            val = int(n)
+        except (TypeError, ValueError):
+            continue
+        if val > 0:
+            fmt = format_os_number(val)
+            if fmt not in nums:
+                nums.append(fmt)
+    return "-".join(nums) if nums else format_os_number(nro)
 
 
 def build_jdf_filename(*, ano: int, nro: int, folder_basename: str) -> str:
@@ -410,12 +439,13 @@ def build_apogee_jdf_xml(
     page_h_mm: float,
     agent_version: str = "1.0",
     timestamp: datetime | None = None,
+    lote_nros: list[int] | None = None,
 ) -> str:
     """
     Monta XML JDF no padrão Apogee (Product + PrePress step&repeat).
 
     Base Attribute Map "MIS Export" (raiz):
-      Order Number     -> @JobID
+      Order Number     -> @JobID ({ano}_SP)
       Job Name         -> @DescriptiveName
       Job Description  -> GeneralID[@IDUsage='JobDescription']
       Order Description-> GeneralID[@IDUsage='ExportFolder']
@@ -436,8 +466,9 @@ def build_apogee_jdf_xml(
         )
 
     nro5 = format_os_number(nro)
-    # Job Name / JobPartID: sempre 5 dígitos (ex.: 06227).
-    job_name = nro5
+    # JobPartID: sempre a âncora com 5 dígitos (ex.: 06227).
+    # Job Name: âncora, ou todos os números do lote na juntada.
+    job_name = build_jdf_job_name(nro, lote_nros)
     root_id = f"ROOT_{nro5}"
     ts = timestamp or datetime.now(timezone(timedelta(hours=-3)))
     ts_str = ts.strftime("%Y-%m-%dT%H:%M:%S%z")
@@ -522,7 +553,7 @@ def build_apogee_jdf_xml(
     user_name_esc = escape(
         strip_leading_os_number(base_pdf_user_name, nro) or base_pdf_user_name
     )
-    job_id = str(int(ano))
+    job_id = build_jdf_order_number(ano)
     job_part = nro5
     root_features = escape(_named_features(root=True))
     imp_features = escape(_named_features(root=False))
@@ -767,6 +798,7 @@ def build_apogee_passthrough_jdf_xml(
     n_pages: int,
     agent_version: str = "1.0",
     timestamp: datetime | None = None,
+    lote_nros: list[int] | None = None,
 ) -> str:
     """
     Ticket Apogee para Hot Ticket com «Apogee Impose».
@@ -776,7 +808,7 @@ def build_apogee_passthrough_jdf_xml(
     Hot Ticket. Só o .jdf vai ao hotfolder; FileSpec aponta o PDF na Sefoc.
     """
     nro5 = format_os_number(nro)
-    job_name = nro5
+    job_name = build_jdf_job_name(nro, lote_nros)
     root_id = f"ROOT_{nro5}"
     ts = timestamp or datetime.now(timezone(timedelta(hours=-3)))
     ts_str = ts.strftime("%Y-%m-%dT%H:%M:%S%z")
@@ -807,7 +839,7 @@ def build_apogee_passthrough_jdf_xml(
     user_name_esc = escape(
         strip_leading_os_number(base_pdf_user_name, nro) or base_pdf_user_name
     )
-    job_id = str(int(ano))
+    job_id = build_jdf_order_number(ano)
     job_part = nro5
     # Declara Imposition para o Hot Ticket aplicar «Apogee Impose».
     # Sem Layout/ImpositionPreparation no JDF (template fica no Hot Ticket).

@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { createSession, loginWithPassword } from "@/features/auth/api";
 import { useAuthStore } from "@/features/auth/authStore";
+import { PasswordHelpLinks } from "@/features/auth/PasswordHelpLinks";
 import {
   completeReauthentication,
   recoverSession,
@@ -66,7 +67,7 @@ function SessionExpiredDialog() {
     try {
       const renewed = isPasswordMode
         ? await loginWithPassword(login.trim(), password)
-        : await createSession(user.ponto, user.nome, password.trim() || undefined);
+        : await createSession(user.ponto, user.nome, password || undefined);
       await completeReauthentication(renewed);
     } catch (err) {
       setError(
@@ -146,6 +147,7 @@ function SessionExpiredDialog() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
+            <PasswordHelpLinks ponto={user?.ponto ? String(user.ponto) : undefined} />
           </div>
 
           {error ? (

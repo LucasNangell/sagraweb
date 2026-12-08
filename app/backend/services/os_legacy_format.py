@@ -121,14 +121,14 @@ def _unique(values: Iterable[str], key=norm_key) -> List[str]:
 
 
 def format_acabamento_label(item: Dict[str, Any]) -> str:
-    """Igual a ``formatAcabamentoLabel`` do frontend."""
+    """Igual a ``formatAcabamentoLabel`` do frontend: a descrição segue o nome ("Orelhas 30mm")."""
     base = str(item.get("label") or "").strip()
     variacao = str(item.get("variacao_label") or "").strip()
     name = base or variacao
     if base and variacao:
         name = variacao if base.lower() in variacao.lower() else f"{base} {variacao}"
     obs = str(item.get("obs") or "").strip()
-    return f"{name} ({obs})" if obs else name
+    return f"{name} {obs}" if obs else name
 
 
 def _acabamento_identity(item: Dict[str, Any]) -> str:
@@ -213,6 +213,8 @@ def _desc_acabamento_lines(spec: Dict[str, Any]) -> List[str]:
     gerais = spec["acabamentosGerais"]
     lines: List[str] = []
     gerais_ids = set()
+    do_produto: List[str] = []
+    texto_livre: List[str] = []
     for item in gerais:
         text = format_acabamento_label(item)
         if not text:
@@ -220,9 +222,9 @@ def _desc_acabamento_lines(spec: Dict[str, Any]) -> List[str]:
         gerais_ids.add(_acabamento_identity(item))
         if item.get("catalog_id") is None:
             # Texto livre (memo do Access ou digitado na tela): literal, com as linhas como estão.
-            lines.append(CRLF.join(split_memo_lines(text)))
+            texto_livre.append(CRLF.join(split_memo_lines(text)))
         else:
-            lines.append(f"- {text}")
+            do_produto.append(f"- {text}")
     nomeados = [c for c in comps if not _is_generico(c)]
     prefixar = len(nomeados) > 1
     for comp in comps:
@@ -243,6 +245,9 @@ def _desc_acabamento_lines(spec: Dict[str, Any]) -> List[str]:
                 lines.append(f"- {label}: {text}")
             else:
                 lines.append(f"- {text}")
+    # Ordem: componentes (como na lista), produto como um todo, texto já existente no banco.
+    lines.extend(do_produto)
+    lines.extend(texto_livre)
     return _unique(lines, key=lambda ln: norm_key(ln.lstrip("-•* ")))
 
 

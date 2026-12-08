@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class SessionCreateRequest(BaseModel):
     ponto: int | str = Field(..., description="Número do ponto (apenas dígitos)")
-    nome: str | None = Field(None, description="Nome do usuário (obrigatório se ainda não cadastrado)")
+    nome: str | None = Field(None, description="Campo de compatibilidade com clientes antigos")
     password: str | None = Field(
         None,
+        max_length=128,
         description="Senha exigida na intranet quando o IP não está cadastrado para o usuário",
     )
 
@@ -44,8 +45,18 @@ class ActivateAccountRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
 
 
-class ForgotPasswordRequest(BaseModel):
-    email: str = Field(..., min_length=3, max_length=255)
+class PasswordEmailLookupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ponto: int = Field(..., strict=True, gt=0, le=2_147_483_647)
+
+
+class ForgotPasswordRequest(PasswordEmailLookupRequest):
+    confirmation: str = Field(..., pattern=r"^\d{1,12}\.[0-9a-f]{64}$")
+
+
+class PasswordTokenCheckRequest(BaseModel):
+    token: str = Field(..., min_length=10, max_length=128)
 
 
 class ResetPasswordRequest(BaseModel):

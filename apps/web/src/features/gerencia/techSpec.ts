@@ -10,6 +10,8 @@ export interface TechSpecAcabamento {
   variacao_id?: number;
   variacao_label?: string;
   obs?: string;
+  /** Incluído pelo sistema (lombada do miolo > 80 pg); a medida acompanha as especificações. */
+  auto?: boolean;
 }
 
 export interface TechSpecLote {
@@ -25,6 +27,11 @@ export interface TechSpecLote {
   frente_verso: boolean;
   /** Vazio = herda o formato da OS. */
   formato?: string;
+  /**
+   * Páginas do componente a que a variação se aplica ("1-4, 9").
+   * Vazio = todas. Só Web/MySQL: o Access não tem campo para ela.
+   */
+  faixa_paginas?: string;
   acabamentos: TechSpecAcabamento[];
 }
 
@@ -808,6 +815,9 @@ function normalizeLote(
     ...(typeof l.formato === "string" && l.formato.trim()
       ? { formato: l.formato.trim() }
       : {}),
+    ...(typeof l.faixa_paginas === "string" && l.faixa_paginas.trim()
+      ? { faixa_paginas: l.faixa_paginas.trim() }
+      : {}),
     acabamentos: (rawAcab ?? []).map(normalizeAcabamento).filter((item): item is TechSpecAcabamento => item != null),
   };
   const impressao = inferImpressaoFromLote(base, options);
@@ -836,6 +846,7 @@ function normalizeAcabamento(
     variacao_id: item.variacao_id,
     variacao_label: variacaoLabel || undefined,
     obs: obs || undefined,
+    ...(item.auto ? { auto: true } : {}),
   };
 }
 
@@ -972,6 +983,25 @@ export function classifyCoresKind(cores: string): "PB" | "COLOR" | null {
   return null;
 }
 
+export type CorCota = "PRETO" | "SEM_TINTA" | "MULTI" | "ESPECIAL";
+
+/** Classificação exclusiva da cota; mantém a classificação legada de impressão. */
+export function classificarCorCota(texto: string | null | undefined): CorCota | null {
+  const text = (texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toUpperCase();
+  if (!text || text === "DIVERSAS" || text === "DIVERSOS") return null;
+  const parsed = parseImpressao(text);
+  const nome = text.replace(/\d\s*[xX×/]\s*\d/g, "").trim();
+  // P/B é uma única tinta; as demais combinações de nomes são múltiplas tintas.
+  if (
+    (parsed && Math.max(parsed.frente, parsed.verso) >= 2) ||
+    /[+/]/.test(nome.replace(/P\/B/g, "PB")) ||
+    /POLIC|CMYK|DUAS\s+CORES|COLOR/.test(text) || text === "COR"
+  ) return "MULTI";
+  if (/RELEV|SEM\s+COR/.test(text) || nome === "BRANCO" || nome === "EM BRANCO") return "SEM_TINTA";
+  if (["PRETO", "PB", "P/B"].includes(nome) || (parsed && !nome)) return "PRETO";
+  return "ESPECIAL";
+}
+
 export function calculateTotalPagesFromTechSpec(spec: TechSpec): number {
   return spec.componentes.reduce(
     (sum, comp) =>
@@ -1061,11 +1091,9 @@ export function computeComponentCalcs(spec: TechSpec): ComponenteCalcResumo[] {
 
 type CotaCorBucket = "COLOR" | "PB" | "outras";
 
-function impressaoSideKind(cores: number): CotaCorBucket | null {
+function impressaoSideKind(cores: number, tintaEspecial: boolean): CotaCorBucket | null {
   if (cores <= 0) return null;
-  if (cores >= 4) return "COLOR";
-  if (cores === 1) return "PB";
-  return "outras";
+  return cores >= 2 || tintaEspecial ? "COLOR" : "PB";
 }
 
 function addCotaBucket(
@@ -1088,14 +1116,18 @@ function allocateLoteCotaPages(
     parseImpressao(lote.impressao) ||
     parseImpressao(lote.cores_link) ||
     parseImpressao(lote.cores_desc);
+  const cores = lote.cores_link?.trim() || lote.cores_desc?.trim() || "";
+  const kind = classificarCorCota(cores);
+  const nome = cores.replace(/\d\s*[xX×/]\s*\d/g, "").trim();
+  const tintaEspecial = Boolean(nome) && (kind === "ESPECIAL" || kind === "MULTI");
 
   if (parsed) {
-    const frenteKind = impressaoSideKind(parsed.frente);
+    const frenteKind = impressaoSideKind(parsed.frente, tintaEspecial);
     if (parsed.verso === 0) {
       addCotaBucket(acc, frenteKind, pages);
       return;
     }
-    const versoKind = impressaoSideKind(parsed.verso);
+    const versoKind = impressaoSideKind(parsed.verso, tintaEspecial);
     if (frenteKind === versoKind) {
       addCotaBucket(acc, frenteKind, pages);
       return;
@@ -1105,12 +1137,8 @@ function allocateLoteCotaPages(
     return;
   }
 
-  const kind =
-    classifyCoresKind(lote.impressao || "") ||
-    classifyCoresKind(lote.cores_link) ||
-    classifyCoresKind(lote.cores_desc);
-  if (kind === "PB") acc.pb += pages;
-  else if (kind === "COLOR") acc.color += pages;
+  if (kind === "PRETO" || kind === "SEM_TINTA") acc.pb += pages;
+  else if (kind === "ESPECIAL" || kind === "MULTI") acc.color += pages;
   else acc.outras += pages;
 }
 
@@ -1264,7 +1292,8 @@ export function formatAcabamentoLabel(item: TechSpecAcabamento): string {
       : `${base} ${variacao}`;
   }
   const obs = (item.obs || "").trim();
-  return obs ? `${name} (${obs})` : name;
+  // Descrição segue o nome, como no Access: "Orelhas 30mm", "Laminação Fosca Frente".
+  return obs ? `${name} ${obs}` : name;
 }
 
 export function collectComponenteAcabamentos(
@@ -1306,19 +1335,23 @@ function memoBlock(text: string): string {
 /**
  * Monta DescAcabamento no padrão do Access (lista "- item"), espelhando
  * `_desc_acabamento_lines` em app/backend/services/os_legacy_format.py:
- * gerais primeiro (texto livre fica literal); depois os de cada componente,
- * com prefixo "Componente:" só quando há mais de um componente nomeado.
+ * primeiro os de cada componente, na ordem da lista (prefixo "Componente:" só
+ * quando há mais de um componente nomeado); depois os do produto como um todo;
+ * por último o texto livre já existente no banco (literal).
  * Gerais nunca se repetem por componente.
  */
 export function buildDescAcabamentoFromTechSpec(spec: TechSpec): string {
   const safe = ensureTechSpecIntegrity(spec);
   const lines: string[] = [];
   const geraisIds = new Set<string>();
+  const doProduto: string[] = [];
+  const textoLivre: string[] = [];
   for (const item of safe.acabamentosGerais ?? []) {
     const text = formatAcabamentoLabel(item);
     if (!text) continue;
     geraisIds.add(acabamentoIdentity(item));
-    lines.push(item.catalog_id == null ? memoBlock(text) : `- ${text}`);
+    if (item.catalog_id == null) textoLivre.push(memoBlock(text));
+    else doProduto.push(`- ${text}`);
   }
   const nomeados = safe.componentes.filter((c) => !isGenericoComponente(c));
   const prefixar = nomeados.length > 1;
@@ -1338,6 +1371,8 @@ export function buildDescAcabamentoFromTechSpec(spec: TechSpec): string {
       lines.push(prefixar && !isGenericoComponente(comp) ? `- ${label}: ${text}` : `- ${text}`);
     }
   }
+  // Ordem: componentes (como na lista), produto como um todo, texto já existente no banco.
+  lines.push(...doProduto, ...textoLivre);
   const out: string[] = [];
   const keys = new Set<string>();
   for (const ln of lines) {

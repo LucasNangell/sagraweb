@@ -31,6 +31,7 @@ from services.os_legacy_parse import (
     CRLF,
     LegacyCatalogs,
     acabamento_line_key,
+    acabamento_text_key,
     is_diversos,
     load_legacy_catalogs,
     norm_key,
@@ -266,8 +267,8 @@ def _merge_acabamentos(spec: Dict[str, Any], memo: Any) -> None:
     def _keep(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         kept = []
         for item in items or []:
-            key = norm_key(format_acabamento_label(item))
-            linhas = [norm_key(ln.lstrip("-•* ")) for ln in split_memo_lines(format_acabamento_label(item))]
+            key = acabamento_text_key(format_acabamento_label(item))
+            linhas = [acabamento_text_key(ln.lstrip("-•* ")) for ln in split_memo_lines(format_acabamento_label(item))]
             if key in access_keys or (len(linhas) > 1 and all(k in access_keys for k in linhas if k)):
                 kept.append(item)
                 usados.update(linhas or [key])

@@ -29,6 +29,9 @@ import {
   ConfigSectionHeader,
   ConfigSubsection,
 } from "./ConfigSectionLayout";
+import { AcabamentoVinculosPanel } from "./materia-prima/AcabamentoVinculosPanel";
+import { InsumosPanel } from "./materia-prima/InsumosPanel";
+import { PapelVinculosPanel } from "./materia-prima/PapelVinculosPanel";
 import { toast } from "@/components/ui/toastStore";
 
 const QUERY_KEY = ["admin", "custos-funcoes"] as const;
@@ -208,7 +211,7 @@ export function CustosSettingsSection() {
       <ConfigSectionHeader
         icon={<Users className="size-4" aria-hidden />}
         title="Custos operacionais"
-        description="Cadastre funções da gráfica, o efetivo e o custo mensal. O custo/hora (mensal ÷ 176 h) entra no orçamento por etapa; gerente e mecânico são overhead da estrutura."
+        description="Mão de obra e matéria-prima do orçamento. Funções: custo mensal → custo/hora por etapa (gerente e mecânico são overhead). Matéria-prima: preço dos insumos e o vínculo de cada papel e acabamento de Detalhes Técnicos ao insumo que ele consome."
       />
       <ConfigSectionBody>
         <ConfigSubsection tone="highlight" title="Funções (mão de obra)">
@@ -478,6 +481,12 @@ export function CustosSettingsSection() {
             )}
           </div>
         ) : null}
+
+        <div className="mt-6 space-y-4">
+          <InsumosPanel />
+          <PapelVinculosPanel />
+          <AcabamentoVinculosPanel />
+        </div>
       </ConfigSectionBody>
     </ConfigSection>
   );

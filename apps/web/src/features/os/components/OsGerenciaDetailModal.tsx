@@ -14,7 +14,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import "./osGerenciaMachineHighlight.css";
 
 import { fetchOsVinculos, type SaveOsResponse } from "@/api/os";
 import { useOsPathMutation } from "@/api/hooks/useOsPath";
@@ -97,6 +98,10 @@ interface OsGerenciaDetailModalProps {
   row: OsSearchRow | null;
   open: boolean;
   onClose: () => void;
+  onNovaOsCriada?: (row: OsSearchRow) => void;
+  initialSection?: GerenciaSectionId;
+  highlightMaquinas?: boolean;
+  startEditing?: boolean;
 }
 
 const EXISTING_MODE: OsGerenciaModalMode = { kind: "existing" };
@@ -105,6 +110,10 @@ export function OsGerenciaDetailModal({
   row,
   open,
   onClose,
+  onNovaOsCriada,
+  initialSection = "solicitante",
+  highlightMaquinas = false,
+  startEditing = false,
 }: OsGerenciaDetailModalProps) {
   const { can } = useAccessControl();
   const userSetor = useAuthStore((s) => s.user?.setor);
@@ -119,7 +128,9 @@ export function OsGerenciaDetailModal({
 
   const [editing, setEditing] = useState(false);
   const [mode, setMode] = useState<OsGerenciaModalMode>(EXISTING_MODE);
-  const [section, setSection] = useState<ModalSectionId>("solicitante");
+  const [section, setSection] = useState<ModalSectionId>(initialSection);
+  const autoEditStarted = useRef(false);
+  const sectionRef = useRef<HTMLDivElement>(null);
   const [arquivosModal, setArquivosModal] = useState<{
     ano: number;
     osId: number;
@@ -190,6 +201,7 @@ export function OsGerenciaDetailModal({
 
   useEffect(() => {
     if (!open) {
+      autoEditStarted.current = false;
       void lock.release();
       setEditing(false);
       setMode(EXISTING_MODE);
@@ -202,12 +214,33 @@ export function OsGerenciaDetailModal({
   }, [open, lock.release]);
 
   useEffect(() => {
+    if (!open) return;
     void lock.release();
+    autoEditStarted.current = false;
     setEditing(false);
     setMode(EXISTING_MODE);
-    setSection("solicitante");
+    setSection(initialSection);
     setSetorModalOpen(false);
-  }, [row?.ano, row?.nr_os, lock.release]);
+  }, [open, row?.ano, row?.nr_os, lock.release, initialSection]);
+
+  useEffect(() => {
+    if (!open || !row || !startEditing || !canEdit || loading || loadError || autoEditStarted.current) return;
+    autoEditStarted.current = true;
+    let cancelled = false;
+    void lock.acquire().then((ok) => {
+      if (cancelled || !ok) return;
+      rebaseline();
+      setEditing(true);
+    });
+    return () => { cancelled = true; autoEditStarted.current = false; };
+  }, [open, row?.ano, row?.nr_os, startEditing, canEdit, loading, loadError, lock.acquire, rebaseline]);
+
+  useEffect(() => {
+    if (!open || !highlightMaquinas || loading || !editing || section !== "tecnicos") return;
+    const field = sectionRef.current?.querySelector<HTMLButtonElement>("[data-os-machine-field] button");
+    field?.scrollIntoView?.({ block: "center", inline: "nearest" });
+    field?.focus({ preventScroll: true });
+  }, [open, highlightMaquinas, loading, editing, section]);
 
   useEffect(() => {
     if (section === "historico" && !showHistoricoTab) {
@@ -442,7 +475,7 @@ export function OsGerenciaDetailModal({
         if (e.target === e.currentTarget) requestClose();
       }}
     >
-      <div className="relative flex h-[min(84vh,720px)] w-full max-w-[76.8rem] min-w-0 flex-col overflow-hidden rounded-lg border-t-4 border-[#24344D] bg-white shadow-xl">
+      <div className="relative flex h-[min(84vh,720px)] w-full max-w-[88rem] min-w-0 flex-col overflow-hidden rounded-lg border-t-4 border-[#24344D] bg-white shadow-xl">
         <header className="flex shrink-0 items-center border-b border-sagra-border">
           <div className="w-40 shrink-0 px-4 py-2 sm:w-48">
             <h3
@@ -528,7 +561,7 @@ export function OsGerenciaDetailModal({
               <button
                 type="button"
                 onClick={() =>
-                  window.dispatchEvent(new CustomEvent("sagra:os-vincular"))
+                  window.dispatchEvent(new CustomEvent("sagra:os-vincular", { detail: row }))
                 }
                 disabled={formEditable || loading || !!loadError}
                 className="sagra-btn sagra-btn--outline sagra-btn--sm w-[calc(100%-1rem)] self-center !justify-start !whitespace-normal !text-left"
@@ -689,6 +722,8 @@ export function OsGerenciaDetailModal({
               }
             >
               <div
+                ref={sectionRef}
+                data-highlight-maquinas={highlightMaquinas && section === "tecnicos" ? "true" : undefined}
                 className={cn(
                   "min-h-0 flex-1 overscroll-contain p-3.5 sm:p-4",
                   formEditable && "pb-24 sm:pb-24",
@@ -712,6 +747,7 @@ export function OsGerenciaDetailModal({
                     <OsVinculosEditor
                       key={`${row.ano}-${row.nr_os}`}
                       row={row}
+                      onNovaOsCriada={onNovaOsCriada}
                       readOnly={!canVincularOs}
                     />
                   ) : null
@@ -743,10 +779,14 @@ export function OsGerenciaDetailModal({
                     {loadError}
                   </p>
                 ) : (
-                  renderGerenciaSection(
-                    section as GerenciaSectionId,
-                    sectionProps,
-                  )
+                  <>
+                    {highlightMaquinas && section === "tecnicos" ? (
+                      <p role="status" className="mb-4 rounded-lg border-2 border-amber-400 bg-amber-50 p-3 text-sm font-semibold text-amber-900">
+                        Selecione a máquina de impressão nos campos destacados e clique em Salvar. Depois, lance novamente a saída para o SEFOC.
+                      </p>
+                    ) : null}
+                    {renderGerenciaSection(section as GerenciaSectionId, sectionProps)}
+                  </>
                 )}
               </div>
             </OrcamentoEditorProvider>

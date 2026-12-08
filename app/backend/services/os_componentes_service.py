@@ -189,6 +189,7 @@ def _lote_to_dict(lote: Any) -> Dict[str, Any]:
         "impressao": str(raw.get("impressao") or "").strip(),
         "frente_verso": bool(raw.get("frente_verso")),
         "formato": str(raw.get("formato") or "").strip(),
+        "faixa_paginas": str(raw.get("faixa_paginas") or "").strip(),
         "acabamentos": [
             _acabamento_to_dict(a) for a in (raw.get("acabamentos") or []) if a
         ],
@@ -214,6 +215,8 @@ def _acabamento_to_dict(item: Any) -> Dict[str, Any]:
     obs = str(raw.get("obs") or "").strip()
     if obs:
         out["obs"] = obs
+    if raw.get("auto"):
+        out["auto"] = True
     return out
 
 
@@ -1305,6 +1308,9 @@ def add_sub_os_history(
                 f"OS {nro}/{ano} congelada ({situacao_os}) — andamento de Sub OS bloqueado"
             )
 
+        from services.os_maquina_obrigatoria_service import validate_maquina_saida_sefoc
+
+        validate_maquina_saida_sefoc(cursor, nro, ano, situacao, setor)
         cursor.execute(
             "UPDATE tab_os_sub_os SET ativo = 1 WHERE id = %s",
             (sub_os_id,),

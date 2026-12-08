@@ -85,6 +85,9 @@ export type ApiErrorDetail = {
   code?: string;
   maquinas?: string[];
   renderStatus?: string;
+  nr_os?: number;
+  ano?: number;
+  produto?: string;
 };
 
 export type ApiRequestError = Error & {

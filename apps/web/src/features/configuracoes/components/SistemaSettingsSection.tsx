@@ -36,6 +36,7 @@ import {
   deactivateAcabamentoVariacao,
   deleteAcabamentoVariacao,
   ensureProdutoCatalogItem,
+  setProdutoMaquinaObrigatoria,
   reenviarSystemCatalogItemAccess,
 } from "@/api/adminSystem";
 import type {
@@ -519,6 +520,15 @@ function CatalogItemRow({
       toast.error(err instanceof Error ? err.message : "Falha ao abrir o produto."),
   });
 
+  const maquinaObrigatoriaMut = useMutation({
+    mutationFn: (checked: boolean) => setProdutoMaquinaObrigatoria(item.label, checked),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["admin", "system-catalog", "produto"] });
+    },
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : "Falha ao configurar máquina obrigatória."),
+  });
+
   const toggleExpand = () => {
     if (expanded) {
       setExpanded(false);
@@ -574,7 +584,23 @@ function CatalogItemRow({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {showEtapas ? (
+            <label
+              className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-600"
+              title="Exige definir a máquina de impressão antes de dar saída para o SEFOC. Sem máquina, encaminhe ao SEGEP."
+            >
+              <input
+                type="checkbox"
+                aria-label={`Máquina Obrigatória para ${item.label}`}
+                checked={Boolean(item.maquina_obrigatoria)}
+                disabled={pending || maquinaObrigatoriaMut.isPending}
+                onChange={(event) => maquinaObrigatoriaMut.mutate(event.target.checked)}
+                className="accent-primary-green"
+              />
+              Máquina Obrigatória
+            </label>
+          ) : null}
           {onReenviar ? (
             <button
               type="button"

@@ -23,6 +23,7 @@ import type { EspecificacaoAviso, GerenciaFormState, GerenciaFormUpdater } from 
 import type { FormatoLookupItem } from "../formatoDimensions";
 import {
   type TechSpec,
+  type TechSpecAcabamento,
   type TechSpecChangeMeta,
 } from "../techSpec";
 import type { AcabamentoCatalogItem } from "@/api/auxLookups";
@@ -41,10 +42,13 @@ import {
   Row,
   gerenciaInputClass,
   gerenciaInputCompactClass,
+  gerenciaLabelClass,
 } from "./gerenciaFormUi";
 import { CalculosCustosPanel } from "./CalculosCustosPanel";
 import { FormatoCombobox } from "./FormatoCombobox";
 import { TrabalhoComponentes } from "./TrabalhoComponentes";
+import { AcabamentosCell } from "./variacoes/AcabamentosCell";
+import { componentesPadraoParaProduto } from "../componentesTabs";
 import { EspecificacaoAccessBanner } from "./EspecificacaoLegado";
 import { PermissionGate } from "@/components/auth/PermissionGate";
 import { OrcamentoCamposEmbed } from "@/features/orcamento/components/OrcamentoCamposPanel";
@@ -973,6 +977,12 @@ export function GerenciaTecnicosSection({
   onDismissEspecificacaoAviso,
 }: Omit<GerenciaSectionProps, "categorias" | "deputyPhoto" | "onSolicitanteBlur">) {
   const ro = readOnly;
+  /** Produto com capa abre as abas Capa + Miolo; sem capa, Arquivo (só enquanto vazias). */
+  const setProduto = (produto: string) => {
+    set(update, "val_produto", produto);
+    const padrao = componentesPadraoParaProduto(techSpec, produto);
+    if (padrao) onTechSpecChange(padrao);
+  };
   const [acabamentoRef, obsRef] = useSyncedTextareaHeight(2, [
     form.txt_acabamento,
     form.txt_obs,
@@ -995,12 +1005,37 @@ export function GerenciaTecnicosSection({
       cores={cores}
       acabamentos={acabamentos}
       formatos={formatos}
+      formatoOs={form.val_formato}
     />
     </>
   );
 
+  // Acabamentos do produto como um todo (lombada automática entra aqui).
+  // Texto livre já existente no banco (memo do Access) fica só no campo abaixo.
+  const gerais = techSpec.acabamentosGerais ?? [];
+  const isDoProduto = (a: TechSpecAcabamento) => a.catalog_id != null || Boolean(a.auto);
+  const acabamentosProduto = gerais.filter(isDoProduto);
+  const setAcabamentosProduto = (next: TechSpecAcabamento[]) =>
+    onTechSpecChange({
+      ...techSpec,
+      acabamentosGerais: [...gerais.filter((a) => !isDoProduto(a)), ...next],
+    });
+
   const acabamentosOs = (
-    <Field label="Acabamentos">
+    <div className="block min-w-0">
+      <div className="mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <span className={gerenciaLabelClass}>Acabamentos</span>
+        <AcabamentosCell
+          variant="inline"
+          selected={acabamentosProduto}
+          catalog={acabamentos}
+          readOnly={ro}
+          onChange={setAcabamentosProduto}
+          techSpec={techSpec}
+          ariaLabel="Acabamentos do produto"
+          addLabel="Adicionar acabamento do produto"
+        />
+      </div>
       <textarea
         ref={acabamentoRef}
         readOnly={ro}
@@ -1015,7 +1050,7 @@ export function GerenciaTecnicosSection({
         aria-label="Acabamentos"
         data-testid={homeTestIds.gerenciaField("Acabamentos")}
       />
-    </Field>
+    </div>
   );
 
   const obsField = (
@@ -1081,7 +1116,7 @@ export function GerenciaTecnicosSection({
             <select
               disabled={ro}
               value={form.val_produto}
-              onChange={(e) => set(update, "val_produto", e.target.value)}
+              onChange={(e) => setProduto(e.target.value)}
               className={gerenciaInputClass}
             >
               <SelectOptions items={produtos} />
@@ -1127,7 +1162,7 @@ export function GerenciaTecnicosSection({
             <select
               disabled={ro}
               value={form.val_produto}
-              onChange={(e) => set(update, "val_produto", e.target.value)}
+              onChange={(e) => setProduto(e.target.value)}
               className={gerenciaInputClass}
             >
               <SelectOptions items={produtos} />
@@ -1540,7 +1575,7 @@ export function GerenciaCustosSection({
     return (
       <div className="space-y-4">
         {body}
-        <OrcamentoCamposEmbed variant="compact" />
+        <OrcamentoCamposEmbed variant="compact" readOnly />
         <PermissionGate permission="ctx_orcamento">
           <div className="flex justify-end">
             <OrcamentoCotaHeaderButton ano={form.op_ano} osId={form.op_os} />

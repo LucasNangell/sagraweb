@@ -44,7 +44,7 @@ class TestAPIAccessMiddleware:
         )
         res = api_client.get("/api/protected", cookies=session_cookies)
         assert res.status_code == 403
-        assert "não autorizado" in res.json().get("detail", "").lower()
+        assert res.json()["code"] == "session_invalid"
 
     def test_admin_allowed_for_master(
         self, api_client, session_cookies, monkeypatch

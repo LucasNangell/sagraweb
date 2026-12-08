@@ -159,3 +159,45 @@ describe("GerenciaFormGrid", () => {
     expect(produto.closest(".grid")).toBe(formato.closest(".grid"));
   });
 });
+
+describe("Acabamentos do produto", () => {
+  it("mostra a lombada com a medida e inclui acabamento do produto pelo +", () => {
+    const onTechSpecChange = vi.fn();
+    const livre = { label: "Dobra manual" };
+    const lombada = { catalog_id: 3, label: "Lombada", obs: "8 mm", auto: true };
+    render(
+      <GerenciaFormGrid
+        form={createEmptyGerenciaForm()}
+        update={vi.fn()}
+        readOnly={false}
+        categorias={[]}
+        produtos={[]}
+        maquinas={[]}
+        papeis={[]}
+        cores={[]}
+        formatos={[]}
+        formasEntrega={[]}
+        responsaveisGrafica={[]}
+        acabamentos={[
+          { id: 1, label: "Refile", variacoes: [] },
+          { id: 3, label: "Lombada", variacoes: [] },
+        ]}
+        techSpec={{ ...createEmptyTechSpec(), acabamentosGerais: [livre, lombada] }}
+        onTechSpecChange={onTechSpecChange}
+      />,
+    );
+
+    const produto = screen.getByLabelText("Acabamentos do produto");
+    expect(produto).toHaveTextContent("Lombada 8 mm");
+    // Texto livre do banco fica só no campo de texto.
+    expect(produto).not.toHaveTextContent("Dobra manual");
+
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar acabamento do produto" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Refile" }));
+    expect(onTechSpecChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        acabamentosGerais: [livre, lombada, { catalog_id: 1, label: "Refile" }],
+      }),
+    );
+  });
+});

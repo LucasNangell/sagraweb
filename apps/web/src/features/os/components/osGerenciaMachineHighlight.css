@@ -1,0 +1,15 @@
+[data-highlight-maquinas="true"] [data-os-machine-field] {
+  background-color: #fef3c7;
+  outline: 2px solid #f59e0b;
+  outline-offset: -2px;
+}
+
+[data-highlight-maquinas="true"] [data-os-machine-field] button {
+  font-weight: 700;
+  color: #92400e;
+}
+
+[data-highlight-maquinas="true"] [data-os-machine-field] button:focus-visible {
+  outline: 3px solid #b45309;
+  outline-offset: -3px;
+}

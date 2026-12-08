@@ -60,6 +60,8 @@ import {
 } from "@/features/gravacao-externa/constants";
 import { buildGravacaoPendenteObservacaoPayload } from "../gravacaoPendenteObservacao";
 import { toast } from "@/components/ui/toastStore";
+import { maquinaObrigatoriaWarning, type MaquinaObrigatoriaWarning } from "../maquinaObrigatoria";
+import { OsMaquinaObrigatoriaModal } from "./OsMaquinaObrigatoriaModal";
 
 interface HistoryFormState {
   situacao: string;
@@ -268,6 +270,7 @@ export function OsAndamentoEditor({
   const [andamentoTarget, setAndamentoTarget] = useState<AndamentoTargetKey>("");
   const [componenteEspecifico, setComponenteEspecifico] = useState(false);
   const [entregaModalOpen, setEntregaModalOpen] = useState(false);
+  const [maquinaWarning, setMaquinaWarning] = useState<MaquinaObrigatoriaWarning | null>(null);
   const [gravacaoPendenteModalOpen, setGravacaoPendenteModalOpen] = useState(false);
   const [unirModalOpen, setUnirModalOpen] = useState(false);
   const [pendingUnirPayload, setPendingUnirPayload] = useState<HistoryPayload | null>(
@@ -319,6 +322,7 @@ export function OsAndamentoEditor({
 
   useEffect(() => {
     resetForm();
+    setMaquinaWarning(null);
     setAndamentoTarget(
       isSubOs && subOsId != null ? (`sub:${subOsId}` as AndamentoTargetKey) : "",
     );
@@ -564,6 +568,7 @@ export function OsAndamentoEditor({
           : null;
 
     try {
+      if (!lock.held && !await lock.acquire()) return;
       if (payload.unir_sub_os) {
         await addOsHistory(ano!, id!, {
           ...payload,
@@ -633,8 +638,8 @@ export function OsAndamentoEditor({
             const replicacao = await checkOsVinculoReplicacao(
               ano!,
               id!,
-              form.situacao,
-              form.setor,
+              payload.situacao,
+              payload.setor,
             );
             if (replicacao.requires_confirmation) {
               setPendingGrupoMembros(replicacao.membros ?? []);
@@ -657,6 +662,8 @@ export function OsAndamentoEditor({
       );
       setComponenteEspecifico(false);
     } catch (e) {
+      const warning = maquinaObrigatoriaWarning(e, { row: selected, usuario: payload.usuario, subOsId: targetSubId });
+      if (warning) { setMaquinaWarning(warning); return; }
       toast.error(`Erro ao salvar: ${e instanceof Error ? e.message : "falha"}`);
     }
   };
@@ -850,6 +857,7 @@ export function OsAndamentoEditor({
     setPendingGrupoMembros([]);
     setPendingReplicacaoOrigem(null);
     try {
+      if (!lock.held && !await lock.acquire()) return;
       if (choice === "all") {
         await replicateMutation.mutateAsync({
           ...payload,
@@ -879,6 +887,8 @@ export function OsAndamentoEditor({
       setTourSaved(true);
       resetForm();
     } catch (e) {
+      const warning = maquinaObrigatoriaWarning(e, { row: selected, usuario: payload.usuario });
+      if (warning) { setMaquinaWarning(warning); return; }
       toast.error(`Erro ao aplicar decisão: ${e instanceof Error ? e.message : "falha"}`);
     }
   };
@@ -1171,6 +1181,15 @@ export function OsAndamentoEditor({
           </div>
         </div>
       </div>
+
+      {maquinaWarning ? (
+        <OsMaquinaObrigatoriaModal
+          warning={maquinaWarning}
+          beforeAction={lock.release}
+          onClose={() => setMaquinaWarning(null)}
+          onRedirected={() => { resetForm(); setAndamentoTarget(""); setComponenteEspecifico(false); }}
+        />
+      ) : null}
 
       <OsUnirSubOsModal
         open={unirModalOpen}

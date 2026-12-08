@@ -91,9 +91,9 @@ async def post_sessao(request: Request, response: Response):
 
     def _validar() -> str:
         if via_internet:
-            from security.user_permissions import _user_account_allows_password_login
+            from security.user_permissions import staff_account_is_active
 
-            if not _user_account_allows_password_login(int(ponto)):
+            if not staff_account_is_active(int(ponto), require_verified_email=True):
                 raise HTTPException(status_code=403, detail="Conta desativada ou não ativada")
         if not _tem_permissao_manutencao(ponto):
             raise HTTPException(status_code=403, detail="Sem permissão para Manutenção")

@@ -1,11 +1,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 
 import { fetchUserNameByPonto } from "@/features/auth/api";
 import { loginSchema, type LoginFormValues } from "@/features/auth/loginSchema";
+import { PasswordHelpLinks } from "@/features/auth/PasswordHelpLinks";
 import {
   passwordLoginSchema,
   type PasswordLoginFormValues,
@@ -94,13 +95,15 @@ function LoginPage() {
   });
 
   const pontoValue = pontoForm.watch("ponto");
-  const [requiresPassword, setRequiresPassword] = useState(false);
+  const publicLoginId = passwordForm.watch("login").trim();
+  const [passwordlessPonto, setPasswordlessPonto] = useState<string | null>(null);
+  const requiresPassword = pontoValue !== passwordlessPonto;
 
   useEffect(() => {
     const digits = pontoValue.replace(/\D/g, "");
+    setPasswordlessPonto(null);
+    pontoForm.setValue("nome", "");
     if (!digits) {
-      pontoForm.setValue("nome", "");
-      setRequiresPassword(false);
       return;
     }
     const pontoNum = Number.parseInt(digits, 10);
@@ -110,16 +113,16 @@ function LoginPage() {
 
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void fetchUserNameByPonto(pontoNum).then(({ nome, requiresPassword: needsPwd }) => {
-        if (cancelled || pontoForm.getValues("ponto") !== digits) {
-          return;
-        }
-        pontoForm.setValue("nome", nome ?? "");
-        setRequiresPassword(needsPwd);
-        if (!needsPwd) {
+      void fetchUserNameByPonto(pontoNum)
+        .then(({ nome, requiresPassword: needsPwd }) => {
+          if (cancelled || pontoForm.getValues("ponto") !== digits || needsPwd) return;
+          pontoForm.setValue("nome", nome ?? "");
           pontoForm.setValue("password", "");
-        }
-      });
+          setPasswordlessPonto(digits);
+        })
+        .catch(() => {
+          // Sem confirmação do vínculo, mantenha o formulário com senha.
+        });
     }, 300);
 
     return () => {
@@ -131,17 +134,12 @@ function LoginPage() {
   const onPontoSubmit = pontoForm.handleSubmit(async (values) => {
     clearError();
     const ponto = Number.parseInt(values.ponto, 10);
-    if (requiresPassword && !values.password?.trim()) {
-      pontoForm.setError("password", {
-        type: "manual",
-        message: "Informe sua senha para acessar deste IP.",
-      });
-      return;
-    }
-    await login(ponto, values.nome.trim(), values.password?.trim() || undefined);
+    await login(ponto, values.nome, requiresPassword ? values.password : undefined);
     const state = useAuthStore.getState();
     if (state.isAuthenticated) {
       await navigate({ to: resolveDefaultAppRoute(state.permissions, redirectTo) });
+    } else if (!requiresPassword) {
+      setPasswordlessPonto(null);
     }
   });
 
@@ -173,7 +171,7 @@ function LoginPage() {
         <div className="mb-6 text-center">
           <h1 className="text-xl font-semibold text-secondary-blue">SAGRA Web</h1>
           <p className="mt-1 text-sm text-neutral-600">
-            {isPasswordMode ? "Acesso via internet" : "Identificação por ponto"}
+          {isPasswordMode ? "Acesso via internet" : "Acesso pela rede interna"}
           </p>
         </div>
 
@@ -215,14 +213,7 @@ function LoginPage() {
                   {passwordForm.formState.errors.password.message}
                 </p>
               )}
-              <p className="mt-2 text-right">
-                <Link
-                  to="/login/forgot"
-                  className="text-xs text-secondary-blue hover:underline"
-                >
-                  Esqueci minha senha
-                </Link>
-              </p>
+              <PasswordHelpLinks ponto={publicLoginId.includes("@") ? undefined : sanitizePontoDigits(publicLoginId)} />
             </div>
 
             {error && (
@@ -283,24 +274,9 @@ function LoginPage() {
               )}
             </div>
 
-            <div>
-              <label htmlFor="nome" className="mb-1 block text-sm font-medium text-sagra-text">
-                Nome completo
-              </label>
-              <input
-                id="nome"
-                type="text"
-                autoComplete="name"
-                className="w-full rounded-md border border-sagra-border px-3 py-2 text-sm outline-none focus:border-primary-green focus:ring-1 focus:ring-primary-green"
-                placeholder="Seu nome"
-                {...pontoForm.register("nome")}
-              />
-              {pontoForm.formState.errors.nome && (
-                <p className="mt-1 text-xs text-sagra-danger">
-                  {pontoForm.formState.errors.nome.message}
-                </p>
-              )}
-            </div>
+            {!requiresPassword && pontoForm.watch("nome") ? (
+              <p className="text-sm text-neutral-600">{pontoForm.watch("nome")}</p>
+            ) : null}
 
             {requiresPassword ? (
               <div>
@@ -317,14 +293,12 @@ function LoginPage() {
                   className="w-full rounded-md border border-sagra-border px-3 py-2 text-sm outline-none focus:border-primary-green focus:ring-1 focus:ring-primary-green"
                   {...pontoForm.register("password")}
                 />
-                <p className="mt-1 text-xs text-amber-700">
-                  Este IP não está cadastrado para o seu usuário. Informe a senha da sua conta.
-                </p>
                 {pontoForm.formState.errors.password && (
                   <p className="mt-1 text-xs text-sagra-danger">
                     {pontoForm.formState.errors.password.message}
                   </p>
                 )}
+                <PasswordHelpLinks ponto={pontoValue} />
               </div>
             ) : null}
 
@@ -351,9 +325,7 @@ function LoginPage() {
         <p className="mt-4 text-center text-xs text-neutral-500">
           {isPasswordMode
             ? "Use o e-mail cadastrado ou o ponto numérico (somente dígitos)."
-            : requiresPassword
-              ? "Senha exigida porque este IP não está cadastrado para o seu usuário."
-              : "O IP desta estação deve estar cadastrado em Controle de Acesso › Terminais."}
+            : "A senha só é dispensada quando o IP do computador está vinculado ao seu usuário."}
         </p>
       </div>
     </div>

@@ -201,6 +201,7 @@ def preparar_config_pipeline(
     nro: int,
     sefoc_dir: str,
     gang_pdf_path: str,
+    arte_dir: Optional[str] = None,
 ) -> tuple[dict[str, Any], str]:
     """
     Pipeline de arte pré-impressa: um slot por página do PDF combinado.
@@ -251,7 +252,7 @@ def preparar_config_pipeline(
         while len(rotations) < jdf_svc.read_pdf_page_count(gang_src):
             rotations.append(0)
         prefix = jobs.get_os_folder_basename(ano, nro)
-        baked = os.path.normpath(os.path.join(sefoc_dir, f"{prefix}-ImposicaoGang-Rotated.pdf"))
+        baked = os.path.normpath(os.path.join(arte_dir or sefoc_dir, f"{prefix}-ImposicaoGang-Rotated.pdf"))
         base_pdf = jdf_svc.bake_page_rotations_into_pdf(
             source_pdf_path=gang_src,
             output_pdf_path=baked,
@@ -572,9 +573,18 @@ def create_imposicao_job_v2(
             ano=ano, nro=nro, produto=produto, modelo=modelo, solicitado_por=solicitado_por,
             ordem=ordem, sefoc_dir=sefoc_dir, base_pdf_path=base_pdf_path, dados=dados_clean,
         )
-    removed_digital = jobs.clear_digital_imposicao_pdfs(sefoc_dir) if destino == "digital" else []
+    removed_digital: list[str] = []
+
+    def clear_before_publish() -> None:
+        if destino == "digital":
+            removed_digital.extend(jobs.clear_digital_imposicao_pdfs(sefoc_dir))
+
+    guarded = jobs.proof_integrity.enforcing_pipeline("direta")
+    if not guarded:
+        clear_before_publish()
     artifacts = jobs._build_imposicao_jdf_artifacts(
         ano=ano, nro=nro, produto=produto, config=config, base_pdf_path=base_pdf_path,
+        relevo_seco=relevo_seco, before_publish=clear_before_publish if guarded else None,
     )
     jobs.registrar_pdf_digital_anterior(ano, nro, dados_clean)
     dados_clean.update(artifacts, aguardando_apogee=True)

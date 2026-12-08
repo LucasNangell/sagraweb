@@ -45,6 +45,20 @@ describe("shouldFetchSubOsForEvent", () => {
 });
 
 describe("applyOsPatchToItemsMap", () => {
+  it("mantém saída parcial quando o setor anterior é monitorado e remove após avançar", () => {
+    const partial: PcpQueueItem = {
+      nr_os: 123, ano: 2026, situacao: "Saída parcial p/", setor: "SEIMP",
+      andamento_anterior: { situacao: "Em Execução", setor: "Gravação" },
+    };
+    const added = applyOsPatchToItemsMap(new Map(), "Gravação", 123, 2026, [partial]);
+    expect(added.map.get("123-2026")).toEqual(expect.objectContaining(partial));
+    const removed = applyOsPatchToItemsMap(added.map, "Gravação", 123, 2026, [
+      { ...partial, situacao: "Recebido", andamento_anterior: null },
+    ]);
+    expect(removed.changed).toBe(true);
+    expect(removed.map.size).toBe(0);
+  });
+
   it("patch de uma Sub OS nao remove as demais do mesmo SP", () => {
     const map = new Map<string, PcpQueueItem>([
       ["5001-2026-sub-1", subOs1],

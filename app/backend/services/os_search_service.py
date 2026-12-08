@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from database import db
 from os_text_search_indexes_schema import fulltext_text_search_indexes_ready
-from services.andamento_operacional import MIRROR_EXCLUDE_CLAUSE
+from services.andamento_operacional import MIRROR_EXCLUDE_CLAUSE, mirror_exclude_clause_for
 from services.os_sub_os_queries import (
     annotate_search_sub_os_matches,
     build_main_or_sub_os_filter_sql,
@@ -31,6 +31,58 @@ from services.andamento_table import get_andamento_table
 from services.os_ultimo_andamento_service import TABLE as MATERIALIZED_TABLE, materialized_table_populated
 
 logger = logging.getLogger(__name__)
+
+
+def _previous_operational_cod_sql(current_alias: str) -> str:
+    """Andamento imediatamente anterior ao atual, pela sequência operacional."""
+    return f"""(
+        SELECT a_prev_order.CodStatus
+        FROM {get_andamento_table()} AS a_prev_order
+        WHERE a_prev_order.NroProtocoloLink = {current_alias}.NroProtocoloLink
+          AND a_prev_order.AnoProtocoloLink = {current_alias}.AnoProtocoloLink
+          AND CAST(SUBSTRING_INDEX(a_prev_order.CodStatus, '-', -1) AS UNSIGNED)
+              < CAST(SUBSTRING_INDEX({current_alias}.CodStatus, '-', -1) AS UNSIGNED)
+          AND {mirror_exclude_clause_for('a_prev_order')}
+        ORDER BY CAST(SUBSTRING_INDEX(a_prev_order.CodStatus, '-', -1) AS UNSIGNED) DESC,
+                 a_prev_order.CodStatus DESC, a_prev_order.`Data` DESC
+        LIMIT 1
+    )"""
+
+
+def _painel_previous_filter_sql(setores: List[str], situacoes: List[str]) -> str:
+    """Permite localizar uma saída parcial pelo setor do andamento anterior."""
+    conditions = []
+    if setores:
+        ph = ", ".join(f"%(subfx_setor_{i})s" for i in range(len(setores)))
+        conditions.append(f"a_prev.SetorLink IN ({ph})")
+    if situacoes:
+        ph = ", ".join(f"%(subfx_sit_{i})s" for i in range(len(situacoes)))
+        conditions.append(f"a_prev.SituacaoLink IN ({ph})")
+    return f"""EXISTS (
+        SELECT 1 FROM {get_andamento_table()} AS a_current
+        JOIN {get_andamento_table()} AS a_prev
+          ON CAST(SUBSTRING_INDEX(a_prev.CodStatus, '-', -1) AS UNSIGNED)
+             < CAST(SUBSTRING_INDEX(a_current.CodStatus, '-', -1) AS UNSIGNED)
+         AND a_prev.NroProtocoloLink = a_current.NroProtocoloLink
+         AND a_prev.AnoProtocoloLink = a_current.AnoProtocoloLink
+        WHERE a_current.NroProtocoloLink = p.NroProtocolo
+          AND a_current.AnoProtocoloLink = p.AnoProtocolo
+          AND a_current.CodStatus = {_live_operacional_scalar('CodStatus')}
+          AND TRIM(a_current.SituacaoLink) LIKE 'Saída parcial%%'
+          AND {mirror_exclude_clause_for('a_prev')}
+          AND NOT EXISTS (
+              SELECT 1 FROM {get_andamento_table()} AS a_between
+              WHERE a_between.NroProtocoloLink = a_current.NroProtocoloLink
+                AND a_between.AnoProtocoloLink = a_current.AnoProtocoloLink
+                AND CAST(SUBSTRING_INDEX(a_between.CodStatus, '-', -1) AS UNSIGNED)
+                    > CAST(SUBSTRING_INDEX(a_prev.CodStatus, '-', -1) AS UNSIGNED)
+                AND CAST(SUBSTRING_INDEX(a_between.CodStatus, '-', -1) AS UNSIGNED)
+                    < CAST(SUBSTRING_INDEX(a_current.CodStatus, '-', -1) AS UNSIGNED)
+                AND {mirror_exclude_clause_for('a_between')}
+                AND COALESCE(TRIM(a_between.SituacaoLink), '') NOT LIKE 'Saída parcial%%'
+          )
+          AND {' AND '.join(conditions)}
+    )"""
 
 OS_SEARCH_MAX_LIMIT = 500
 OS_SEARCH_FETCH_ALL_MAX_LIMIT = 100_000
@@ -1254,7 +1306,8 @@ def _apply_operacional_map(
 
 
 def _enrich_operacional_from_live(
-    rows: List[Dict[str, Any]], *, slim: bool = False, include_user: bool = False
+    rows: List[Dict[str, Any]], *, slim: bool = False, include_user: bool = False,
+    include_previous_partial: bool = False,
 ) -> List[Dict[str, Any]]:
     """Sobrescreve situação/setor com tabAndamento live — mesma fonte do painel setor."""
     if not rows:
@@ -1269,6 +1322,52 @@ def _enrich_operacional_from_live(
             if include_user else fetch_operacional_rows_batch(chunk)
         )
     _apply_operacional_map(rows, live_map, slim=slim, include_user=include_user)
+    if include_previous_partial:
+        partials = [
+            (nro, ano, op["cod_status"])
+            for (nro, ano), op in live_map.items()
+            if str(op.get("situacao") or "").strip().lower().startswith("saída parcial")
+            and op.get("cod_status")
+        ]
+        previous: Dict[Tuple[int, int], List[Dict[str, Any]]] = {}
+        pending = partials
+        while pending:
+            next_pending = []
+            for chunk in _chunks(pending, OS_SEARCH_IN_CHUNK):
+                placeholders = ", ".join(["(%s, %s, %s)"] * len(chunk))
+                records = db.execute_query(f"""
+                    SELECT a_current.NroProtocoloLink AS nr_os,
+                           a_current.AnoProtocoloLink AS ano,
+                           a_prev.CodStatus AS cod_status,
+                           a_prev.SituacaoLink AS situacao, a_prev.SetorLink AS setor,
+                           a_prev.`Data` AS last_update, a_prev.`Observaçao` AS observacao,
+                           u.Nome AS andamento_usuario
+                    FROM {get_andamento_table()} AS a_current
+                    JOIN {get_andamento_table()} AS a_prev
+                      ON a_prev.CodStatus = {_previous_operational_cod_sql('a_current')}
+                     AND a_prev.NroProtocoloLink = a_current.NroProtocoloLink
+                     AND a_prev.AnoProtocoloLink = a_current.AnoProtocoloLink
+                    LEFT JOIN tabUsuarios u ON u.Ponto = CAST(REPLACE(REPLACE(
+                        COALESCE(a_prev.Ponto, ''), '.', ''), '-', '') AS UNSIGNED)
+                    WHERE (a_current.NroProtocoloLink, a_current.AnoProtocoloLink,
+                           a_current.CodStatus) IN ({placeholders})
+                """, tuple(value for pair in chunk for value in pair)) or []
+                for record in records:
+                    key = (int(record['nr_os']), int(record['ano']))
+                    previous.setdefault(key, []).append({
+                        field: record.get(field) for field in
+                        ('situacao', 'setor', 'last_update', 'observacao', 'andamento_usuario')
+                    })
+                    if (str(record.get('situacao') or '').strip().lower().startswith('saída parcial')
+                            and record.get('cod_status')
+                            and (key[0], key[1], record['cod_status']) not in pending):
+                        next_pending.append((key[0], key[1], record['cod_status']))
+            pending = next_pending
+        for row in rows:
+            history = previous.get((row.get('nr_os'), row.get('ano')), [])
+            if history:
+                row['andamento_anterior'] = history[0]
+                row['andamentos_anteriores'] = history
     return rows
 
 
@@ -1859,7 +1958,7 @@ def execute_os_search(
                 params[f"maq_sel_{i}"] = val
 
         if (clean_situacao or clean_setor) and not use_home_fast_path:
-            filters += build_main_or_sub_os_filter_sql(
+            andamento_filter = build_main_or_sub_os_filter_sql(
                 setores=clean_setor or None,
                 situacoes=clean_situacao or None,
                 params=params,
@@ -1880,6 +1979,11 @@ def execute_os_search(
                 require_manual=False,
                 include_finished=include_finished,
             )
+            if painel:
+                previous_filter = _painel_previous_filter_sql(clean_setor, clean_situacao)
+                filters += f" AND (({andamento_filter.removeprefix(' AND ')}) OR ({previous_filter}))"
+            else:
+                filters += andamento_filter
 
         if prioridade:
             clean_prio = [s.strip() for s in prioridade if s and s.strip()]
@@ -2045,7 +2149,7 @@ def execute_os_search(
         data_results = _enrich_rows_with_details(data_results)
 
     data_results = (
-        _enrich_operacional_from_live(data_results, include_user=True)
+        _enrich_operacional_from_live(data_results, include_user=True, include_previous_partial=True)
         if painel else _enrich_operacional_from_live(data_results)
     )
 
@@ -2068,11 +2172,19 @@ def execute_os_search(
             include_sp=include_sp,
         )
     else:
-        data_results = _filter_rows_by_displayed_andamento(
-            data_results,
-            situacoes=clean_situacao or None,
-            setores=clean_setor or None,
-        )
+        if painel:
+            data_results = [row for row in data_results if
+                _main_matches_situacao_setor(row, situacoes=clean_situacao, setores=clean_setor)
+                or any(_main_matches_situacao_setor(
+                    previous, situacoes=clean_situacao, setores=clean_setor
+                ) for previous in (row.get('andamentos_anteriores') or
+                    ([row['andamento_anterior']] if row.get('andamento_anterior') else [])))]
+        else:
+            data_results = _filter_rows_by_displayed_andamento(
+                data_results,
+                situacoes=clean_situacao or None,
+                setores=clean_setor or None,
+            )
 
     # Exact lookup / driver sem materializada: filtro de finalizadas após enrich.
     if use_exact_fast_path and not include_finished:

@@ -2,22 +2,16 @@
 Rotas para gerenciamento de usuários (Ponto + Nome)
 """
 import logging
-import time
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional
 from datetime import datetime
 
 from database import db
 from schemas.common import MessageResponse
-from security.api_auth import resolve_client_ip
-from security.session_auth import SessionData, set_session_cookie
-from services.user_registered_ips_service import (
-    attach_ips_to_users,
-    local_login_requires_password,
-    verify_local_password_gate,
-)
+from routers.auth_routes import create_local_session
+from services.user_registered_ips_service import attach_ips_to_users
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +20,7 @@ router = APIRouter(tags=["users"])
 class UserIdentifyRequest(BaseModel):
     ponto: str
     nome: str
-    password: Optional[str] = None
+    password: Optional[str] = Field(None, max_length=128)
 
 class UserResponse(BaseModel):
     ponto: int
@@ -43,57 +37,22 @@ def identify_user(req: UserIdentifyRequest, request: Request, response: Response
     """
     try:
         ponto_clean = int("".join(filter(str.isdigit, req.ponto)))
-        nome_clean = req.nome.strip()
-        if not nome_clean:
-            raise HTTPException(status_code=400, detail="Nome é obrigatório")
-
-        client_ip = resolve_client_ip(request)
-        from security.public_access import is_public_internet_request
-
-        if is_public_internet_request(request):
-            raise HTTPException(
-                status_code=403,
-                detail="Acesso via internet requer login com e-mail e senha.",
-            )
-
-        if local_login_requires_password(ponto_clean, client_ip):
-            verify_local_password_gate(ponto_clean, req.password)
-
-        db.execute_query(
-            """
-            INSERT INTO tabUsuarios (Ponto, Nome, UltimoAcesso, IPUltimoAcesso)
-            VALUES (%s, %s, NOW(), %s)
-            ON DUPLICATE KEY UPDATE
-                Nome = %s,
-                UltimoAcesso = NOW(),
-                IPUltimoAcesso = VALUES(IPUltimoAcesso)
-            """,
-            (ponto_clean, nome_clean, client_ip, nome_clean),
-        )
-
-        set_session_cookie(
-            response,
-            SessionData(
-                ponto=ponto_clean,
-                nome=nome_clean,
-                ip=client_ip,
-                iat=int(time.time()),
-            ),
-        )
+        create_local_session(request, response, ponto_clean, req.password)
         return MessageResponse(status="success", message="Usuário identificado")
 
     except ValueError:
         raise HTTPException(status_code=400, detail="Ponto inválido")
-    except Exception as e:
-        logger.error(f"Erro em identify_user: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/api/users/{ponto:int}")
-def get_user(ponto: int):
+def get_user(ponto: int, request: Request):
     """
     Retorna informações do usuário.
     Útil para saber se já tem nome cadastrado.
     """
+    session = getattr(request.state, "sagra_session", None)
+    permissions = getattr(request.state, "sagra_permissions", {})
+    if getattr(session, "ponto", None) != ponto and not (permissions.get("sb_usuarios") or permissions.get("sb_admin_ips")):
+        raise HTTPException(status_code=403, detail="Sem permissão para consultar este usuário.")
     try:
         # ponto já é int devido à tipagem na rota
         ponto_clean = ponto
@@ -112,10 +71,13 @@ def get_user(ponto: int):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/api/users")
-def list_users():
+def list_users(request: Request):
     """
     Lista usuários para área administrativa.
     """
+    permissions = getattr(request.state, "sagra_permissions", {})
+    if not (permissions.get("sb_usuarios") or permissions.get("sb_admin_ips")):
+        raise HTTPException(status_code=403, detail="Sem permissão para consultar o cadastro de usuários.")
     try:
         # Busca usuários do banco
         users_db = db.execute_query(

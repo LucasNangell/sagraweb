@@ -15,7 +15,15 @@ param(
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
+. "$PSScriptRoot\deploy-common.ps1"
+
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+if ($SkipBuild) { throw 'Um novo pacote exige build completo do frontend.' }
+$source = Get-ReleaseSource $Root
+$tracked = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($path in (Invoke-ReleaseGit $Root @('-c', 'core.quotepath=false', 'ls-files'))) {
+    [void]$tracked.Add($path)
+}
 $AllowedOutputRoot = [System.IO.Path]::GetFullPath((Join-Path $Root "deploy")).TrimEnd('\')
 if ($OutDir) {
     $Release = [System.IO.Path]::GetFullPath($OutDir)
@@ -25,6 +33,11 @@ if ($OutDir) {
 $allowedPrefix = $AllowedOutputRoot + [System.IO.Path]::DirectorySeparatorChar
 if (-not $Release.StartsWith($allowedPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
     throw "OutDir recusado: o pacote deve ficar dentro de $AllowedOutputRoot"
+}
+$relativeOutput = $Release.Substring($Root.Length + 1).Replace('\', '/')
+if ($tracked.Contains($relativeOutput) -or
+    @($tracked | Where-Object { $_.StartsWith("$relativeOutput/", [StringComparison]::OrdinalIgnoreCase) }).Count) {
+    throw "OutDir recusado: destino contem arquivos versionados ($Release)"
 }
 $guardPath = $Release
 while ($guardPath -and $guardPath.StartsWith($AllowedOutputRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -132,25 +145,16 @@ function Copy-Tree {
         Write-Warning "Origem inexistente: $Source"
         return
     }
-    $allExclude = $ExcludeDirNames + $ExtraExcludeDirs
-    New-Item -ItemType Directory -Path $Dest -Force | Out-Null
-    Get-ChildItem -Path $Source -Recurse -Force | ForEach-Object {
-        $full = $_.FullName
-        if (Test-ExcludedPath $full $Source) { return }
-        foreach ($d in $ExtraExcludeDirs) {
-            if ($full -match [regex]::Escape($d)) { return }
-        }
-        $rel = $full.Substring($Source.Length).TrimStart("\", "/")
-        $target = Join-Path $Dest $rel
-        if ($_.PSIsContainer) {
-            New-Item -ItemType Directory -Path $target -Force | Out-Null
-        } else {
-            $parent = Split-Path $target -Parent
-            if (-not (Test-Path $parent)) {
-                New-Item -ItemType Directory -Path $parent -Force | Out-Null
-            }
-            Copy-Item -LiteralPath $full -Destination $target -Force
-        }
+    $prefix = $Source.Substring($Root.Length).TrimStart('\', '/').Replace('\', '/') + '/'
+    foreach ($path in $tracked) {
+        if (-not $path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $relative = $path.Substring($prefix.Length)
+        $full = Join-Path $Root $path
+        if (Test-ExcludedPath $full $Source) { continue }
+        if (@($relative.Split('/') | Where-Object { $_ -in $ExtraExcludeDirs }).Count) { continue }
+        $target = Join-Path $Dest $relative
+        New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
+        Copy-Item -LiteralPath $full -Destination $target -Force
     }
 }
 
@@ -175,64 +179,65 @@ Write-Step "SAGRA Web - pacote de producao"
 Write-Host "Origem:  $Root"
 Write-Host "Destino: $Release"
 
+Write-Step "Gate completo de testes"
+& (Join-Path $PSScriptRoot "run-release-tests.ps1") -Root $Root
+if ($LASTEXITCODE -ne 0) { throw "Gate de testes falhou (codigo $LASTEXITCODE)." }
+if ((Get-ReleaseSource $Root).commit -ne $source.commit) { throw 'Checkout mudou durante os testes.' }
+
 if (Test-Path $Release) {
     Write-Step "Limpando $Release"
     Remove-Item -LiteralPath $Release -Recurse -Force
 }
 New-Item -ItemType Directory -Path $Release -Force | Out-Null
 
-if (-not $SkipBuild) {
-    Write-Step "Build SPA (Vite)"
-    $webRoot = Join-Path $Root "apps\web"
-    $viteCmd = Join-Path $webRoot "node_modules\.bin\vite.cmd"
-    $nodeCommand = Get-Command node -ErrorAction SilentlyContinue
-    if (-not $nodeCommand) {
-        throw "Node.js nao encontrado no PATH; instale a versao declarada pelo projeto antes de gerar o pacote"
+Write-Step "Build SPA (Vite)"
+$webRoot = Join-Path $Root "apps\web"
+$viteCmd = Join-Path $webRoot "node_modules\.bin\vite.cmd"
+$nodeCommand = Get-Command node -ErrorAction SilentlyContinue
+if (-not $nodeCommand) {
+    throw "Node.js nao encontrado no PATH; instale a versao declarada pelo projeto antes de gerar o pacote"
+}
+$hasViteCmd = Test-Path -LiteralPath $viteCmd -PathType Leaf
+$viteResolver = Join-Path $PSScriptRoot "resolve-vite-cli.ps1"
+$resolvedViteCli = $null
+if (Test-Path -LiteralPath $viteResolver -PathType Leaf) {
+    $resolverOutput = & $viteResolver -WebRoot $webRoot 2>$null
+    if ($LASTEXITCODE -eq 0 -and $resolverOutput) {
+        $resolvedViteCli = [string]($resolverOutput | Where-Object { $_ } | Select-Object -Last 1)
+        if (-not $resolvedViteCli) { $resolvedViteCli = $null }
     }
-    $hasViteCmd = Test-Path -LiteralPath $viteCmd -PathType Leaf
-    $viteResolver = Join-Path $PSScriptRoot "resolve-vite-cli.ps1"
-    $resolvedViteCli = $null
-    if (Test-Path -LiteralPath $viteResolver -PathType Leaf) {
-        $resolverOutput = & $viteResolver -WebRoot $webRoot 2>$null
-        if ($LASTEXITCODE -eq 0 -and $resolverOutput) {
-            $resolvedViteCli = [string]($resolverOutput | Where-Object { $_ } | Select-Object -Last 1)
-            if (-not $resolvedViteCli) { $resolvedViteCli = $null }
-        }
-    }
-    if (-not $resolvedViteCli -and -not $hasViteCmd) {
-        throw "Vite local nao encontrado. Verificados: $viteCmd e $viteResolver. Instale as dependencias com pnpm 9.15.0 antes de gerar o pacote"
-    }
+}
+if (-not $resolvedViteCli -and -not $hasViteCmd) {
+    throw "Vite local nao encontrado. Verificados: $viteCmd e $viteResolver. Instale as dependencias com pnpm 9.15.0 antes de gerar o pacote"
+}
 
-    $previousNodeEnv = $env:NODE_ENV
-    $previousBasePath = $env:VITE_BASE_PATH
-    $previousApiPrefix = $env:VITE_API_PREFIX
-    $buildExitCode = 1
-    Push-Location $webRoot
-    try {
-        $env:NODE_ENV = "production"
-        $env:VITE_BASE_PATH = "/sagra/"
-        $env:VITE_API_PREFIX = "/sagra/api"
-        Write-Host "Build SPA: base /sagra/; API em /sagra/api (OBS usa /api)"
-        # Nao use `pnpm exec`, pois ele pode disparar uma instalacao implicita
-        # durante o release. O alvo fisico do pnpm evita falha de junction no
-        # vite.cmd; o shim fica como fallback para outros layouts locais.
-        if ($resolvedViteCli) {
-            & $nodeCommand.Source $resolvedViteCli build
-        } else {
-            & $viteCmd build
-        }
-        $buildExitCode = $LASTEXITCODE
-    } finally {
-        $env:NODE_ENV = $previousNodeEnv
-        $env:VITE_BASE_PATH = $previousBasePath
-        $env:VITE_API_PREFIX = $previousApiPrefix
-        Pop-Location
+$previousNodeEnv = $env:NODE_ENV
+$previousBasePath = $env:VITE_BASE_PATH
+$previousApiPrefix = $env:VITE_API_PREFIX
+$buildExitCode = 1
+Push-Location $webRoot
+try {
+    $env:NODE_ENV = "production"
+    $env:VITE_BASE_PATH = "/sagra/"
+    $env:VITE_API_PREFIX = "/sagra/api"
+    Write-Host "Build SPA: base /sagra/; API em /sagra/api (OBS usa /api)"
+    # Nao use `pnpm exec`, pois ele pode disparar uma instalacao implicita
+    # durante o release. O alvo fisico do pnpm evita falha de junction no
+    # vite.cmd; o shim fica como fallback para outros layouts locais.
+    if ($resolvedViteCli) {
+        & $nodeCommand.Source $resolvedViteCli build
+    } else {
+        & $viteCmd build
     }
-    if ($buildExitCode -ne 0) {
-        throw "Falha no build do frontend (Vite retornou codigo $buildExitCode)"
-    }
-} else {
-    Write-Host "(build ignorado: -SkipBuild)" -ForegroundColor Yellow
+    $buildExitCode = $LASTEXITCODE
+} finally {
+    $env:NODE_ENV = $previousNodeEnv
+    $env:VITE_BASE_PATH = $previousBasePath
+    $env:VITE_API_PREFIX = $previousApiPrefix
+    Pop-Location
+}
+if ($buildExitCode -ne 0) {
+    throw "Falha no build do frontend (Vite retornou codigo $buildExitCode)"
 }
 
 Write-Step "Backend Python"
@@ -323,7 +328,7 @@ Copy-Item (Join-Path $PSScriptRoot "..\templates\LEIA-ME-DEPLOY.md") (Join-Path 
 # Listas abaixo sao apenas "obrigatorios": ausencia = throw.
 $templatesDir = Join-Path $PSScriptRoot "..\templates"
 $templateFiles = @(Get-ChildItem -LiteralPath $templatesDir -File -ErrorAction Stop |
-    Where-Object { $_.Extension -in @(".ps1", ".bat", ".cmd") })
+    Where-Object { $_.Extension -in @(".ps1", ".bat", ".cmd") -and $tracked.Contains("deploy/templates/$($_.Name)") })
 if ($templateFiles.Count -lt 1) {
     throw "Nenhum template .ps1/.bat/.cmd em $templatesDir"
 }
@@ -568,8 +573,12 @@ $versionJson = @{
 } | ConvertTo-Json -Compress
 $versionJson | Set-Content (Join-Path $Release "app\frontend\version.json") -Encoding utf8
 
+if ((Get-ReleaseSource $Root).commit -ne $source.commit) { throw 'Checkout mudou durante o build ou empacotamento.' }
+$source | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Release 'RELEASE-SOURCE.json') -Encoding UTF8
+
 Write-Step "Manifesto de integridade (SHA-256)"
 $criticalFiles = @(
+    "RELEASE-SOURCE.json",
     "system_watchdog_service.py",
     "printq_monitor_service.py",
     "instalar-servico-printq.ps1",
@@ -589,6 +598,19 @@ $criticalFiles = @(
     "app/backend/routers/api.py",
     "app/frontend/index.html"
 )
+foreach ($directory in @('app', 'nginx', 'sql', 'scripts')) {
+    $criticalFiles += @(Get-ChildItem -LiteralPath (Join-Path $Release $directory) -Recurse -File |
+        Where-Object {
+            $relative = $_.FullName.Substring($Release.Length + 1)
+            -not (Test-ExcludedPath $_.FullName $Release) -and
+                $relative -ne 'app\frontend\version.json' -and
+                $_.Name -notin @('desktop.ini', 'Thumbs.db')
+        } | ForEach-Object { $_.FullName.Substring($Release.Length + 1).Replace('\', '/') })
+}
+$criticalFiles += @(Get-ChildItem -LiteralPath $Release -File |
+    Where-Object { $_.Extension -in @('.py', '.ps1', '.cmd', '.bat', '.txt') -and $_.Name -ne 'RELEASE.txt' } |
+    Select-Object -ExpandProperty Name)
+$criticalFiles = @($criticalFiles | Sort-Object -Unique)
 $integrityFiles = [ordered]@{}
 foreach ($relative in $criticalFiles) {
     $criticalPath = Join-Path $Release $relative

@@ -71,6 +71,11 @@ if (-not (Test-Path -LiteralPath $targetRelease)) {
     throw "Release nao encontrada: $targetRelease`nRode deploy-release-dev.bat na maquina DEV primeiro."
 }
 
+Assert-PublishReleasePolicy -ProdPath $ProdPath -ReleaseName $ReleaseName
+if ($activeNow -ne $ReleaseName -and @($allowedServices | Where-Object { $_ -notin $selectedServices }).Count) {
+    throw 'A publicacao de uma release nova exige reiniciar todos os servicos do SAGRA. Selecione todos e repita.'
+}
+
 if (-not (Test-IsDeployAdmin)) {
     Write-Host "AVISO: PowerShell nao esta como Administrador." -ForegroundColor Yellow
     Write-Host "        Se parar-api falhar, abra PowerShell como Admin e repita." -ForegroundColor Yellow
@@ -91,6 +96,15 @@ if ($missingShared) {
 Write-DeployStep "1/6 Junctions e validacao"
 & (Join-Path $PSScriptRoot "finish-release-junctions.ps1") -ProdLocalPath $ProdPath -ReleaseName $ReleaseName
 if ($LASTEXITCODE -ne 0) { throw "Junctions falharam" }
+try {
+    Assert-ReleaseRehearsal -ReleasePath $targetRelease -ActiveRelease $activeNow -ReleaseName $ReleaseName
+} catch {
+    Write-DeployStep "Ensaiar a candidata antes da troca"
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ensaio-zero-downtime.ps1') `
+        -ProdPath $ProdPath -ReleaseName $ReleaseName -BridgePort $BridgePort -PublicHost $PublicHost
+    if ($LASTEXITCODE -ne 0) { throw 'Ensaio falhou. A release ativa foi preservada.' }
+    Assert-ReleaseRehearsal -ReleasePath $targetRelease -ActiveRelease $activeNow -ReleaseName $ReleaseName
+}
 
 # Conta da API: sem SAGRA-Api a publicacao herda a conta do publicador (risco -1032).
 Write-DeployStep "Gate conta da API (SAGRA-Api)"
@@ -220,6 +234,9 @@ if ($restartApi -and $ApiSwitchMode -ne "Legacy") {
 
 $maintenanceEntered = $false
 try {
+    if ((Get-ActiveReleaseName $ProdPath) -ne $activeNow) {
+        throw 'A release ativa mudou durante o preflight. Reexecute o ensaio e a publicacao.'
+    }
     $null = Enter-SystemWatchdogMaintenance -ProdPath $ProdPath -Reason "publicar release $ReleaseName"
     $maintenanceEntered = $true
 
@@ -343,11 +360,7 @@ try {
 
     # 3) Ativar current -> release
     Write-DeployStep "3/6 Ativar current"
-    & (Join-Path $PSScriptRoot "activate-release.ps1") `
-        -ReleaseName $ReleaseName `
-        -ProdPath $ProdPath `
-        -ConfirmProductionSwitch `
-        -SkipHealthCheck
+    $null = Update-CurrentPointer -ProdPath $ProdPath -ReleaseName $ReleaseName -ConfirmProductionSwitch
 
     # 4) Config shared -> release + remover BOM
     Write-DeployStep "4/6 Config (shared + sem BOM)"

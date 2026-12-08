@@ -1,0 +1,13 @@
+---
+description: Escritas na API via POST compatíveis com a intranet e o domínio externo
+alwaysApply: true
+---
+
+# Escrita na API via HTTP POST
+
+- Use `POST` de ponta a ponta em toda implementação que crie, altere, exclua ou reordene registros persistidos pela API do SAGRA Web. Reserve `GET` para operações sem escrita.
+- Na SPA, use `apiFetch` de `apps/web/src/lib/api.ts` com `method: "POST"` e envie os dados no corpo conforme o contrato do endpoint. No FastAPI, registre a operação com `@router.post`, aplique as validações e permissões correspondentes e persista os dados no servidor.
+- Ao adaptar uma escrita existente, use uma rota de ação quando necessário (como `/update` ou `/delete`) e faça o cliente chamar essa rota via `POST`. Preserve os métodos legados usados por outros clientes e reutilize o mesmo handler ou serviço de persistência, com as mesmas verificações de acesso.
+- Valide a escrita pela URL do domínio externo, passando pelo proxy, com uma sessão autorizada e dados de teste. Confirme no painel de rede o `POST` e a resposta esperada da API e consulte o registro para verificar a alteração persistida. Valide também pela intranet.
+
+O cadastro de andamentos na Home é a referência. `addOsHistory`, em `apps/web/src/api/os.ts`, envia JSON por `POST /api/os/{ano}/{id}/history`. O handler `add_os_history`, em `app/backend/routers/os_routes.py`, grava no MySQL. A exclusão usa `POST /api/os/{ano}/{id}/history/{cod_status}/delete`, que compartilha o handler com a rota legada `DELETE`.

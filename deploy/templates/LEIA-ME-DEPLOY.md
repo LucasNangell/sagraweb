@@ -154,7 +154,6 @@ Na raiz do repositório (`C:\dev\SagraWeb`):
 |---------|--------|
 | `deploy-producao.bat` | Gate de testes + pacote + cópia para `releases\{nome}` (`current\` intacto) |
 | `deploy-producao.bat -SkipBuild` | Usa `deploy\release` já gerado |
-| `deploy-producao.bat -SkipTests` | Pula o gate (fica `tests=skipped` no RELEASE.txt) |
 | `deploy-producao.bat -DryRun` | Simula (sem copiar) |
 
 **Preservado no servidor:** `shared\config`, `shared\storage`, `shared\logs`, `shared\Modelos`.

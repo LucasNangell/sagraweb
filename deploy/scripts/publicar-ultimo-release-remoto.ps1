@@ -145,7 +145,8 @@ $remoteScript = {
         $candidates = foreach ($dir in Get-ChildItem -LiteralPath $releasesRoot -Directory) {
             if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
             $marker = Join-Path $dir.FullName "RELEASE.txt"
-            if (-not (Test-Path -LiteralPath $marker)) { continue }
+            if (-not (Test-Path -LiteralPath $marker) -or
+                -not (Test-Path -LiteralPath (Join-Path $dir.FullName 'RELEASE-READY.txt') -PathType Leaf)) { continue }
             $stamp = (Get-Item -LiteralPath $marker).LastWriteTime
             $line = Get-Content -LiteralPath $marker -Encoding UTF8 -ErrorAction SilentlyContinue |
                 Where-Object { $_ -match '^\s*deployed_at\s*=' } |
@@ -164,7 +165,7 @@ $remoteScript = {
             Sort-Object -Property @{ Expression = "Stamp"; Descending = $true }, @{ Expression = "Name"; Descending = $true } |
             Select-Object -First 1
         if (-not $latest) {
-            throw "Nenhuma release completa (com RELEASE.txt) encontrada em: $releasesRoot"
+            throw "Nenhuma release preparada (com RELEASE-READY.txt) encontrada em: $releasesRoot"
         }
         $ReleaseName = $latest.Name
         Write-Host ("  Mais recente por data de deploy: {0} ({1:dd/MM/yyyy HH:mm:ss})" -f $latest.Name, $latest.Stamp)
@@ -218,19 +219,18 @@ $remoteScript = {
     if (Test-Path -LiteralPath $changesTxt) {
         $changeLines = @(Get-Content -LiteralPath $changesTxt -Encoding UTF8 | Select-Object -First 15)
         if ($changeLines.Count -gt 0 -and $changeLines[0] -notmatch 'working tree limpa') {
-            Write-Host "  Alteracoes nao commitadas (amostra):" -ForegroundColor DarkYellow
+            Write-Host "  Commits incluidos no pacote (amostra):" -ForegroundColor DarkYellow
             foreach ($cl in $changeLines) { Write-Host "    $cl" -ForegroundColor DarkYellow }
         }
-    }
-
-    if ($meta.tests -eq "skipped" -and -not $Force) {
-        throw ("Release $ReleaseName foi gerada com -SkipTests (tests=skipped). " +
-            "Regenere com o gate de testes ou publique com -Force se tiver certeza.")
     }
 
     if ($active -eq $ReleaseName -and -not ($Force -or $RepublishActive) -and $PublisherFileName -ne 'ensaio-zero-downtime.ps1') {
         Write-Host "  A release $ReleaseName ja esta ativa - nada a fazer (use -Force para republicar)." -ForegroundColor Yellow
         return "ja-ativa"
+    }
+    if ($meta.tests -ne "ok" -or $meta.dirty_files -ne '0' -or
+        -not (Test-Path -LiteralPath (Join-Path $releasePath 'RELEASE-READY.txt') -PathType Leaf)) {
+        throw "Release $ReleaseName sem origem limpa, testes completos ou preparacao concluida. Gere e envie outro pacote."
     }
 
     $publisher = Join-Path $ProdRoot "deploy\scripts\$PublisherFileName"

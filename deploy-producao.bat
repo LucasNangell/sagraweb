@@ -10,7 +10,6 @@ rem
 rem Uso:
 rem   deploy-producao.bat
 rem   deploy-producao.bat -SkipBuild
-rem   deploy-producao.bat -SkipTests
 rem   deploy-producao.bat -DryRun
 rem   deploy-producao.bat -ReleaseName 20261020_153832
 

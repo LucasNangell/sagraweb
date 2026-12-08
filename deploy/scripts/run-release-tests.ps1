@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
   Gate de qualidade do deploy DEV: pnpm install, typecheck, vitest, pytest.
@@ -134,13 +134,7 @@ try {
             }
         }
         if ($installCode -ne 0) {
-            $apiTypes = Join-Path $Root "apps\web\node_modules\@sagra\api-types\package.json"
-            $uiPkg = Join-Path $Root "apps\web\node_modules\@sagra\ui\package.json"
-            if ((Test-Path -LiteralPath $apiTypes -PathType Leaf) -and (Test-Path -LiteralPath $uiPkg -PathType Leaf)) {
-                Write-Host ("  pnpm install retornou {0}; workspace @sagra materializado (junction Windows)." -f $installCode) -ForegroundColor DarkYellow
-            } else {
-                throw "pnpm install --frozen-lockfile falhou (codigo $installCode)"
-            }
+            throw "pnpm install --frozen-lockfile falhou (codigo $installCode)."
         }
     } finally {
         if ($null -eq $prevCi) { Remove-Item Env:\CI -ErrorAction SilentlyContinue }
@@ -183,7 +177,7 @@ try {
         }
 
         Write-GateStep "vitest (@sagra/web)"
-        Write-Host ("  (saida ao vivo; timeout {0}s; OOM neste host nao bloqueia o release)" -f $VitestTimeoutSec) -ForegroundColor DarkGray
+        Write-Host ("  (saida ao vivo; timeout {0}s)" -f $VitestTimeoutSec) -ForegroundColor DarkGray
         $prevNodeOpts = $env:NODE_OPTIONS
         if (-not $prevNodeOpts) { $env:NODE_OPTIONS = "--max-old-space-size=8192" }
         elseif ($prevNodeOpts -notmatch 'max-old-space-size') {
@@ -199,7 +193,7 @@ try {
         $ErrorActionPreference = "Continue"
         try {
             # cmd evita que stderr do pnpm mate o script; Start-Process da timeout limpo.
-            $argLine = "/c `"`"$pnpm`" --filter @sagra/web exec -- vitest run --pool=forks --maxWorkers=1 --reporter=dot > `"$vitLog`" 2>&1`""
+            $argLine = "/c `"`"$pnpm`" --filter @sagra/web exec -- vitest run --pool=forks --maxWorkers=2 --reporter=dot > `"$vitLog`" 2>&1`""
             $proc = Start-Process -FilePath "cmd.exe" -ArgumentList $argLine `
                 -WorkingDirectory $Root -PassThru -WindowStyle Hidden
             $deadline = (Get-Date).AddSeconds($VitestTimeoutSec)
@@ -226,7 +220,6 @@ try {
                 }
                 if ((Get-Date) -ge $deadline) {
                     $vitTimedOut = $true
-                    try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch { }
                     # Mata arvore do cmd (node/vitest filhos)
                     try { & taskkill.exe /PID $proc.Id /T /F 2>$null | Out-Null } catch { }
                     break
@@ -255,12 +248,14 @@ try {
         }
         $vitText = ($vitOut -join [Environment]::NewLine)
         if ($vitTimedOut) {
-            Write-Host ("  [vitest] Timeout apos {0}s -- nao bloqueia o release. Log: {1}" -f $VitestTimeoutSec, $vitLog) -ForegroundColor Yellow
-            $vitestStatus = "timeout-skipped"
+            Write-Host ("  [vitest] Timeout apos {0}s -- bloqueia a release. Log: {1}" -f $VitestTimeoutSec, $vitLog) -ForegroundColor Yellow
+            $vitestStatus = "timeout"
+            $blocked = $true
         } elseif ($vitText -match 'heap out of memory|FATAL ERROR: Ineffective mark-compacts|ERR_IPC_CHANNEL_CLOSED|JavaScript heap out of memory') {
-            Write-Host "  [vitest] OOM / crash de infraestrutura neste host -- nao bloqueia o release." -ForegroundColor Yellow
+            Write-Host "  [vitest] OOM / crash de infraestrutura -- bloqueia a release." -ForegroundColor Yellow
             Write-Host ("  Log: {0}" -f $vitLog) -ForegroundColor DarkGray
-            $vitestStatus = "oom-skipped"
+            $vitestStatus = "oom"
+            $blocked = $true
         } elseif ($vitExit -ne 0) {
             Write-Host ($vitOut | Select-Object -Last 40) -ForegroundColor Red
             Write-Host ("  [vitest] Falhou (codigo {0}) -- bloqueia o release. Log: {1}" -f $vitExit, $vitLog) -ForegroundColor Red
@@ -279,7 +274,7 @@ try {
         Write-GateStep "pytest (app/backend/tests)"
         $pytestArgs = @(
             "-m", "pytest", "app/backend/tests",
-            "-q", "-rf", "-p", "no:cacheprovider",
+            "-q", "-rfe", "-p", "no:cacheprovider",
             "-o", "console_output_style=classic"
         )
         $pyOutFile = Join-Path $env:TEMP ("sagra_release_pytest_{0}.txt" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
@@ -288,14 +283,20 @@ try {
         & $py.Source @pytestArgs 2>&1 | Out-File -Encoding utf8 $pyOutFile
         $pyExit = $LASTEXITCODE
         $pyLines = Get-Content -LiteralPath $pyOutFile -Encoding UTF8
+        # So os itens do resumo do pytest representam resultados.
+        $summaryStart = 0
+        while ($summaryStart -lt $pyLines.Count -and $pyLines[$summaryStart] -notmatch '^=+ short test summary info =+$') {
+            $summaryStart++
+        }
+        $summary = @($pyLines | Select-Object -Skip ($summaryStart + 1))
         # Junta linhas quebradas do wrapper FAILED path::\n name
         $joined = New-Object System.Collections.Generic.List[string]
-        for ($i = 0; $i -lt $pyLines.Count; $i++) {
-            $line = $pyLines[$i]
+        for ($i = 0; $i -lt $summary.Count; $i++) {
+            $line = $summary[$i]
             if ($line -match '^FAILED\s+(?<id>.+)$') {
                 $id = $Matches.id.Trim()
-                if ($id -notmatch '::' -and ($i + 1) -lt $pyLines.Count) {
-                    $next = $pyLines[$i + 1].Trim()
+                if ($id -notmatch '::' -and ($i + 1) -lt $summary.Count) {
+                    $next = $summary[$i + 1].Trim()
                     if ($next -and $next -notmatch '^(FAILED|ERROR|={3,}|-{3,})') {
                         $id = ($id.TrimEnd('\') + $next)
                         $i++
@@ -308,19 +309,20 @@ try {
         }
         $pytestActual = @($joined | Select-Object -Unique)
         Write-Host ("  Resumo pytest (exit={0}): {1}" -f $pyExit, (($pyLines | Select-Object -Last 1) -join ''))
+        if (($pyExit -ne 0 -and ($pyExit -ne 1 -or $pytestActual.Count -eq 0)) -or
+            @($summary | Where-Object { $_ -match '^ERROR(?:\s|$)' }).Count -gt 0) {
+            throw "pytest falhou durante a coleta ou a infraestrutura de testes. Log: $pyOutFile"
+        }
         $pyCmp = Compare-ToBaseline -Label "pytest" -Actual $pytestActual `
             -Baseline (Read-Baseline $baselinePytest) -BaselinePath $baselinePytest -Update:$UpdateBaseline
         if ($UpdateBaseline) {
             Write-Baseline -Path $baselinePytest -HeaderLines @(
                 "# Falhas conhecidas do pytest (backend). Uma por linha.",
                 "# Falha NOVA (ausente desta lista) bloqueia o release.",
-                "# Use: deploy-release-dev.bat -UpdateBaseline para regenerar apos corrigir."
+                "# Use: deploy/scripts/run-release-tests.ps1 -UpdateBaseline para regenerar apos corrigir."
             ) -Items $pytestActual
             Write-Host "  Baseline pytest atualizada ($($pytestActual.Count) falhas)." -ForegroundColor Green
         } elseif ($pyCmp.NewFails.Count -gt 0) {
-            $blocked = $true
-        } elseif ($pyExit -ne 0 -and $pytestActual.Count -eq 0) {
-            Write-Host "  pytest falhou sem lista FAILED parseavel. Log: $pyOutFile" -ForegroundColor Red
             $blocked = $true
         }
     } else {
@@ -331,12 +333,9 @@ try {
 }
 
 if ($blocked) {
-    throw "Gate de testes bloqueou o release (falhas novas). Corrija ou use -SkipTests (fica registrado no RELEASE.txt)."
+    throw "Gate de testes bloqueou a release. Corrija as falhas ou o ambiente e execute novamente."
 }
 
 Write-Host ""
 Write-Host "[OK] Gate de testes concluido (vitest=$vitestStatus)." -ForegroundColor Green
-# Codigo de saida 0; status detalhado e consumido pelo caller via variavel de ambiente opcional.
-$env:SAGRA_RELEASE_TESTS = "ok"
-$env:SAGRA_RELEASE_VITEST = $vitestStatus
 exit 0

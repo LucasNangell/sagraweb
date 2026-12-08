@@ -1,5 +1,7 @@
 # Guia — Deploy por Releases (SAGRA Web)
 
+Siga a [política de continuidade das releases](deploy/docs/CONTINUIDADE_RELEASE.md) para integrar os commits, preparar o pacote e validar a publicação.
+
 ## 1. Estrutura de produção
 
 ```text

@@ -54,6 +54,7 @@ Thumbs.db
 
 # Pacote de deploy gerado (pnpm package:release)
 deploy/release/
+/Modelos/papelaria/redes/.assets_importados.json
 
 # Artefatos temporários de recuperação
 deploy/recovery_temp/

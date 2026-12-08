@@ -8,7 +8,7 @@
   powershell -File deploy/scripts/deploy_release.ps1 -ReleaseName "20260611_180000"
 
   # NO SERVIDOR - ativar release existente (nao exige C:\dev\SagraWeb):
-  powershell -File deploy\scripts\activate-release.ps1 -ReleaseName "staging_20260611_193049" -ConfirmProductionSwitch
+  powershell -File deploy\scripts\publicar-release-prod.ps1 -ReleaseName "staging_20260611_193049" -ConfirmProductionSwitch
 
   # Ou via deploy_release (modo ativar):
   powershell -File deploy\scripts\deploy_release.ps1 -ReleaseName "staging_..." -ActivateOnly -ConfirmProductionSwitch
@@ -18,7 +18,7 @@
   servidor via publicar-release-prod.ps1. Nao apenas trocam o current.
 #>
 param(
-    [string]$DevPath = "C:\dev\SagraWeb",
+    [string]$DevPath = "",
     [string]$ProdPath = "",
     [string]$ReleaseName = "",
     [string]$NginxConfPath = "",
@@ -31,7 +31,8 @@ param(
     [switch]$ReloadNginx,
     [switch]$Cleanup,
     [switch]$ExcludeDevModels,
-    [switch]$WhatIf
+    [switch]$WhatIf,
+    [string]$LegacyBaseCommit = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -52,6 +53,7 @@ if ($Activate -or $RestartApi -or $ReloadNginx) {
 if (-not $ReleaseName) {
     $ReleaseName = Get-DeployTimestamp
 }
+Assert-SafeReleaseName -ReleaseName $ReleaseName
 
 $ProdPath = Resolve-DeployProdPath -ProdPath $ProdPath
 $NginxConfPath = Resolve-DeployNginxConf -NginxConfPath $NginxConfPath
@@ -85,12 +87,13 @@ if ($WhatIf) { Write-Host "Modo:        WHAT IF" -ForegroundColor Yellow }
 if (-not (Test-Path -LiteralPath $ProdPath)) {
     throw "Producao inacessivel: $ProdPath"
 }
-if (-not (Test-DeployPathWritable $ProdPath)) {
+if (-not $WhatIf -and -not (Test-DeployPathWritable $ProdPath)) {
     throw "Sem permissao de escrita em producao"
 }
 
 if ($activateExisting) {
     if (-not $WhatIf) {
+        Assert-PublishReleasePolicy -ProdPath $ProdPath -ReleaseName $ReleaseName
         Write-DeployStep "Validar e reconectar shared"
         $junctionsOk = Connect-ReleaseToShared -ReleasePath $targetRelease -SharedRoot $layout.Shared -ProdLocalPath $ProdPath
         Test-ReleaseIntegrity -ReleasePath $targetRelease -RequireSharedLinks:$junctionsOk
@@ -107,14 +110,52 @@ if ($activateExisting) {
 }
 
 # --- Modo deploy completo (requer DEV ou FromProduction) ---
+if (-not $DevPath -and -not $FromProduction) {
+    $DevPath = Join-Path $PSScriptRoot '..\..'
+}
 $Root = $null
-if (Test-Path -LiteralPath $DevPath) {
+if ($DevPath -and (Test-Path -LiteralPath $DevPath)) {
     $Root = Normalize-DeployPath $DevPath
 } elseif (-not $FromProduction) {
     throw "DEV inacessivel: $DevPath. Use -FromProduction, -ActivateOnly ou activate-release.ps1 no servidor."
 }
 
 Write-Host "DEV:         $(if ($Root) { $Root } else { '(nao usado)' })"
+
+if ($releaseExists) {
+    throw "Release ja existe: $targetRelease (use -ActivateOnly para ativar)"
+}
+
+$ReleasePackage = if ($Root) { Join-Path $Root "deploy\release" } else { "" }
+if (-not $FromProduction) {
+    $source = Get-ReleaseSource $Root
+    Assert-ReleaseOnRemoteMain $Root $source.commit
+    $history = Get-ReleaseHistory -Root $Root -ProdPath $ProdPath -Source $source -LegacyBaseCommit $LegacyBaseCommit
+    Write-Host "Commit: $($source.commit) | Versao: $($source.version) | Desde a base: $(@($history.commits).Count) commit(s)"
+}
+if ($WhatIf) {
+    Write-DeployStep "WhatIf concluido"
+    exit 0
+}
+
+if (-not $FromProduction) {
+    if (-not $SkipBuild) {
+        Write-DeployStep "Gerar pacote a partir do DEV"
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'deploy\scripts\package-release.ps1')
+        if ($LASTEXITCODE -ne 0) { throw 'Empacotamento da release falhou.' }
+    }
+    $packageManifestPath = Join-Path $ReleasePackage 'RELEASE-INTEGRITY.json'
+    $originalHash = (Get-FileHash -LiteralPath $packageManifestPath).Hash
+    $packagedSource = Read-ReleaseJson (Join-Path $ReleasePackage 'RELEASE-SOURCE.json')
+    $packageManifest = Read-ReleaseJson $packageManifestPath
+    if ($packagedSource.commit -ne $source.commit -or $packagedSource.version -ne $source.version -or
+        $packagedSource.tests -ne 'ok' -or -not $packageManifest.files.PSObject.Properties['RELEASE-SOURCE.json']) {
+        throw 'O pacote precisa corresponder ao checkout atual e ter passado no gate completo. Gere um pacote novo.'
+    }
+    Test-ReleaseIntegrity -ReleasePath $ReleasePackage
+    if ((Get-ReleaseSource $Root).commit -ne $source.commit) { throw 'Checkout mudou durante a preparacao.' }
+    Assert-ReleaseOnRemoteMain $Root $source.commit
+}
 
 if (Test-Path -LiteralPath $NginxConfPath) {
     $ngx = Test-NginxConfigReadable -NginxConfPath $NginxConfPath
@@ -132,12 +173,6 @@ if ($Root) {
 } else {
     Copy-DeployScriptsToProd -ProdPath $ProdPath
 }
-
-if ($releaseExists) {
-    throw "Release ja existe: $targetRelease (use -ActivateOnly para ativar)"
-}
-
-$ReleasePackage = if ($Root) { Join-Path $Root "deploy\release" } else { "" }
 
 $backupName = "backup_pre_release_{0}" -f (Get-DeployTimestamp)
 $backupDir = Join-Path $layout.DeployBackups $backupName
@@ -171,38 +206,33 @@ if ($FromProduction) {
         Set-ReleaseMetadata -ReleasePath $targetRelease -ReleaseName $ReleaseName -SourceDescription "snapshot_producao_legada"
     }
 } else {
-    Write-DeployStep "Gerar pacote a partir do DEV"
-    if (-not $WhatIf) {
-        if (-not $SkipBuild) {
-            Push-Location $Root
-            try {
-                & pnpm package:release
-                if ($LASTEXITCODE -ne 0) { throw "pnpm package:release falhou" }
-            } finally {
-                Pop-Location
-            }
-        } elseif (-not (Test-Path -LiteralPath $ReleasePackage)) {
-            throw "deploy\release inexistente - rode sem -SkipBuild"
-        }
-
-        Write-DeployStep ("Copiar pacote para releases\" + $ReleaseName)
-        New-Item -ItemType Directory -Path $targetRelease -Force | Out-Null
-        Invoke-SafeRobocopy -Source $ReleasePackage -Dest $targetRelease -Mirror
-        Set-ReleaseMetadata -ReleasePath $targetRelease -ReleaseName $ReleaseName -SourceDescription "dev_package"
+    Write-DeployStep ("Copiar pacote para releases\" + $ReleaseName)
+    New-Item -ItemType Directory -Path $targetRelease | Out-Null
+    Invoke-SafeRobocopy -Source $ReleasePackage -Dest $targetRelease -Mirror -ExtraExcludeFiles @('RELEASE.txt')
+    # Verifica a copia com o manifesto lido antes da transferencia.
+    $copiedHash = (Get-FileHash -LiteralPath (Join-Path $targetRelease 'RELEASE-INTEGRITY.json')).Hash
+    if ($copiedHash -ne $originalHash -or
+        (Read-ReleaseJson (Join-Path $targetRelease 'RELEASE-SOURCE.json')).commit -ne $source.commit) {
+        throw 'O pacote mudou durante a copia. Gere outra release.'
     }
-}
-
-if ($WhatIf) {
-    Write-DeployStep "WhatIf concluido"
-    exit 0
+    $history | Select-Object baseRelease, baseCommit, previousPreparedCommit, commits | ConvertTo-Json -Depth 4 |
+        Set-Content -LiteralPath (Join-Path $targetRelease 'RELEASE-HISTORY.json') -Encoding UTF8
+    $changes = if ($history.changes.Count) { $history.changes -join [Environment]::NewLine } else { "Base Git: $($history.baseCommit) (sem commits novos)" }
+    Set-ReleaseMetadata -ReleasePath $targetRelease -ReleaseName $ReleaseName -SourceDescription 'dev_package' `
+        -Commit $source.commit -Version $source.version -Branch 'main' -DirtyFiles 0 -Tests 'ok' -ChangesText $changes
+    foreach ($path in @('RELEASE-HISTORY.json', 'RELEASE.txt', 'CHANGES.txt', 'app/frontend/version.json')) {
+        $hash = (Get-FileHash -LiteralPath (Join-Path $targetRelease $path)).Hash
+        $packageManifest.files | Add-Member -NotePropertyName $path -NotePropertyValue $hash
+    }
+    $packageManifest | ConvertTo-Json -Depth 5 |
+        Set-Content -LiteralPath (Join-Path $targetRelease 'RELEASE-INTEGRITY.json') -Encoding UTF8
 }
 
 if ($Root -and -not $ExcludeDevModels) {
     $devModelos = Join-Path $Root "Modelos"
-    $sharedModelos = Join-Path $layout.Shared "Modelos"
     if (Test-Path -LiteralPath $devModelos) {
-        Write-DeployStep "Sincronizar Modelos DEV -> shared (previews Papelaria, etc.)"
-        Merge-MutableDirIntoShared -Source $devModelos -Dest $sharedModelos | Out-Null
+        Write-DeployStep "Sincronizar Modelos DEV -> shared"
+        Merge-MutableDirIntoShared -Source $devModelos -Dest (Join-Path $layout.Shared "Modelos") | Out-Null
     }
 }
 
@@ -211,6 +241,7 @@ $junctionsOk = Connect-ReleaseToShared -ReleasePath $targetRelease -SharedRoot $
 
 Write-DeployStep "Validar release"
 Test-ReleaseIntegrity -ReleasePath $targetRelease -RequireSharedLinks:$junctionsOk
+if (-not $FromProduction) { Assert-PublishReleasePolicy -ProdPath $ProdPath -ReleaseName $ReleaseName -Preparing }
 
 $prepLogs = Join-Path $targetRelease "preparar-logs.ps1"
 if (Test-Path -LiteralPath $prepLogs) {
@@ -218,6 +249,9 @@ if (Test-Path -LiteralPath $prepLogs) {
 }
 
 Write-DeployLog -ProdPath $ProdPath -Message "Release $ReleaseName criada em releases\$ReleaseName"
+if (-not $FromProduction) {
+    Set-Content -LiteralPath (Join-Path $targetRelease 'RELEASE-READY.txt') -Value $source.commit -Encoding ASCII
+}
 
 if ($Activate -and -not $WhatIf) {
     Invoke-ReleasePublishNoDowntime -Name $ReleaseName

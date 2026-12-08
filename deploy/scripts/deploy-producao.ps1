@@ -7,7 +7,6 @@
 .USAGE
   deploy-producao.bat
   deploy-producao.bat -SkipBuild
-  deploy-producao.bat -SkipTests
   deploy-producao.bat -DryRun
   deploy-producao.bat -ReleaseName 20261020_153832
 #>
@@ -21,6 +20,7 @@ param(
     [switch]$SkipBackup,
     [string]$ReleaseName = "",
     [string]$ReleaseDescription = "",
+    [string]$LegacyBaseCommit = "",
     [string]$TargetPath = "\\cgrafsysvm\Sistemas CGraf\Sagra Web"
 )
 
@@ -66,6 +66,7 @@ if ($SkipFrontend) { $argList += "-SkipFrontend" }
 if ($SkipBackup) { $argList += "-SkipBackup" }
 if ($ReleaseName) { $argList += @("-ReleaseName", $ReleaseName) }
 if ($ReleaseDescription) { $argList += @("-ReleaseDescription", $ReleaseDescription) }
+if ($LegacyBaseCommit) { $argList += @("-LegacyBaseCommit", $LegacyBaseCommit) }
 if ($TargetPath) { $argList += @("-ProdPath", $TargetPath) }
 
 Write-Host ("Delegando: powershell {0}" -f ($argList -join " ")) -ForegroundColor DarkGray

@@ -87,7 +87,7 @@ class ConsoleTest(unittest.TestCase):
             self.assertEqual(self.request('POST', '/api/start', data, **headers)[0], 202)
 
     @unittest.skipUnless(os.name == 'nt', 'PowerShell Windows necessario')
-    def test_publisher_restarts_api_only_when_selected(self):
+    def test_publisher_requires_all_services_for_new_release_and_allows_selective_restart_of_active_release(self):
         with tempfile.TemporaryDirectory(dir=console.HERE) as tmp:
             root = Path(tmp)
             scripts = root / 'deploy' / 'scripts'
@@ -103,7 +103,6 @@ class ConsoleTest(unittest.TestCase):
             publisher = scripts / 'publicar-release-prod.ps1'
             shutil.copyfile(console.ROOT / 'deploy/scripts/publicar-release-prod.ps1', publisher)
             (scripts / 'finish-release-junctions.ps1').write_text('$global:LASTEXITCODE=0')
-            (scripts / 'activate-release.ps1').write_text('param($ReleaseName,$ProdPath,[switch]$ConfirmProductionSwitch,[switch]$SkipHealthCheck)\nAdd-Content $env:TRACE_FILE activate')
             python_stub = root / 'python-stub.cmd'
             python_stub.write_text('@exit /b 0\n')
             common = r'''
@@ -117,7 +116,9 @@ function Resolve-DeployProdPath($ProdPath) { return $ProdPath }
 function Assert-SafeReleaseName($ReleaseName) { }
 function Get-ReleaseLayoutPaths($p) { return @{ Releases=(Join-Path $p 'releases'); Shared=(Join-Path $p 'shared') } }
 function Get-SagraApiPort($ProdPath) { return 8050 }
-function Get-ActiveReleaseName($p) { return 'r1' }
+function Get-ActiveReleaseName($p) { return $env:ACTIVE_RELEASE }
+function Assert-PublishReleasePolicy($ProdPath, $ReleaseName) { }
+function Assert-ReleaseRehearsal($ReleasePath, $ActiveRelease, $ReleaseName) { }
 function Test-IsDeployAdmin { return $true }
 function Assert-SagraApiServiceForPublish { return $true }
 function Resolve-SagraApiPythonExe { return $env:PYTHON_STUB }
@@ -126,6 +127,7 @@ function Exit-SystemWatchdogMaintenance { }
 function Test-SagraPortListening { return $true }
 function Stop-SagraApiForDeploy { Add-Content $env:TRACE_FILE stop }
 function Start-SagraApiForDeploy { Add-Content $env:TRACE_FILE start }
+function Update-CurrentPointer { Add-Content $env:TRACE_FILE activate }
 function Connect-ReleaseToShared { }
 function Repair-DeployConfigBom { }
 function Wait-SagraHealthCheck { Add-Content $env:TRACE_FILE health; return @{Ok=$true;Body='ok';Release='r2';ProcessUser='test';Mdb='ok'} }
@@ -136,8 +138,13 @@ function Write-DeployLog { }
             (scripts / 'deploy-common.ps1').write_text(common)
             trace = root / 'trace.txt'
             env = {**os.environ, 'TRACE_FILE': str(trace), 'PYTHON_STUB': str(python_stub)}
-            for services, expected in [('none', ['activate']), ('api', ['stop', 'activate', 'start', 'health'])]:
-                with self.subTest(services=services):
+            scenarios = [
+                ('r1', 'api', None),
+                ('r2', 'none', ['activate']),
+                ('r2', 'api', ['stop', 'activate', 'start', 'health']),
+            ]
+            for active, services, expected in scenarios:
+                with self.subTest(active=active, services=services):
                     trace.unlink(missing_ok=True)
                     # Ao parar a API, a segunda leitura da porta deve indicar que esta livre.
                     fixture = common if services == 'none' else common.replace(
@@ -146,8 +153,14 @@ function Write-DeployLog { }
                     (scripts / 'deploy-common.ps1').write_text(fixture)
                     result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-File', str(publisher),
                                              '-ProdPath', str(root), '-ReleaseName', 'r2', '-ConfirmProductionSwitch',
-                                             '-RestartServices', services], env=env, capture_output=True, text=True,
+                                             '-RestartServices', services], env={**env, 'ACTIVE_RELEASE': active},
+                                            capture_output=True, text=True,
                                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                    if expected is None:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn('exige reiniciar todos os servicos', result.stderr)
+                        self.assertFalse(trace.exists())
+                        continue
                     self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                     self.assertEqual(trace.read_text().splitlines(), expected)
 

@@ -66,14 +66,12 @@ if errorlevel 1 (
 )
 
 if "%SEM_ENSAIO%"=="1" (
-    echo [2/3] Ensaio pulado ^(--sem-ensaio^).
+    echo [2/3] Ensaio sera executado pelo publicador, se necessario.
 ) else (
     echo [2/3] Ensaio da troca sem queda no servidor ^(nao afeta usuarios^)...
     powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%\deploy\scripts\publicar-ultimo-release-remoto.ps1" -ReleaseName "%RELEASE%" -PublisherFileName ensaio-zero-downtime.ps1 -TimeoutMin 10
     if errorlevel 1 (
         echo [ERRO] Ensaio falhou: release %RELEASE% NAO foi publicada.
-        echo        Para publicar mesmo assim com a troca tradicional:
-        echo        publicar-ultimo-release-remoto.bat -ReleaseName %RELEASE% -ApiSwitchMode Legacy
         popd & pause & exit /b 1
     )
 )
@@ -96,7 +94,7 @@ exit /b 0
 echo.
 echo Uso:
 echo   %~n0                 build + release + ensaio + publicacao sem queda
-echo   %~n0 --sem-ensaio    pula o ensaio no servidor
+echo   %~n0 --sem-ensaio    delega o ensaio ao publicador
 echo   %~n0 --dry-run       so build/pacote ^(nada vai para o servidor^)
 echo.
 exit /b 0

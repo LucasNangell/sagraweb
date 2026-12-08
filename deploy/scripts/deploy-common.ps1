@@ -5,6 +5,7 @@
 #>
 
 Set-StrictMode -Version Latest
+. "$PSScriptRoot\release-policy.ps1"
 
 $script:DeployCommonRoot = if ($PSScriptRoot) {
     (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
@@ -783,7 +784,8 @@ function Set-ReleaseMetadata {
         [string]$Branch = "",
         [int]$DirtyFiles = -1,
         [string]$Tests = "",
-        [string]$ChangesText = ""
+        [string]$ChangesText = "",
+        [string]$Version = ""
     )
     if (-not $Commit -and $env:SAGRA_RELEASE_COMMIT) { $Commit = [string]$env:SAGRA_RELEASE_COMMIT }
     if (-not $Branch -and $env:SAGRA_RELEASE_BRANCH) { $Branch = [string]$env:SAGRA_RELEASE_BRANCH }
@@ -800,6 +802,7 @@ function Set-ReleaseMetadata {
         "release=$ReleaseName",
         "deployed_at=$deployedAt",
         "source=$SourceDescription",
+        "version=$Version",
         "commit=$(if ($Commit) { $Commit } else { '(unknown)' })",
         "branch=$(if ($Branch) { $Branch } else { '(unknown)' })",
         "dirty_files=$DirtyFiles",
@@ -824,6 +827,7 @@ function Set-ReleaseMetadata {
         release = $ReleaseName
         deployedAt = $deployedAt
         source = $SourceDescription
+        version = $Version
         commit = $(if ($Commit) { $Commit } else { $null })
         branch = $(if ($Branch) { $Branch } else { $null })
         dirtyFiles = $DirtyFiles
@@ -1451,6 +1455,7 @@ function Copy-DeployScriptsToProd {
     $dest = Join-Path $ProdPath "deploy\scripts"
     $files = @(
         "deploy-common.ps1",
+        "release-policy.ps1",
         "prepare-shared.ps1",
         "deploy_release.ps1",
         "rollback_release.ps1",

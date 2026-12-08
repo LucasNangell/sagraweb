@@ -1,6 +1,6 @@
 # Falhas conhecidas do pytest (backend). Uma por linha.
 # Falha NOVA (ausente desta lista) bloqueia o release.
-# Use: deploy-release-dev.bat -UpdateBaseline para regenerar apos corrigir.
+# Use: deploy/scripts/run-release-tests.ps1 -UpdateBaseline para regenerar apos corrigir.
 app/backend/tests/test_cotas_graf_routes.py::test_lancar_cotas_graf_sync_req_entregue_mdb
 app/backend/tests/test_deputado_emails.py::TestAplicarDeputadoCamposCorel::test_preenche_campos_vazios
 app/backend/tests/test_deputado_emails.py::TestAplicarDeputadoCamposCorel::test_api_prevalece_sobre_dados_os

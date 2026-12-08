@@ -34,6 +34,10 @@ $ProdPath = Resolve-DeployProdPath -ProdPath $ProdPath
 Assert-SafeReleaseName -ReleaseName $ReleaseName
 $port = Get-SagraApiPort -ProdPath $ProdPath
 $activeNow = Get-ActiveReleaseName $ProdPath
+$releasePath = Join-Path (Join-Path $ProdPath 'releases') $ReleaseName
+Assert-PublishReleasePolicy -ProdPath $ProdPath -ReleaseName $ReleaseName
+Test-ReleaseIntegrity -ReleasePath $releasePath
+$manifestHash = (Get-FileHash -LiteralPath (Join-Path $releasePath 'RELEASE-INTEGRITY.json')).Hash
 $failures = New-Object System.Collections.Generic.List[string]
 function Assert-Ensaio([bool]$Cond, [string]$What) {
     if ($Cond) { Write-DeployOk $What } else { Write-DeployErr "FALHOU: $What"; $failures.Add($What) }
@@ -125,5 +129,11 @@ if ($failures.Count -gt 0) {
     Write-DeployErr "ENSAIO COM $($failures.Count) FALHA(S): $($failures -join ' | ')"
     exit 1
 }
+if ((Get-ActiveReleaseName $ProdPath) -ne $activeNow -or
+    (Get-FileHash -LiteralPath (Join-Path $releasePath 'RELEASE-INTEGRITY.json')).Hash -ne $manifestHash) {
+    throw 'A release ativa ou o pacote mudou durante o ensaio. Reexecute o ensaio.'
+}
+[ordered]@{ manifestHash = $manifestHash; activeRelease = [string]$activeNow } | ConvertTo-Json |
+    Set-Content -LiteralPath (Join-Path $releasePath 'RELEASE-REHEARSAL.json') -Encoding UTF8
 Write-DeployOk "ENSAIO OK - publicacao sem queda pronta para esta release"
 exit 0

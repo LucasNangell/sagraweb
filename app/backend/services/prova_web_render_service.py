@@ -48,7 +48,7 @@ _PARTIAL_MANIFEST_MIN_INTERVAL_S = 1.0
 _PARTIAL_MANIFEST_EVERY_N_PAGES = 5
 
 # Versão da lógica de composição do livro. Incrementar invalida caches antigos.
-_LAYOUT_VERSION = 8
+_LAYOUT_VERSION = 9
 
 _SPINE_ASSET_NAME = "spine.png"
 _ALLOWED_RENDER_ASSETS = frozenset({_SPINE_ASSET_NAME})
@@ -381,9 +381,9 @@ def _apply_mm_crop(page: Any, crop_mm: Optional[dict[str, Any]]) -> None:
     media = page.mediabox
     validate_crop_against_page(pt_to_mm(media.width), pt_to_mm(media.height), crop)
     x0 = float(media.x0) + mm_to_pt(crop["left"])
-    y0 = float(media.y0) + mm_to_pt(crop["bottom"])
+    y0 = mm_to_pt(crop["top"])
     x1 = float(media.x1) - mm_to_pt(crop["right"])
-    y1 = float(media.y1) - mm_to_pt(crop["top"])
+    y1 = float(media.height) - mm_to_pt(crop["bottom"])
     if x1 - x0 < mm_to_pt(5) or y1 - y0 < mm_to_pt(5):
         raise ValueError("Crop excessivo: área útil insuficiente.")
     page.set_cropbox(fitz.Rect(x0, y0, x1, y1))
@@ -492,13 +492,13 @@ def _outer_crop_half_clip(
     if side == "left":
         x0 += left + orelha
         x1 -= lombada_half_pt  # consome metade da lombada no miolo da spread
-        y0 += bottom
-        y1 -= top
+        y0 += top
+        y1 -= bottom
     else:
         x0 += lombada_half_pt
         x1 -= right + orelha
-        y0 += bottom
-        y1 -= top
+        y0 += top
+        y1 -= bottom
     if x1 - x0 < mm_to_pt(5) or y1 - y0 < mm_to_pt(5):
         raise ValueError("Crop/lombada/orelhas excessivos na capa aberta.")
     return fitz.Rect(x0, y0, x1, y1)
@@ -566,8 +566,8 @@ def _spine_clip_rect(
     half = lombada_pt / 2.0
     x0 = mid_x - half
     x1 = mid_x + half
-    y0 = float(media.y0) + bottom
-    y1 = float(media.y1) - top
+    y0 = top
+    y1 = float(media.height) - bottom
     if x1 - x0 < 1 or y1 - y0 < mm_to_pt(5):
         raise ValueError("Faixa de lombada inválida para rasterizar spine.")
     return fitz.Rect(x0, y0, x1, y1)

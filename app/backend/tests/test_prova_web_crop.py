@@ -76,6 +76,44 @@ def test_apply_mm_crop_rejects_excessive() -> None:
     doc.close()
 
 
+def test_asymmetric_crop_uses_top_left_coordinates() -> None:
+    doc = fitz.open()
+    page = doc.new_page(width=500, height=700)
+    page.set_mediabox(fitz.Rect(10, 20, 510, 720))
+    crop = {"top": 5, "right": 7, "bottom": 15, "left": 9, "source": "manual"}
+    render_svc._apply_mm_crop(page, crop)
+    assert page.cropbox.x0 == pytest.approx(10 + crop_svc.mm_to_pt(9), abs=0.01)
+    assert page.cropbox.y0 == pytest.approx(crop_svc.mm_to_pt(5), abs=0.01)
+    assert page.cropbox.y1 == pytest.approx(700 - crop_svc.mm_to_pt(15), abs=0.01)
+    doc.close()
+
+
+def test_trimbox_suggestion_preserves_asymmetric_vertical_insets() -> None:
+    doc = fitz.open()
+    page = doc.new_page(width=500, height=700)
+    page.set_mediabox(fitz.Rect(10, 20, 510, 720))
+    page.set_trimbox(fitz.Rect(20, crop_svc.mm_to_pt(5), 490, 700 - crop_svc.mm_to_pt(15)))
+    crop, source = crop_svc.suggested_crop_from_page(page)
+    assert source == "trimbox"
+    assert crop["top"] == pytest.approx(5, abs=0.01)
+    assert crop["bottom"] == pytest.approx(15, abs=0.01)
+    doc.close()
+
+
+def test_spread_and_spine_respect_asymmetric_vertical_crop() -> None:
+    doc = fitz.open()
+    page = doc.new_page(width=500, height=700)
+    crop = {"top": 5, "right": 7, "bottom": 15, "left": 9}
+    for rect in (
+        render_svc._outer_crop_half_clip(fitz.Rect(0, 0, 250, 700), "left", crop, 0),
+        render_svc._outer_crop_half_clip(fitz.Rect(250, 0, 500, 700), "right", crop, 0),
+        render_svc._spine_clip_rect(page, crop, 10),
+    ):
+        assert rect.y0 == pytest.approx(crop_svc.mm_to_pt(5), abs=0.01)
+        assert rect.y1 == pytest.approx(700 - crop_svc.mm_to_pt(15), abs=0.01)
+    doc.close()
+
+
 def test_cache_key_changes_with_crop(tmp_path: Path) -> None:
     pdf = tmp_path / "a.pdf"
     doc = fitz.open()

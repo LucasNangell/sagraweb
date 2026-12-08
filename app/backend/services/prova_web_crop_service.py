@@ -111,8 +111,8 @@ def _insets_from_box(media: Any, box: Any) -> Optional[dict[str, float]]:
     try:
         if box.width < 8 or box.height < 8:
             return None
-        top = max(0.0, float(media.y1 - box.y1))
-        bottom = max(0.0, float(box.y0 - media.y0))
+        top = max(0.0, float(box.y0))
+        bottom = max(0.0, float(media.height - box.y1))
         left = max(0.0, float(box.x0 - media.x0))
         right = max(0.0, float(media.x1 - box.x1))
         # Ignora boxes iguais ao media (crop 0).

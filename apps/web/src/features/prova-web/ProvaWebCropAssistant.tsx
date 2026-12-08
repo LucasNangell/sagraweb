@@ -206,6 +206,7 @@ function ProvaWebBookCropAssistant({
                 title="Crop do arquivo único (mm)"
                 crop={unicoCrop}
                 onChange={stableUnico}
+                autoSeedCrop={!initialCropJson?.unico}
                 pageIndex={pageIndex}
                 onPageIndexChange={setPageIndex}
                 formatoLabel={formato}
@@ -240,6 +241,7 @@ function ProvaWebBookCropAssistant({
                   title="Crop do miolo (mm)"
                   crop={mioloCrop}
                   onChange={stableMiolo}
+                  autoSeedCrop={!initialCropJson?.miolo}
                   pageIndex={pageIndex}
                   onPageIndexChange={setPageIndex}
                   formatoLabel={formato}
@@ -264,6 +266,7 @@ function ProvaWebBookCropAssistant({
                   mioloCrop={mioloCrop}
                   value={capa}
                   onChange={setCapa}
+                  preserveInitialConfig={!!initialCropJson?.capa}
                   formatoLabel={formato}
                   formatoLarguraMm={formatoLarguraMm}
                   formatoAlturaMm={formatoAlturaMm}

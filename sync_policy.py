@@ -48,6 +48,20 @@ SQL_AUDIT_EDICAO_WEB = "(origem IS NULL OR origem NOT IN ({}))".format(
 OS_DELETE_VOLUME_DROP_PCT = float(os.getenv("SYNC_OS_DELETE_VOLUME_DROP_PCT", "10"))
 OS_MIN_YEAR = int(os.getenv("SYNC_OS_MIN_YEAR", "2024"))
 
+# Andamentos órfãos de OS excluída no Access (tombstone em deleted_os).
+# Kill-switch: SYNC_OS_ORPHAN_CLEANUP=false desliga a limpeza (MySQL e MDB).
+OS_ORPHAN_CLEANUP_ENABLED = (
+    os.getenv("SYNC_OS_ORPHAN_CLEANUP", "true").strip().lower() in ("1", "true", "yes", "on")
+)
+# Intervalo mínimo entre varreduras (a consulta de órfãos no MDB faz LEFT JOIN completo).
+OS_ORPHAN_SCAN_INTERVAL_SECONDS = int(os.getenv("SYNC_OS_ORPHAN_SCAN_INTERVAL_SECONDS", "60"))
+# OS limpas por varredura; o restante fica para as próximas.
+OS_ORPHAN_OS_PER_RUN = int(os.getenv("SYNC_OS_ORPHAN_OS_PER_RUN", "5"))
+# Acima disso a varredura é tratada como anomalia (leitura parcial do Access?) e nada é apagado.
+OS_ORPHAN_SAFETY_MAX_OS = int(os.getenv("SYNC_OS_ORPHAN_SAFETY_MAX_OS", "30"))
+# Uma OS com mais andamentos órfãos do que isso não é limpa automaticamente.
+OS_ORPHAN_MAX_ANDAMENTOS_PER_OS = int(os.getenv("SYNC_OS_ORPHAN_MAX_ANDAMENTOS_PER_OS", "200"))
+
 
 def ensure_sync_control_tables(cursor) -> None:
     """CREATE TABLE IF NOT EXISTS + seed de sync_policy. Cursor MySQL sem dictionary."""

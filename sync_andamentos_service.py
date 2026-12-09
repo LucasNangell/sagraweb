@@ -404,6 +404,8 @@ def _empty_cycle_stats() -> Dict[str, int]:
         "os_del_executed": 0,
         "os_del_quarantined": 0,
         "os_del_aborted": 0,
+        "os_orphans_mysql": 0,
+        "os_orphans_mdb": 0,
         "ultimo_mdb_skip": 0,
         "ultimo_mdb_push": 0,
         "m2y_chave_fora_janela": 0,
@@ -3468,6 +3470,8 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                 self._cycle_stats["os_del_candidates"] = os_result.candidates
                 self._cycle_stats["os_del_executed"] = os_result.executed
                 self._cycle_stats["os_del_quarantined"] = os_result.quarantined
+                self._cycle_stats["os_orphans_mysql"] = os_result.orphans_mysql
+                self._cycle_stats["os_orphans_mdb"] = os_result.orphans_mdb
                 if os_result.aborted:
                     self._cycle_stats["os_del_aborted"] = 1
             except Exception as e:

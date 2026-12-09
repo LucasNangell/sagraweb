@@ -33,6 +33,7 @@ import {
 import type { PapelariaComposicao, PapelariaRedeEstilo } from "@/features/papelaria/types";
 import {
   DIRECOES_EXTRA,
+  LOGO_PARTIDO_ALTURA_PADRAO_PT,
   ancoraPtDeAreaFrac,
   espelhoRedePrincipal,
   mmParaPt,
@@ -59,6 +60,10 @@ import {
 
 import { PapelariaEstiloToolbar } from "./PapelariaEstiloToolbar";
 import {
+  PapelariaPartidoLogoEditor,
+  type PartidoPrevia,
+} from "./PapelariaPartidoLogoEditor";
+import {
   PapelariaRedeExtraEditor,
   type RedeExtraCatalogoItem,
 } from "./PapelariaRedeExtraEditor";
@@ -82,6 +87,9 @@ export type AdicionarCampoExtraPayload = {
   align_v?: CampoExtraAlignV;
   x_pt?: number | null;
   y_pt?: number | null;
+  /** Logo do partido (tipo partido): modelo e altura em pt. */
+  logo_id?: string | null;
+  logo_altura_pt?: number | null;
 };
 
 export type MoverCampoExtraPayload = {
@@ -264,6 +272,8 @@ export function PapelariaPdfLivePreview({
   onMoverCampoModelo,
   extrasMeta,
   alteracoesCliente = null,
+  partido = null,
+  temLogoPartido = false,
 }: {
   modeloId: number;
   values: Record<string, string>;
@@ -292,6 +302,10 @@ export function PapelariaPdfLivePreview({
   extrasMeta?: Record<string, ExtraEditorMeta>;
   /** O que o cliente alterou: as regiões ganham um balão de aviso (só na tela). */
   alteracoesCliente?: AlteracoesClientePrevia | null;
+  /** Partido do solicitante (campo «partido») com as logos cadastradas. */
+  partido?: PartidoPrevia | null;
+  /** A prova já tem a logo do partido (só pode haver uma: o menu a reposiciona). */
+  temLogoPartido?: boolean;
 }) {
   const chave = useMemo(() => chaveValores(values), [values]);
   const chaveDebounced = useDebouncedChave(chave);
@@ -363,6 +377,17 @@ export function PapelariaPdfLivePreview({
   const [redeXMm, setRedeXMm] = useState(0);
   const [redeYMm, setRedeYMm] = useState(0);
   const [redeTemPos, setRedeTemPos] = useState(false);
+  const [partidoDialog, setPartidoDialog] = useState<{
+    ancora_chave: string;
+    direcao: CampoExtraDirecao;
+  } | null>(null);
+  const [partidoLogoId, setPartidoLogoId] = useState<string | null>(null);
+  const [partidoAlturaPt, setPartidoAlturaPt] = useState(LOGO_PARTIDO_ALTURA_PADRAO_PT);
+  const [partidoAlignH, setPartidoAlignH] = useState<CampoExtraAlignH>("esquerda");
+  const [partidoAlignV, setPartidoAlignV] = useState<CampoExtraAlignV>("topo");
+  const [partidoXMm, setPartidoXMm] = useState(0);
+  const [partidoYMm, setPartidoYMm] = useState(0);
+  const [partidoTemPos, setPartidoTemPos] = useState(false);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [guides, setGuides] = useState<{ v: number[]; h: number[] }>({ v: [], h: [] });
   const [conteudosOtimistas, setConteudosOtimistas] = useState<
@@ -373,6 +398,7 @@ export function PapelariaPdfLivePreview({
     setEditando(null);
     setRedeDialog(null);
     setTextoDialog(null);
+    setPartidoDialog(null);
     setDrag(null);
     setConteudosOtimistas({});
   }, [modeloId]);
@@ -403,6 +429,9 @@ export function PapelariaPdfLivePreview({
     setRedeXMm(0);
     setRedeYMm(0);
     setRedeTemPos(false);
+    setPartidoXMm(0);
+    setPartidoYMm(0);
+    setPartidoTemPos(false);
   }, [redesCatalogo]);
 
   /**
@@ -428,9 +457,58 @@ export function PapelariaPdfLivePreview({
       setRedeTamanhoPt(tamanho);
       setRedeAlignH(align_h);
       setRedeAlignV(align_v);
+      setPartidoAlignH(align_h);
+      setPartidoAlignV(align_v);
     },
     [extrasMeta],
   );
+
+  /** Dados da logo do partido já na prova (reposicionar mantém modelo e tamanho). */
+  const metaLogoPartido = useMemo(
+    () =>
+      Object.values(extrasMeta ?? {}).find(
+        (m) => m.logo_altura_pt !== undefined || m.logo_id !== undefined,
+      ),
+    [extrasMeta],
+  );
+
+  const abrirPartidoDialog = useCallback(
+    (ancora_chave: string, direcao: CampoExtraDirecao) => {
+      setPartidoLogoId(metaLogoPartido?.logo_id ?? null);
+      setPartidoAlturaPt(metaLogoPartido?.logo_altura_pt ?? LOGO_PARTIDO_ALTURA_PADRAO_PT);
+      setPartidoDialog({ ancora_chave, direcao });
+    },
+    [metaLogoPartido],
+  );
+
+  const confirmarPartidoExtra = useCallback(() => {
+    if (!partidoDialog || !onAdicionarCampoExtra) return;
+    onAdicionarCampoExtra({
+      tipo: "partido",
+      ancora_chave: partidoDialog.ancora_chave,
+      direcao: partidoDialog.direcao,
+      logo_id: partidoLogoId,
+      logo_altura_pt: partidoAlturaPt,
+      align_h: partidoAlignH,
+      align_v: partidoAlignV,
+      x_pt: partidoTemPos ? mmParaPt(partidoXMm) : null,
+      y_pt: partidoTemPos ? mmParaPt(partidoYMm) : null,
+      negrito: [],
+    });
+    setPartidoDialog(null);
+    limparConteudoCriacao();
+  }, [
+    partidoDialog,
+    onAdicionarCampoExtra,
+    partidoLogoId,
+    partidoAlturaPt,
+    partidoAlignH,
+    partidoAlignV,
+    partidoTemPos,
+    partidoXMm,
+    partidoYMm,
+    limparConteudoCriacao,
+  ]);
 
   const confirmarRedeExtra = useCallback(() => {
     if (!redeDialog || !onAdicionarCampoExtra || !redeLinhas.length) return;
@@ -844,7 +922,9 @@ export function PapelariaPdfLivePreview({
                     ) : null}
                     {regioesPagina.map((r) => {
                       const isExtra =
-                        r.tipo === "campo_extra" || r.tipo === "rede_extra";
+                        r.tipo === "campo_extra" ||
+                        r.tipo === "rede_extra" ||
+                        r.tipo === "partido_extra";
                       const isModeloPadrao = !isExtra && r.tipo !== "rede";
                       const extraId =
                         r.extra_id ?? (r.chave.startsWith("extra:") ? r.chave.slice(6) : null);
@@ -864,7 +944,8 @@ export function PapelariaPdfLivePreview({
                       const podeArrastarModelo =
                         isModeloPadrao && editavel && Boolean(onMoverCampoModelo);
                       const podeArrastar = podeArrastarExtra || podeArrastarModelo;
-                      if (bloqueada) {
+                      // Logo do partido só é editada pelo operador (não no portal).
+                      if (bloqueada || (r.tipo === "partido_extra" && !menuExtrasAtivo)) {
                         return (
                           <div
                             key={r.chave}
@@ -1140,6 +1221,29 @@ export function PapelariaPdfLivePreview({
                                 {d.label}
                               </ContextMenuItem>
                             ))}
+                            <ContextMenuSeparator />
+                            <ContextMenuLabel>
+                              {temLogoPartido ? "Mover logo do partido" : "Adicionar logo do partido"}
+                            </ContextMenuLabel>
+                            {partido ? (
+                              DIRECOES_EXTRA.map((d) => (
+                                <ContextMenuItem
+                                  key={`p-${d.id}`}
+                                  data-testid={`papelaria-extra-partido-${d.id}`}
+                                  onSelect={() => {
+                                    limparConteudoCriacao();
+                                    aplicarEstiloDaAncora(r);
+                                    abrirPartidoDialog(r.chave, d.id);
+                                  }}
+                                >
+                                  {d.label}
+                                </ContextMenuItem>
+                              ))
+                            ) : (
+                              <ContextMenuItem disabled data-testid="papelaria-extra-partido-indisponivel">
+                                Informe um partido cadastrado no campo Partido
+                              </ContextMenuItem>
+                            )}
                             {isExtra && extraId && onRemoverCampoExtra ? (
                               <>
                                 <ContextMenuSeparator />
@@ -1167,6 +1271,7 @@ export function PapelariaPdfLivePreview({
                         regiao={regiaoEditada}
                         redesCatalogo={redesCatalogo}
                         redesEstilos={redesEstilos}
+                        partido={partido}
                         extraMeta={
                           (regiaoEditada.extra_id
                             ? extrasMeta?.[regiaoEditada.extra_id]
@@ -1216,7 +1321,8 @@ export function PapelariaPdfLivePreview({
                           (regiaoEditada.editado ||
                             regiaoEditada.tipo === "rede" ||
                             regiaoEditada.tipo === "campo_extra" ||
-                            regiaoEditada.tipo === "rede_extra") &&
+                            regiaoEditada.tipo === "rede_extra" ||
+                            regiaoEditada.tipo === "partido_extra") &&
                           onRestaurarTexto
                             ? () => {
                                 setEditando(null);
@@ -1324,6 +1430,78 @@ export function PapelariaPdfLivePreview({
                 disabled={!redeLinhas.some((r) => r.chave)}
               >
                 Adicionar
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {partidoDialog ? (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Logo do partido"
+          data-testid="papelaria-extra-partido-dialog"
+          onClick={() => setPartidoDialog(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-lg border border-sagra-border bg-white p-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-sm font-semibold text-neutral-800">
+              {temLogoPartido ? "Mover logo do partido" : "Logo do partido"}
+            </h3>
+            <p className="mt-1 text-xs text-neutral-500">
+              Uma logo por prova, do partido informado no campo Partido. Escolha o modelo, a altura e o alinhamento.
+            </p>
+            <PapelariaEstiloToolbar
+              className="mt-3 border-b-0 pb-0"
+              tamanhoPt={11}
+              onTamanhoPt={() => undefined}
+              mostrarTamanho={false}
+              align_h={partidoAlignH}
+              align_v={partidoAlignV}
+              onAlign={({ align_h, align_v }) => {
+                setPartidoAlignH(align_h);
+                setPartidoAlignV(align_v);
+              }}
+              mostrarMm
+              xMm={partidoXMm}
+              yMm={partidoYMm}
+              onXMm={(v) => {
+                setPartidoTemPos(true);
+                setPartidoXMm(v);
+              }}
+              onYMm={(v) => {
+                setPartidoTemPos(true);
+                setPartidoYMm(v);
+              }}
+            />
+            <PapelariaPartidoLogoEditor
+              className="mt-3"
+              partido={partido}
+              logoId={partidoLogoId}
+              onLogoId={setPartidoLogoId}
+              alturaPt={partidoAlturaPt}
+              onAlturaPt={setPartidoAlturaPt}
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                className="rounded px-3 py-1.5 text-xs text-neutral-600 hover:bg-slate-100"
+                onClick={() => setPartidoDialog(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                data-testid="papelaria-extra-partido-confirmar"
+                className="rounded bg-secondary-blue px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+                onClick={confirmarPartidoExtra}
+                disabled={!partido?.logos.length}
+              >
+                {temLogoPartido ? "Mover" : "Adicionar"}
               </button>
             </div>
           </div>

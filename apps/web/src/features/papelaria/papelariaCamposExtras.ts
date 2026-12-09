@@ -1,4 +1,4 @@
-/** Campos de texto/rede extras na prévia PDF (só operador) — `dados.__campos_extras`. */
+/** Campos de texto/rede/logo do partido extras na prévia PDF (só operador) — `dados.__campos_extras`. */
 
 import type { PapelariaRedeEstilo } from "@/features/papelaria/types";
 
@@ -12,7 +12,12 @@ export const ESTILOS_LOGO_EXTRA: PapelariaRedeEstilo[] = [
 ];
 
 export type CampoExtraDirecao = "acima" | "abaixo" | "esquerda" | "direita";
-export type CampoExtraTipo = "texto" | "rede";
+export type CampoExtraTipo = "texto" | "rede" | "partido";
+
+/** Logo do partido: altura padrão (≈ 10 mm) e limites, em pt. */
+export const LOGO_PARTIDO_ALTURA_PADRAO_PT = 28.35;
+export const LOGO_PARTIDO_ALTURA_MIN_PT = 4;
+export const LOGO_PARTIDO_ALTURA_MAX_PT = 340;
 export type CampoExtraAlignH = "esquerda" | "centro" | "direita";
 export type CampoExtraAlignV = "topo" | "meio" | "base";
 
@@ -43,6 +48,10 @@ export type CampoExtra = {
   tamanho_pt: number | null;
   /** Intervalos [inicio, fim) em negrito no texto. */
   negrito: Array<[number, number]>;
+  /** Logo do partido escolhida (tipo partido); null = padrão do partido. */
+  logo_id?: string | null;
+  /** Altura da logo do partido em pt; null = padrão (≈ 10 mm). */
+  logo_altura_pt?: number | null;
 };
 
 export const DIRECOES_EXTRA: Array<{ id: CampoExtraDirecao; label: string }> = [
@@ -164,9 +173,10 @@ export function normalizarCamposExtras(raw: unknown): CampoExtra[] {
     const direcao = String(o.direcao ?? "").trim().toLowerCase();
     const ancora = String(o.ancora_chave ?? "").trim();
     if (!id || ids.has(id)) continue;
-    if (tipo !== "texto" && tipo !== "rede") continue;
+    if (tipo !== "texto" && tipo !== "rede" && tipo !== "partido") continue;
     if (!["acima", "abaixo", "esquerda", "direita"].includes(direcao)) continue;
     if (!ancora) continue;
+    if (tipo === "partido" && out.some((e) => e.tipo === "partido")) continue;
     ids.add(id);
     const texto = tipo === "texto" ? String(o.texto ?? "") : "";
     let tamanho = numOuNull(o.tamanho_pt);
@@ -179,9 +189,16 @@ export function normalizarCamposExtras(raw: unknown): CampoExtra[] {
         : [];
     if (tipo === "rede" && !redes.length) continue;
     const espelho = espelhoRedePrincipal(redes);
+    let alturaLogo = numOuNull(o.logo_altura_pt);
+    if (
+      alturaLogo != null &&
+      (alturaLogo < LOGO_PARTIDO_ALTURA_MIN_PT || alturaLogo > LOGO_PARTIDO_ALTURA_MAX_PT)
+    ) {
+      alturaLogo = null;
+    }
     out.push({
       id,
-      tipo,
+      tipo: tipo as CampoExtraTipo,
       ancora_chave: ancora,
       direcao: direcao as CampoExtraDirecao,
       texto,
@@ -198,6 +215,12 @@ export function normalizarCamposExtras(raw: unknown): CampoExtra[] {
       align_v: alignV(o.align_v),
       tamanho_pt: tamanho,
       negrito: tipo === "texto" ? normalizarNegrito(o.negrito, texto.length) : [],
+      ...(tipo === "partido"
+        ? {
+            logo_id: String(o.logo_id ?? "").trim() || null,
+            logo_altura_pt: alturaLogo,
+          }
+        : {}),
     });
   }
   return out;
@@ -231,6 +254,12 @@ export function camposExtrasParaDados(extras: CampoExtra[]): string | null {
         align_v: e.align_v,
         tamanho_pt: e.tamanho_pt,
         negrito: e.tipo === "texto" ? e.negrito : [],
+        ...(e.tipo === "partido"
+          ? {
+              ...(e.logo_id ? { logo_id: e.logo_id } : {}),
+              ...(e.logo_altura_pt != null ? { logo_altura_pt: e.logo_altura_pt } : {}),
+            }
+          : {}),
       };
     }),
   );

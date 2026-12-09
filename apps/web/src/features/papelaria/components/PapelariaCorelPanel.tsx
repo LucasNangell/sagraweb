@@ -23,6 +23,7 @@ import {
 } from "@/api/papelaria";
 import { fetchImposicaoVariantesOs, refazerImposicaoOs } from "@/api/imposicaoPerfil";
 import { fetchDeputadoLookup } from "@/api/auxLookups";
+import { resolverPapelariaPartido } from "@/api/adminSystem";
 import { emailProofFileUrl } from "@/api/email";
 import { fetchOsFolderBrowse } from "@/api/os";
 import { useOsPathMutation } from "@/api/hooks/useOsPath";
@@ -1248,7 +1249,10 @@ export function PapelariaCorelPanel({
   };
 
   const dadosForJob = useMemo(() => {
-    const base = mergeDadosWithDynamicLayout(fieldValues, activeDynamicFields);
+    // Cópia: sem campos dinâmicos o merge devolve o próprio `fieldValues`, e as
+    // chaves internas abaixo (`__campos_extras`, `__composicao`…) iriam parar no
+    // estado do formulário — remover o último extra não limparia mais a prévia.
+    const base = { ...mergeDadosWithDynamicLayout(fieldValues, activeDynamicFields) };
     if (excludedFields.length > 0) {
       base["__exclusoes"] = JSON.stringify(excludedFields);
     }
@@ -1296,6 +1300,17 @@ export function PapelariaCorelPanel({
     };
   }, [fieldValues, redesBloco, redesEscolha, redesEstilo, textosEditados, camposExtras, camposEstilo]);
 
+  // Logo do partido: partido do solicitante (campo «partido») e suas logos.
+  const partidoValor = String(fieldValues["partido"] ?? "").trim();
+  const partidoQuery = useQuery({
+    queryKey: ["papelaria", "partido", partidoValor],
+    queryFn: () => resolverPapelariaPartido(partidoValor),
+    enabled: Boolean(partidoValor),
+    staleTime: 60_000,
+  });
+  const partidoPrevia = partidoValor ? (partidoQuery.data?.partido ?? null) : null;
+  const temLogoPartido = camposExtras.some((e) => e.tipo === "partido");
+
   const extrasMeta = useMemo(() => {
     const map: Record<string, ExtraEditorMeta> = {};
     for (const e of camposExtras) {
@@ -1312,6 +1327,9 @@ export function PapelariaCorelPanel({
               estilo: e.estilo,
               icone_pt: e.icone_pt,
             }
+          : {}),
+        ...(e.tipo === "partido"
+          ? { logo_id: e.logo_id ?? null, logo_altura_pt: e.logo_altura_pt ?? null }
           : {}),
       };
     }
@@ -1353,7 +1371,11 @@ export function PapelariaCorelPanel({
    */
   const handleEditarTextoPrevia = useCallback(
     (regiao: ProvaPdfRegiao, texto: string, meta?: ExtraEditorMeta) => {
-      if (regiao.tipo === "campo_extra" || regiao.tipo === "rede_extra") {
+      if (
+        regiao.tipo === "campo_extra" ||
+        regiao.tipo === "rede_extra" ||
+        regiao.tipo === "partido_extra"
+      ) {
         const eid = regiao.extra_id ?? regiao.chave.replace(/^extra:/, "");
         setCamposExtras((prev) =>
           prev.map((e) => {
@@ -1366,6 +1388,11 @@ export function PapelariaCorelPanel({
               ...(meta?.x_pt !== undefined ? { x_pt: meta.x_pt } : {}),
               ...(meta?.y_pt !== undefined ? { y_pt: meta.y_pt } : {}),
             };
+            if (e.tipo === "partido") {
+              if (meta?.logo_id !== undefined) next.logo_id = meta.logo_id;
+              if (meta?.logo_altura_pt !== undefined) next.logo_altura_pt = meta.logo_altura_pt;
+              return next;
+            }
             if (e.tipo === "rede") {
               const redes =
                 meta?.redes?.length
@@ -1438,7 +1465,11 @@ export function PapelariaCorelPanel({
 
   const handleRestaurarTextoPrevia = useCallback(
     (regiao: ProvaPdfRegiao) => {
-      if (regiao.tipo === "campo_extra" || regiao.tipo === "rede_extra") {
+      if (
+        regiao.tipo === "campo_extra" ||
+        regiao.tipo === "rede_extra" ||
+        regiao.tipo === "partido_extra"
+      ) {
         const eid = regiao.extra_id ?? regiao.chave.replace(/^extra:/, "");
         setCamposExtras((prev) => prev.filter((e) => e.id !== eid));
         return;
@@ -1461,6 +1492,36 @@ export function PapelariaCorelPanel({
   );
 
   const handleAdicionarCampoExtra = useCallback((payload: AdicionarCampoExtraPayload) => {
+    if (payload.tipo === "partido") {
+      // Só uma logo de partido por prova: se já existe, é reposicionada.
+      setCamposExtras((prev) => {
+        const atual = prev.find((e) => e.tipo === "partido");
+        const extra: CampoExtra = {
+          id: atual?.id ?? novoIdCampoExtra(),
+          tipo: "partido",
+          ancora_chave: payload.ancora_chave,
+          direcao: payload.direcao,
+          texto: "",
+          rede_chave: "",
+          rede_valor: "",
+          redes: [],
+          estilo: null,
+          icone_pt: null,
+          x_pt: payload.x_pt ?? null,
+          y_pt: payload.y_pt ?? null,
+          offset_x_pt: 0,
+          offset_y_pt: 0,
+          align_h: payload.align_h ?? "esquerda",
+          align_v: payload.align_v ?? "topo",
+          tamanho_pt: null,
+          negrito: [],
+          logo_id: payload.logo_id ?? null,
+          logo_altura_pt: payload.logo_altura_pt ?? null,
+        };
+        return atual ? prev.map((e) => (e.id === atual.id ? extra : e)) : [...prev, extra];
+      });
+      return;
+    }
     const redes =
       payload.tipo === "rede"
         ? payload.redes?.length
@@ -2471,6 +2532,8 @@ export function PapelariaCorelPanel({
             onMoverCampoExtra={handleMoverCampoExtra}
             onMoverCampoModelo={handleMoverCampoModelo}
             extrasMeta={extrasMeta}
+            partidoExtras={partidoPrevia}
+            temLogoPartido={temLogoPartido}
             provaStatus={contextQuery.data?.prova_status ?? null}
             previaRepeticao={repeticaoAtiva ? { ano: anoNum, nro: nroNum } : null}
             semPrevia={provaTravada}

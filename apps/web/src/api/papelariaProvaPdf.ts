@@ -172,7 +172,13 @@ export interface ProvaPdfRegiao {
   template_base?: string;
   valores_base?: Record<string, string>;
   /** Região de rede social (bloco `__redes`); ausente = campo PDF normal. */
-  tipo?: "campo" | "rede" | "campo_extra" | "rede_extra";
+  tipo?: "campo" | "rede" | "campo_extra" | "rede_extra" | "partido_extra";
+  /** Partido da logo (`partido_extra`): chave normalizada (UNIAO, PT…). */
+  partido_chave?: string;
+  /** Logo do partido desenhada (`partido_extra`). */
+  logo_id?: string;
+  /** Altura efetiva da logo do partido (pt). */
+  logo_altura_pt?: number;
   /** Chave do catálogo de redes (`instagram`, `x`, …). */
   rede_chave?: string;
   /** Redes empilhadas no extra (`rede_extra`). */

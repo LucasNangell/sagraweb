@@ -226,7 +226,9 @@ export function regiaoAlteradaPeloCliente(
 ): boolean {
   if (!alteracoes) return false;
   if (regiao.tipo === "rede") return Boolean(regiao.rede_chave && alteracoes.redes.includes(regiao.rede_chave));
-  if (regiao.tipo === "campo_extra" || regiao.tipo === "rede_extra") return false;
+  if (regiao.tipo === "campo_extra" || regiao.tipo === "rede_extra" || regiao.tipo === "partido_extra") {
+    return false;
+  }
   if (alteracoes.textos.includes(regiao.chave)) return true;
   // Texto livre na região: os campos do formulário não aparecem nela.
   if (regiao.editado) return false;

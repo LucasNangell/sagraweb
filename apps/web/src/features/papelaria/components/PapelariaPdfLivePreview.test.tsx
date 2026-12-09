@@ -447,6 +447,150 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
   });
 });
 
+describe("PapelariaPdfLivePreview — logo do partido", () => {
+  const partido = {
+    chave: "UNIAO",
+    sigla: "UNIÃO",
+    nome: "União Brasil",
+    logos: [
+      { id: "aaaa01", arquivo: "a.png", rotulo: "Atual", padrao: true, url: "/papelaria/partidos/UNIAO/logos/aaaa01.png" },
+      { id: "aaaa02", arquivo: "b.png", rotulo: "Antiga", padrao: false, url: "/papelaria/partidos/UNIAO/logos/aaaa02.png" },
+    ],
+  };
+  const regiaoNome = {
+    chave: "7:1:NOME",
+    modelo_id: 7,
+    pagina: 1,
+    pagina_saida: 0,
+    marcador: "NOME",
+    area: [0.1, 0.2, 0.6, 0.3] as [number, number, number, number],
+    texto: "Ana",
+    negrito: [],
+    template: "{nome_deputado}",
+    valores: { nome_deputado: "Ana" },
+    editado: false,
+    align_h: "centro" as const,
+    align_v: "topo" as const,
+  };
+  const regiaoLogo = {
+    chave: "extra:extra_p",
+    modelo_id: 7,
+    pagina: 1,
+    pagina_saida: 0,
+    marcador: "__extra_partido:extra_p",
+    area: [0.1, 0.4, 0.3, 0.5] as [number, number, number, number],
+    texto: "UNIÃO",
+    negrito: [],
+    template: "",
+    valores: {},
+    editado: true,
+    tipo: "partido_extra" as const,
+    extra_id: "extra_p",
+    partido_chave: "UNIAO",
+    logo_id: "aaaa01",
+    logo_altura_pt: 28.35,
+  };
+
+  beforeEach(() => {
+    api.previaPdfAoVivo.mockReset();
+    api.previaPdfAoVivo.mockResolvedValue({
+      paginas: ["data:image/png;base64,AAA"],
+      ms: 5,
+      regioes: [regiaoNome],
+    });
+  });
+
+  function renderPartido(props: Partial<Parameters<typeof PapelariaPdfLivePreview>[0]> = {}) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onAdicionar = vi.fn();
+    const onEditarTexto = vi.fn();
+    render(
+      <QueryClientProvider client={qc}>
+        <PapelariaPdfLivePreview
+          modeloId={7}
+          values={{ nome_deputado: "Ana" }}
+          onEditarTexto={onEditarTexto}
+          permitirCamposExtras
+          onAdicionarCampoExtra={onAdicionar}
+          partido={partido}
+          {...props}
+        />
+      </QueryClientProvider>,
+    );
+    return { onAdicionar, onEditarTexto };
+  }
+
+  it("menu adiciona a logo do partido com modelo, altura e posição", async () => {
+    const { onAdicionar } = renderPartido();
+    fireEvent.contextMenu(await screen.findByTestId("papelaria-previa-regiao"));
+    expect(await screen.findByText("Adicionar logo do partido")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("papelaria-extra-partido-direita"));
+    expect(await screen.findByTestId("papelaria-extra-partido-dialog")).toBeInTheDocument();
+    expect(screen.getByText("UNIÃO")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("papelaria-partido-logo-aaaa02"));
+    fireEvent.change(screen.getByTestId("papelaria-partido-altura"), { target: { value: "20" } });
+    fireEvent.click(screen.getByTestId("papelaria-extra-partido-confirmar"));
+    expect(onAdicionar).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tipo: "partido",
+        ancora_chave: "7:1:NOME",
+        direcao: "direita",
+        logo_id: "aaaa02",
+        logo_altura_pt: expect.closeTo(56.69, 1),
+        align_h: "centro",
+      }),
+    );
+  });
+
+  it("sem partido cadastrado a opção fica indisponível", async () => {
+    renderPartido({ partido: null });
+    fireEvent.contextMenu(await screen.findByTestId("papelaria-previa-regiao"));
+    expect(await screen.findByTestId("papelaria-extra-partido-indisponivel")).toBeInTheDocument();
+    expect(screen.queryByTestId("papelaria-extra-partido-abaixo")).not.toBeInTheDocument();
+  });
+
+  it("com logo já na prova o menu passa a mover", async () => {
+    renderPartido({ temLogoPartido: true });
+    fireEvent.contextMenu(await screen.findByTestId("papelaria-previa-regiao"));
+    expect(await screen.findByText("Mover logo do partido")).toBeInTheDocument();
+  });
+
+  it("clicar na logo abre a troca de modelo e de tamanho", async () => {
+    api.previaPdfAoVivo.mockResolvedValue({
+      paginas: ["data:image/png;base64,AAA"],
+      ms: 5,
+      regioes: [regiaoNome, regiaoLogo],
+    });
+    const { onEditarTexto } = renderPartido({
+      temLogoPartido: true,
+      extrasMeta: { extra_p: { logo_id: null, logo_altura_pt: 28.35, align_h: "esquerda", align_v: "topo" } },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Editar texto: UNIÃO" }));
+    expect(screen.getByRole("dialog", { name: "Editar logo do partido" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Texto" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("papelaria-extra-tamanho")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("papelaria-partido-logo-aaaa02"));
+    fireEvent.change(screen.getByTestId("papelaria-partido-altura"), { target: { value: "15" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+    expect(onEditarTexto).toHaveBeenCalledWith(
+      expect.objectContaining({ tipo: "partido_extra" }),
+      expect.any(String),
+      expect.objectContaining({ logo_id: "aaaa02", logo_altura_pt: expect.closeTo(42.52, 1) }),
+    );
+  });
+
+  it("no portal (sem extras) a logo do partido não é editável", async () => {
+    api.previaPdfAoVivo.mockResolvedValue({
+      paginas: ["data:image/png;base64,AAA"],
+      ms: 5,
+      regioes: [regiaoNome, regiaoLogo],
+    });
+    renderPartido({ permitirCamposExtras: false });
+    await screen.findByRole("button", { name: "Editar texto: Ana" });
+    expect(screen.queryByRole("button", { name: "Editar texto: UNIÃO" })).not.toBeInTheDocument();
+  });
+});
+
 describe("PapelariaPdfLivePreview — drag otimista", () => {
   const regiaoExtra = {
     chave: "extra:extra_1",

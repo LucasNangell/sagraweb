@@ -72,6 +72,7 @@ import {
   type RedeCatalogoItem,
 } from "./PapelariaPdfLivePreview";
 import type { ExtraEditorMeta } from "./PapelariaTextoEditor";
+import type { PartidoPrevia } from "./PapelariaPartidoLogoEditor";
 import { mockupJsonEfetivo, type ModeloComMockup } from "../mockup/mockupProduto";
 import type { PapelariaComposicao } from "@/features/papelaria/types";
 import { PapelariaProofDynamicFields } from "./PapelariaProofDynamicFields";
@@ -133,6 +134,10 @@ type Props = {
   onMoverCampoExtra?: (payload: MoverCampoExtraPayload) => void;
   onMoverCampoModelo?: (payload: MoverCampoModeloPayload) => void;
   extrasMeta?: Record<string, ExtraEditorMeta>;
+  /** Partido do solicitante (logo do partido na prévia). */
+  partidoExtras?: PartidoPrevia | null;
+  /** A prova já tem a logo do partido. */
+  temLogoPartido?: boolean;
   /** Coluna à esquerda dentro do box (lista de modelos da página Papelaria). */
   ladoEsquerdo?: ReactNode;
   /** Conteúdo fixo no topo da prévia (ex.: resumo do pedido de alteração do cliente). */
@@ -213,6 +218,8 @@ export function PapelariaProofPanel({
   onMoverCampoExtra,
   onMoverCampoModelo,
   extrasMeta,
+  partidoExtras = null,
+  temLogoPartido = false,
   ladoEsquerdo,
   provaStatus = null,
   criarProva = null,
@@ -1003,6 +1010,8 @@ export function PapelariaProofPanel({
               onMoverCampoExtra={onMoverCampoExtra}
               onMoverCampoModelo={onMoverCampoModelo}
               extrasMeta={extrasMeta}
+              partido={partidoExtras}
+              temLogoPartido={temLogoPartido}
               alteracoesCliente={alteracoesCliente}
               className="min-h-0 flex-1"
             />

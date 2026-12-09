@@ -195,3 +195,34 @@ describe("papelariaCamposExtras", () => {
     expect(selecaoEstaEmNegrito([[1, 3]], 2, 2, 5)).toBe(true);
   });
 });
+
+describe("papelariaCamposExtras — logo do partido", () => {
+  const base = { tipo: "partido", ancora_chave: "7:1:NOME", direcao: "abaixo" };
+
+  it("normaliza modelo e altura e mantém só uma logo por prova", () => {
+    const out = normalizarCamposExtras([
+      { ...base, id: "p1", logo_id: "aaaa02", logo_altura_pt: 40 },
+      { ...base, id: "p2" },
+      { ...base, id: "p3", tipo: "texto", texto: "x" },
+    ]);
+    expect(out.map((e) => e.id)).toEqual(["p1", "p3"]);
+    expect(out[0]).toMatchObject({ tipo: "partido", logo_id: "aaaa02", logo_altura_pt: 40 });
+  });
+
+  it("altura fora do limite volta ao padrão (null)", () => {
+    const out = normalizarCamposExtras([{ ...base, id: "p1", logo_altura_pt: 9999 }]);
+    expect(out[0]?.logo_altura_pt).toBeNull();
+    expect(out[0]?.logo_id).toBeNull();
+  });
+
+  it("serializa logo_id e logo_altura_pt só no tipo partido", () => {
+    const extras = normalizarCamposExtras([
+      { ...base, id: "p1", logo_id: "aaaa02", logo_altura_pt: 40 },
+      { ...base, id: "t1", tipo: "texto", texto: "Cargo" },
+    ]);
+    const json = JSON.parse(camposExtrasParaDados(extras) ?? "[]") as Array<Record<string, unknown>>;
+    expect(json[0]).toMatchObject({ tipo: "partido", logo_id: "aaaa02", logo_altura_pt: 40 });
+    expect(json[1]).not.toHaveProperty("logo_id");
+    expect(normalizarCamposExtras(camposExtrasParaDados(extras))).toEqual(extras);
+  });
+});

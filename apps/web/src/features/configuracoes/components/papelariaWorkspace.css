@@ -2305,3 +2305,56 @@ textarea.pw-input {
     display: inline-flex;
   }
 }
+
+/* Logos de partidos (aba Redes sociais) */
+.pw-partido-logos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.pw-partido-logo-slot {
+  width: 4.25rem;
+}
+
+.pw-partido-logo-slot .pw-rede-logo {
+  width: 3.6rem;
+  height: 3.6rem;
+}
+
+.pw-partido-logo-slot.is-padrao .pw-rede-logo {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 1px #f59e0b;
+}
+
+.pw-partido-logo-padrao {
+  position: absolute;
+  top: -0.3rem;
+  left: 0.1rem;
+  display: inline-flex;
+  width: 1rem;
+  height: 1rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #fff;
+  color: #94a3b8;
+}
+
+.pw-partido-logo-padrao.is-on {
+  border-color: #f59e0b;
+  background: #f59e0b;
+  color: #fff;
+}
+
+.pw-partido-logo-padrao:hover:not(:disabled) {
+  color: #f59e0b;
+}
+
+.pw-partido-logo-slot .pw-rede-logo-rotulo {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

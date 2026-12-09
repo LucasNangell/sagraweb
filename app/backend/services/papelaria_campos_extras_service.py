@@ -1,5 +1,5 @@
 """
-Campos de texto/redes extras na prévia PDF (só operador).
+Campos de texto/redes/logo do partido extras na prévia PDF (só operador).
 
 Gravados em ``dados.__campos_extras``: posicionados relativos a um campo
 âncora (acima/abaixo/esquerda/direita), com offsets absolutos, alinhamento
@@ -16,7 +16,12 @@ logger = logging.getLogger(__name__)
 
 CAMPOS_EXTRAS_DADOS_KEY = "__campos_extras"
 DIRECOES = frozenset({"acima", "abaixo", "esquerda", "direita"})
-TIPOS = frozenset({"texto", "rede"})
+TIPOS = frozenset({"texto", "rede", "partido"})
+# Logo do partido: altura em pt (padrão ≈ 10 mm) — no máximo uma por prova.
+LOGO_ALTURA_MIN = 4.0
+LOGO_ALTURA_MAX = 340.0
+LOGO_ALTURA_PADRAO = 28.35
+LOGO_ID_RE = re.compile(r"^[a-zA-Z0-9]{1,32}$")
 ALIGN_H = frozenset({"esquerda", "centro", "direita"})
 ALIGN_V = frozenset({"topo", "meio", "base"})
 EXTRAS_MAX = 40
@@ -107,6 +112,7 @@ def normalizar_campos_extras(raw: Any) -> list[dict[str, Any]]:
         raise CamposExtrasError("Campos extras demais.")
     out: list[dict[str, Any]] = []
     ids: set[str] = set()
+    partidos = 0
     for item in raw:
         if not isinstance(item, dict):
             raise CamposExtrasError("Item de campo extra inválido.")
@@ -162,7 +168,19 @@ def normalizar_campos_extras(raw: Any) -> list[dict[str, Any]]:
             "tamanho_pt": tamanho,
             "negrito": [],
         }
-        if tipo == "texto":
+        if tipo == "partido":
+            partidos += 1
+            if partidos > 1:
+                raise CamposExtrasError("A prova só pode ter uma logo de partido.")
+            logo_id = str(item.get("logo_id") or "").strip()
+            if logo_id and not LOGO_ID_RE.match(logo_id):
+                raise CamposExtrasError("Logo do partido inválida.")
+            altura = _float_or_none(item.get("logo_altura_pt"))
+            if altura is not None and not (LOGO_ALTURA_MIN <= altura <= LOGO_ALTURA_MAX):
+                raise CamposExtrasError("Tamanho da logo do partido inválido.")
+            entry["logo_id"] = logo_id or None
+            entry["logo_altura_pt"] = altura
+        elif tipo == "texto":
             texto = str(item.get("texto") or "")
             if len(texto) > TEXTO_MAX:
                 raise CamposExtrasError("Texto de campo extra longo demais.")
@@ -453,10 +471,14 @@ def aplicar_campos_extras(
     modelo_id: int,
     estilo_redes: Optional[str] = None,
     avisos: Optional[list[str]] = None,
+    partido: Optional[str] = None,
 ) -> bytes:
     """
     Desenha extras sobre o PDF já renderizado e acrescenta regiões clicáveis
-    (``tipo`` = ``campo_extra`` | ``rede_extra``).
+    (``tipo`` = ``campo_extra`` | ``rede_extra`` | ``partido_extra``).
+
+    ``partido`` é o valor do campo «partido» do solicitante: define de qual
+    partido é a logo do extra ``partido``.
     """
     if not extras:
         return pdf_bytes
@@ -486,6 +508,15 @@ def aplicar_campos_extras(
             largura_pg, altura_pg = page_rect.width, page_rect.height
             ancora_box = _area_abs(ancora, page_rect)
             if ancora_box.is_empty:
+                continue
+
+            if extra["tipo"] == "partido":
+                reg = _aplicar_logo_partido(
+                    doc, page, extra, ancora_box, partido, pidx=pidx, modelo_id=modelo_id, avisos=avisos
+                )
+                if reg is not None:
+                    regioes.append(reg)
+                    por_chave[reg["chave"]] = reg
                 continue
 
             estilo = _estilo_proximo(doc, page, ancora_box)
@@ -780,3 +811,105 @@ def aplicar_campos_extras(
         return doc.tobytes(garbage=3, deflate=True)
     finally:
         doc.close()
+
+
+def _aplicar_logo_partido(
+    doc: Any,
+    page: Any,
+    extra: dict[str, Any],
+    ancora_box: Any,
+    partido_valor: Optional[str],
+    *,
+    pidx: int,
+    modelo_id: int,
+    avisos: Optional[list[str]],
+) -> Optional[dict[str, Any]]:
+    """Desenha a logo do partido do solicitante e devolve a região clicável."""
+    import fitz
+
+    from services import papelaria_partidos_service as partidos_svc
+    from services import papelaria_prova_pdf_service as pdf_svc
+
+    valor = str(partido_valor or "").strip()
+    if not valor:
+        if avisos is not None:
+            avisos.append("Logo do partido: informe o partido do solicitante.")
+        return None
+    partido = partidos_svc.resolver(valor)
+    if partido is None:
+        if avisos is not None:
+            avisos.append(f"Logo do partido: «{valor}» não está cadastrado em Configurações › Redes sociais.")
+        return None
+    logo = partidos_svc.logo_escolhida(partido, extra.get("logo_id"))
+    caminho = partidos_svc.caminho_arquivo(partido["chave"], logo["arquivo"]) if logo else None
+    if logo is None or caminho is None:
+        if avisos is not None:
+            avisos.append(f"Logo do partido: {partido['sigla']} está sem logo cadastrada.")
+        return None
+    if extra.get("logo_id") and extra["logo_id"] != logo["id"] and avisos is not None:
+        avisos.append(
+            f"Logo do partido: o modelo escolhido não é do {partido['sigla']} — usada a logo padrão."
+        )
+
+    page_rect = page.rect
+    largura_pg, altura_pg = page_rect.width, page_rect.height
+    altura = float(extra.get("logo_altura_pt") or LOGO_ALTURA_PADRAO)
+    altura = max(LOGO_ALTURA_MIN, min(LOGO_ALTURA_MAX, altura))
+    largura = altura * partidos_svc.proporcao(caminho)
+    # Cabe na página (a 3 mm das bordas), mantendo a proporção.
+    margem = float(getattr(pdf_svc, "MARGEM_MINIMA_PT", 8.5))
+    fator = min(
+        1.0,
+        max(1.0, largura_pg - 2 * margem) / largura if largura else 1.0,
+        max(1.0, altura_pg - 2 * margem) / altura if altura else 1.0,
+    )
+    largura, altura = largura * fator, altura * fator
+    align_h = str(extra.get("align_h") or "esquerda")
+    align_v = str(extra.get("align_v") or "topo")
+    box = _bbox_relativo(
+        ancora_box,
+        extra["direcao"],
+        largura_pg,
+        altura_pg,
+        linha_h=altura,
+        largura_conteudo=largura,
+        align_h=align_h,
+        align_v=align_v,
+    )
+    box = _aplicar_offsets(box, extra, largura_pg, altura_pg, align_h=align_h, align_v=align_v)
+    cx, cy = _pos_conteudo(box, largura, altura, align_h, align_v)
+    caixa = fitz.Rect(cx, cy, cx + largura, cy + altura)
+    try:
+        if caminho.suffix.lower() == ".png":
+            page.insert_image(caixa, filename=str(caminho), keep_proportion=True)
+        else:
+            with fitz.open(str(caminho)) as ld:
+                page.show_pdf_page(caixa, ld, 0, keep_proportion=True)
+    except Exception as exc:
+        logger.warning("Logo do partido %s falhou: %s", partido["chave"], exc)
+        if avisos is not None:
+            avisos.append(f"Logo do partido: não foi possível desenhar a logo do {partido['sigla']}.")
+        return None
+    return {
+        "pagina": pidx + 1,
+        "pagina_saida": pidx,
+        "modelo_id": int(modelo_id),
+        "marcador": f"__extra_partido:{extra['id']}",
+        "chave": f"extra:{extra['id']}",
+        "texto": partido["sigla"],
+        "negrito": [],
+        "template": "",
+        "valores": {},
+        "editado": True,
+        "tipo": "partido_extra",
+        "extra_id": extra["id"],
+        "partido_chave": partido["chave"],
+        "logo_id": logo["id"],
+        "logo_altura_pt": round(altura, 2),
+        "align_h": align_h,
+        "align_v": align_v,
+        "page_w": largura_pg,
+        "page_h": altura_pg,
+        "area": pdf_svc._area_relativa(caixa & page_rect, largura_pg, altura_pg),
+        "bloquear_edicao": False,
+    }

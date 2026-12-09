@@ -52,7 +52,7 @@ def configuration_api_tabs(path: str, method: str = "GET") -> tuple[str, ...]:
         return ("email",)
     if path.startswith("/api/papelaria/admin/variaveis"):
         return ("variaveis", "papelaria") if method == "GET" else ("variaveis",)
-    if path.startswith("/api/papelaria/admin/redes"):
+    if path.startswith("/api/papelaria/admin/redes") or path.startswith("/api/papelaria/admin/partidos"):
         return ("redes_sociais", "papelaria") if method == "GET" else ("redes_sociais",)
     if path.startswith("/api/papelaria/admin/") or path == "/api/papelaria/modelos/importar-planilha":
         return ("papelaria",)

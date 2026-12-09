@@ -148,7 +148,10 @@ def _require_papelaria_access(
     from configuracoes_permissions import has_configuration_access
     config_media = request.method == "GET" and (
         ("/modelos/" in request.url.path and has_configuration_access(perms, "papelaria"))
-        or ("/redes/" in request.url.path and has_configuration_access(perms, "papelaria", "redes_sociais"))
+        or (
+            ("/redes/" in request.url.path or "/partidos/" in request.url.path)
+            and has_configuration_access(perms, "papelaria", "redes_sociais")
+        )
     )
     if perms and (bool(perms.get("sb_papelaria")) or config_media):
         return session
@@ -593,6 +596,133 @@ def logo_rede_png(
     png = redes_svc.logo_png(chave, estilo)
     if not png:
         raise HTTPException(404, "Logo não encontrado.")
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
+
+
+# --- Logos de partidos (aba Redes sociais) ---
+
+
+class PapelariaPartidosPayload(BaseModel):
+    partidos: list[Dict[str, Any]] = Field(default_factory=list)
+
+
+class PapelariaPartidoLogoPayload(BaseModel):
+    rotulo: Optional[str] = Field(None, max_length=80)
+    padrao: Optional[bool] = None
+
+
+def _partido_publico(p: Dict[str, Any], v: int) -> Dict[str, Any]:
+    return {
+        **p,
+        "logos": [
+            {**l, "url": f"/papelaria/partidos/{p['chave']}/logos/{l['id']}.png?v={v}"}
+            for l in p.get("logos") or []
+        ],
+    }
+
+
+def _partidos_resposta() -> Dict[str, Any]:
+    import time as _time
+
+    from services import papelaria_partidos_service as partidos_svc
+
+    v = int(_time.time())  # quebra o cache do navegador após trocar uma logo
+    return {"partidos": [_partido_publico(p, v) for p in partidos_svc.listar()]}
+
+
+def _partidos_erro(fn, *args, **kwargs) -> Dict[str, Any]:
+    from services import papelaria_partidos_service as partidos_svc
+
+    try:
+        fn(*args, **kwargs)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except partidos_svc.PartidosError as e:
+        raise HTTPException(400, str(e))
+    return _partidos_resposta()
+
+
+@router.get("/admin/partidos")
+def listar_partidos(_session: SessionData = Depends(_require_import_access)):
+    """Partidos (sigla, nome, siglas alternativas, ativo) e suas logos."""
+    return _partidos_resposta()
+
+
+@router.post("/admin/partidos")
+def salvar_partidos(
+    payload: PapelariaPartidosPayload,
+    _session: SessionData = Depends(_require_import_access),
+):
+    from services import papelaria_partidos_service as partidos_svc
+
+    return _partidos_erro(partidos_svc.salvar_lista, payload.partidos)
+
+
+@router.post("/admin/partidos/{chave}/logos")
+async def enviar_logo_partido(
+    chave: str,
+    file: UploadFile = File(...),
+    rotulo: Optional[str] = Query(None, max_length=80),
+    _session: SessionData = Depends(_require_import_access),
+):
+    """Nova logo do partido: SVG ou PDF (vetorial, recomendado), PNG ou JPG."""
+    from services import papelaria_partidos_service as partidos_svc
+
+    conteudo = await file.read()
+    return _partidos_erro(partidos_svc.salvar_logo, chave, file.filename or "", conteudo, rotulo)
+
+
+@router.post("/admin/partidos/{chave}/logos/{logo_id}")
+def atualizar_logo_partido(
+    chave: str,
+    logo_id: str,
+    payload: PapelariaPartidoLogoPayload,
+    _session: SessionData = Depends(_require_import_access),
+):
+    """Renomeia a logo e/ou a torna a padrão do partido."""
+    from services import papelaria_partidos_service as partidos_svc
+
+    return _partidos_erro(
+        partidos_svc.atualizar_logo, chave, logo_id, rotulo=payload.rotulo, padrao=payload.padrao
+    )
+
+
+@router.post("/admin/partidos/{chave}/logos/{logo_id}/excluir")
+def excluir_logo_partido(
+    chave: str,
+    logo_id: str,
+    _session: SessionData = Depends(_require_import_access),
+):
+    from services import papelaria_partidos_service as partidos_svc
+
+    return _partidos_erro(partidos_svc.remover_logo, chave, logo_id)
+
+
+@router.get("/partidos/resolver")
+def resolver_partido(
+    valor: str = Query("", max_length=120),
+    _session: SessionData = Depends(_require_papelaria_access),
+):
+    """Partido (e logos) correspondente ao texto do campo «partido» da prova."""
+    import time as _time
+
+    from services import papelaria_partidos_service as partidos_svc
+
+    p = partidos_svc.resolver(valor)
+    return {"partido": _partido_publico(p, int(_time.time())) if p else None}
+
+
+@router.get("/partidos/{chave}/logos/{logo_id}.png")
+def logo_partido_png(
+    chave: str,
+    logo_id: str,
+    _session: SessionData = Depends(_require_papelaria_access),
+):
+    from services import papelaria_partidos_service as partidos_svc
+
+    png = partidos_svc.logo_png(chave, logo_id)
+    if not png:
+        raise HTTPException(404, "Logo não encontrada.")
     return Response(content=png, media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
 
 

@@ -25,6 +25,10 @@ import { cn } from "@sagra/ui";
 
 import { PapelariaEstiloToolbar } from "./PapelariaEstiloToolbar";
 import {
+  PapelariaPartidoLogoEditor,
+  type PartidoPrevia,
+} from "./PapelariaPartidoLogoEditor";
+import {
   PapelariaRedeExtraEditor,
   type RedeExtraCatalogoItem,
 } from "./PapelariaRedeExtraEditor";
@@ -61,10 +65,17 @@ export type ExtraEditorMeta = {
   redes?: CampoExtraRedeItem[];
   estilo?: PapelariaRedeEstilo | null;
   icone_pt?: number | null;
+  /** Logo do partido (extra `partido`): modelo escolhido e altura em pt. */
+  logo_id?: string | null;
+  logo_altura_pt?: number | null;
 };
 
 function isExtra(regiao: ProvaPdfRegiao): boolean {
-  return regiao.tipo === "campo_extra" || regiao.tipo === "rede_extra";
+  return (
+    regiao.tipo === "campo_extra" ||
+    regiao.tipo === "rede_extra" ||
+    regiao.tipo === "partido_extra"
+  );
 }
 
 function fonteCss(nome: string | null | undefined): string | undefined {
@@ -94,6 +105,7 @@ export function PapelariaTextoEditor({
   extraMeta,
   redesCatalogo,
   redesEstilos,
+  partido,
 }: {
   regiao: ProvaPdfRegiao;
   ancora: () => AncoraEditor | null;
@@ -104,10 +116,20 @@ export function PapelariaTextoEditor({
   extraMeta?: ExtraEditorMeta;
   redesCatalogo?: RedeExtraCatalogoItem[];
   redesEstilos?: Array<{ id: PapelariaRedeEstilo; rotulo: string }>;
+  /** Partido do solicitante (logo do partido). */
+  partido?: PartidoPrevia | null;
 }) {
   const modoExtra = isExtra(regiao);
   const modoRedeExtra = regiao.tipo === "rede_extra";
-  const permiteNegrito = regiao.tipo !== "rede" && regiao.tipo !== "rede_extra";
+  const modoPartido = regiao.tipo === "partido_extra";
+  const permiteNegrito =
+    regiao.tipo !== "rede" && regiao.tipo !== "rede_extra" && !modoPartido;
+  const [logoId, setLogoId] = useState<string | null>(
+    extraMeta?.logo_id !== undefined ? extraMeta.logo_id : null,
+  );
+  const [logoAlturaPt, setLogoAlturaPt] = useState<number>(
+    extraMeta?.logo_altura_pt ?? regiao.logo_altura_pt ?? 28.35,
+  );
   const [texto, setTexto] = useState(regiao.texto);
   const [tamanhoPt, setTamanhoPt] = useState<number>(
     extraMeta?.tamanho_pt ?? regiao.tamanho_pt ?? 11,
@@ -269,6 +291,7 @@ export function PapelariaTextoEditor({
             icone_pt: iconePt,
           }
         : {}),
+      ...(modoPartido ? { logo_id: logoId, logo_altura_pt: logoAlturaPt } : {}),
     });
   };
 
@@ -296,7 +319,7 @@ export function PapelariaTextoEditor({
   const linhas = Math.max(1, linhasTexto.length);
   const larguraCaixa = Math.max(
     LARGURA_MINIMA,
-    modoRedeExtra
+    modoRedeExtra || modoPartido
       ? LARGURA_MINIMA + 80
       : modoExtra
         ? LARGURA_MINIMA + 40
@@ -316,7 +339,7 @@ export function PapelariaTextoEditor({
     <div
       ref={caixaRef}
       role="dialog"
-      aria-label="Editar texto da prévia"
+      aria-label={modoPartido ? "Editar logo do partido" : "Editar texto da prévia"}
       className="fixed z-[200] rounded-lg border border-sagra-border bg-white p-3 shadow-xl"
       style={{
         left: estilo?.left ?? 0,
@@ -336,6 +359,7 @@ export function PapelariaTextoEditor({
         className="mb-2.5"
         tamanhoPt={tamanhoPt}
         onTamanhoPt={setTamanhoPt}
+        mostrarTamanho={!modoPartido}
         align_h={alignH}
         align_v={alignV}
         onAlign={({ align_h, align_v }) => {
@@ -360,7 +384,16 @@ export function PapelariaTextoEditor({
           setYMm(v);
         }}
       />
-      {modoRedeExtra ? (
+      {modoPartido ? (
+        <PapelariaPartidoLogoEditor
+          className="mb-1"
+          partido={partido}
+          logoId={logoId}
+          onLogoId={setLogoId}
+          alturaPt={logoAlturaPt}
+          onAlturaPt={setLogoAlturaPt}
+        />
+      ) : modoRedeExtra ? (
         <PapelariaRedeExtraEditor
           className="mb-1"
           redes={redesExtra}
@@ -442,7 +475,9 @@ export function PapelariaTextoEditor({
         </div>
       )}
       <p className="mt-1.5 text-[10px] leading-snug text-neutral-500">
-        {modoRedeExtra
+        {modoPartido
+          ? "Esc cancela · Aplicar confirma o modelo, o tamanho e a posição da logo."
+          : modoRedeExtra
           ? "Esc cancela · Aplicar confirma redes, logo e tipografia."
           : `Enter quebra a linha · Shift+Enter aplica${permiteNegrito ? " · Ctrl+B negrito" : ""} · Esc cancela.`}
       </p>

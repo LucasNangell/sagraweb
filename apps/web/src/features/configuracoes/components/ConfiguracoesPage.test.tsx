@@ -12,6 +12,7 @@ vi.mock("./PapelariaProdutosAdminSection", () => ({ PapelariaProdutosAdminSectio
 vi.mock("./PapelariaWorkerQueueSection", () => ({ PapelariaWorkerQueueSection: () => <div data-testid="PapelariaWorkerQueueSection" /> }));
 vi.mock("./PapelariaVariaveisSection", () => ({ PapelariaVariaveisSection: () => <div data-testid="PapelariaVariaveisSection" /> }));
 vi.mock("./PapelariaRedesSection", () => ({ PapelariaRedesSection: () => <div data-testid="PapelariaRedesSection" /> }));
+vi.mock("./PapelariaPartidosSection", () => ({ PapelariaPartidosSection: () => <div data-testid="PapelariaPartidosSection" /> }));
 vi.mock("./CredenciaisDepolModelosSection", () => ({ CredenciaisDepolModelosSection: () => <div data-testid="CredenciaisDepolModelosSection" /> }));
 vi.mock("./BoxModelsSection", () => ({ BoxModelsSection: () => <div data-testid="BoxModelsSection" /> }));
 vi.mock("./SistemaSettingsSection", () => ({ SistemaSettingsSection: () => <div data-testid="SistemaSettingsSection" /> }));

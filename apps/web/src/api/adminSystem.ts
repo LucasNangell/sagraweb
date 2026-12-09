@@ -1400,3 +1400,104 @@ export async function uploadPapelariaRedeLogo(
   }
   return res.json() as Promise<PapelariaRedesResposta>;
 }
+
+/* ---- Logos de partidos (aba Redes sociais) ---- */
+
+export interface PapelariaPartidoLogo {
+  id: string;
+  arquivo: string;
+  rotulo: string;
+  /** Logo usada quando o operador não escolhe outra. */
+  padrao: boolean;
+  /** PNG da logo (relativo à API, ex.: `/papelaria/partidos/PT/logos/<id>.png`). */
+  url: string;
+}
+
+export interface PapelariaPartido {
+  /** Sigla normalizada (UNIAO, PCDOB) — identificador. */
+  chave: string;
+  /** Sigla de exibição (UNIÃO, PCdoB). */
+  sigla: string;
+  nome: string;
+  /** Siglas alternativas que também identificam o partido. */
+  aliases: string[];
+  ativo: boolean;
+  logos: PapelariaPartidoLogo[];
+}
+
+export interface PapelariaPartidosResposta {
+  partidos: PapelariaPartido[];
+}
+
+export async function fetchPapelariaPartidos(): Promise<PapelariaPartidosResposta> {
+  return apiFetch("/papelaria/admin/partidos");
+}
+
+export async function savePapelariaPartidos(
+  partidos: Array<Pick<PapelariaPartido, "sigla" | "nome" | "aliases" | "ativo"> & { chave?: string }>,
+): Promise<PapelariaPartidosResposta> {
+  return apiFetch("/papelaria/admin/partidos", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ partidos }),
+  });
+}
+
+export async function uploadPapelariaPartidoLogo(
+  chave: string,
+  file: File,
+  rotulo?: string,
+): Promise<PapelariaPartidosResposta> {
+  const form = new FormData();
+  form.append("file", file);
+  const qs = rotulo ? `?rotulo=${encodeURIComponent(rotulo)}` : "";
+  const res = await fetch(apiUrl(`/papelaria/admin/partidos/${encodeURIComponent(chave)}/logos${qs}`), {
+    method: "POST",
+    body: form,
+    credentials: "include",
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    let message = text || `Envio falhou (${res.status})`;
+    try {
+      const data = JSON.parse(text) as { detail?: unknown };
+      if (typeof data.detail === "string") message = data.detail;
+    } catch {
+      /* resposta não-JSON */
+    }
+    throw new Error(message);
+  }
+  return res.json() as Promise<PapelariaPartidosResposta>;
+}
+
+export async function atualizarPapelariaPartidoLogo(
+  chave: string,
+  logoId: string,
+  patch: { rotulo?: string; padrao?: boolean },
+): Promise<PapelariaPartidosResposta> {
+  return apiFetch(
+    `/papelaria/admin/partidos/${encodeURIComponent(chave)}/logos/${encodeURIComponent(logoId)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    },
+  );
+}
+
+export async function excluirPapelariaPartidoLogo(
+  chave: string,
+  logoId: string,
+): Promise<PapelariaPartidosResposta> {
+  return apiFetch(
+    `/papelaria/admin/partidos/${encodeURIComponent(chave)}/logos/${encodeURIComponent(logoId)}/excluir`,
+    { method: "POST" },
+  );
+}
+
+/** Partido (e logos) que corresponde ao texto do campo «partido» da prova. */
+export async function resolverPapelariaPartido(
+  valor: string,
+): Promise<{ partido: PapelariaPartido | null }> {
+  return apiFetch(`/papelaria/partidos/resolver?valor=${encodeURIComponent(valor)}`);
+}

@@ -12,6 +12,8 @@ export type PapelariaEstiloToolbarProps = {
   align_h: CampoExtraAlignH;
   align_v: CampoExtraAlignV;
   onAlign: (next: { align_h: CampoExtraAlignH; align_v: CampoExtraAlignV }) => void;
+  /** Tamanho do texto (false na logo do partido, que não tem texto). */
+  mostrarTamanho?: boolean;
   /** Negrito (só texto). */
   mostrarNegrito?: boolean;
   negritoAtivo?: boolean;
@@ -41,6 +43,7 @@ export function PapelariaEstiloToolbar({
   align_h,
   align_v,
   onAlign,
+  mostrarTamanho = true,
   mostrarNegrito = false,
   negritoAtivo = false,
   onNegrito,
@@ -61,6 +64,7 @@ export function PapelariaEstiloToolbar({
         className,
       )}
     >
+      {mostrarTamanho ? (
       <label className="inline-flex h-7 items-center gap-1.5">
         <span className={rotuloCls}>Texto</span>
         <input
@@ -75,6 +79,7 @@ export function PapelariaEstiloToolbar({
         />
         <span className="text-[10px] text-neutral-400">pt</span>
       </label>
+      ) : null}
 
       {mostrarIconePt && onIconePt ? (
         <label className="inline-flex h-7 items-center gap-1.5">

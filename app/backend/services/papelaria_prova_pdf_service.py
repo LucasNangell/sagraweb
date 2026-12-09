@@ -1889,6 +1889,7 @@ def _aplicar_campos_extras(
         modelo_id=int(modelo_id),
         estilo_redes=estilo_redes,
         avisos=avisos,
+        partido=str((dados or {}).get("partido") or (dados or {}).get("deputado_partido") or ""),
     )
 
 

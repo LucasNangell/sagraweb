@@ -31,6 +31,7 @@ import { EmailTemplatesSection } from "./EmailTemplatesSection";
 import { GerenciaSettingsSection } from "./GerenciaSettingsSection";
 import { OrcamentoSettingsSection } from "./OrcamentoSettingsSection";
 import { PapelariaProdutosAdminSection } from "./PapelariaProdutosAdminSection";
+import { PapelariaPartidosSection } from "./PapelariaPartidosSection";
 import { PapelariaRedesSection } from "./PapelariaRedesSection";
 import { PapelariaVariaveisSection } from "./PapelariaVariaveisSection";
 import { PapelariaWorkerQueueSection } from "./PapelariaWorkerQueueSection";
@@ -105,7 +106,7 @@ const TAB_META: Record<
   },
   redes_sociais: {
     label: "Redes sociais",
-    description: "Catálogo de redes sociais (nome, logo e exemplo) usado no bloco de redes das provas da Papelaria.",
+    description: "Catálogo de redes sociais (nome, logo e exemplo) e logos de partidos usados nas provas da Papelaria.",
     icon: <Share2 className="size-3.5" aria-hidden />,
     hideIntro: true,
   },
@@ -183,7 +184,12 @@ export function ConfiguracoesPage({ initialTab }: { initialTab?: string } = {}) 
     cotas_graf: <CotasGrafSettingsSection />,
     papelaria: <><PapelariaProdutosAdminSection /><PapelariaWorkerQueueSection /></>,
     variaveis: <PapelariaVariaveisSection />,
-    redes_sociais: <PapelariaRedesSection />,
+    redes_sociais: (
+      <>
+        <PapelariaRedesSection />
+        <PapelariaPartidosSection />
+      </>
+    ),
     credenciais_depol: <CredenciaisDepolModelosSection />,
     caixas: <BoxModelsSection />,
     sistema: <SistemaSettingsSection />,

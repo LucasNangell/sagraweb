@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveDefaultPapelariaViewMode } from "./papelariaViewMode";
+import { provaAprovadaTravada, resolveDefaultPapelariaViewMode } from "./papelariaViewMode";
 
 describe("resolveDefaultPapelariaViewMode", () => {
   it("abre prova quando já existe PDF (assinatura legada)", () => {
@@ -40,5 +40,35 @@ describe("resolveDefaultPapelariaViewMode", () => {
 
   it("abre prévia quando não há prova nem imposição", () => {
     expect(resolveDefaultPapelariaViewMode({})).toBe("previa");
+  });
+});
+
+describe("provaAprovadaTravada", () => {
+  const job = (versao: number, extra: Record<string, unknown> = {}) => ({
+    status: "completed",
+    versao,
+    tipo_job: "create",
+    prova_revisao: "",
+    ...extra,
+  });
+
+  it("prova aprovada sem prova mais nova trava a edição", () => {
+    expect(provaAprovadaTravada({ phase: "approved", versao: 2 }, [job(2), job(1)])).toBe(true);
+    expect(provaAprovadaTravada({ phase: "approved", versao: null }, [])).toBe(true);
+  });
+
+  it("prova mais nova depois da aprovação ou fase diferente não trava", () => {
+    expect(provaAprovadaTravada({ phase: "approved", versao: 2 }, [job(3)])).toBe(false);
+    expect(provaAprovadaTravada({ phase: "alteracao", versao: 2 }, [job(2)])).toBe(false);
+    expect(provaAprovadaTravada(null, [])).toBe(false);
+  });
+
+  it("prova descartada ou imposição não contam como prova nova", () => {
+    expect(
+      provaAprovadaTravada({ phase: "approved", versao: 2 }, [
+        job(3, { prova_revisao: "discarded" }),
+        job(4, { tipo_job: "imposicao" }),
+      ]),
+    ).toBe(true);
   });
 });

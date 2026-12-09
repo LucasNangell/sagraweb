@@ -15,6 +15,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type WheelEvent,
@@ -51,6 +52,10 @@ import {
   type AreaFrac,
   type ConteudoOtimistaExtra,
 } from "@/features/papelaria/papelariaPreviaOtimista";
+import {
+  regiaoAlteradaPeloCliente,
+  type AlteracoesClientePrevia,
+} from "@/features/papelaria/papelariaTextosEditados";
 
 import { PapelariaEstiloToolbar } from "./PapelariaEstiloToolbar";
 import {
@@ -258,6 +263,7 @@ export function PapelariaPdfLivePreview({
   onMoverCampoExtra,
   onMoverCampoModelo,
   extrasMeta,
+  alteracoesCliente = null,
 }: {
   modeloId: number;
   values: Record<string, string>;
@@ -284,6 +290,8 @@ export function PapelariaPdfLivePreview({
   onMoverCampoModelo?: (payload: MoverCampoModeloPayload) => void;
   /** Metadados locais dos extras (align/tamanho/posição) para o editor. */
   extrasMeta?: Record<string, ExtraEditorMeta>;
+  /** O que o cliente alterou: as regiões ganham um balão de aviso (só na tela). */
+  alteracoesCliente?: AlteracoesClientePrevia | null;
 }) {
   const chave = useMemo(() => chaveValores(values), [values]);
   const chaveDebounced = useDebouncedChave(chave);
@@ -885,7 +893,7 @@ export function PapelariaPdfLivePreview({
                         "data-testid": "papelaria-previa-regiao",
                         "data-editado": r.editado ? ("true" as const) : undefined,
                         className: cn(
-                          "absolute rounded-[2px] outline-1 outline-offset-1 transition-colors focus-visible:outline-2 focus-visible:outline-secondary-blue",
+                          "peer absolute rounded-[2px] outline-1 outline-offset-1 transition-colors focus-visible:outline-2 focus-visible:outline-secondary-blue",
                           podeArrastar ? "cursor-grab active:cursor-grabbing" : "cursor-text",
                           arrastandoEsta && "z-20 cursor-grabbing",
                           outroArrasteAtivo && "pointer-events-none",
@@ -1023,6 +1031,10 @@ export function PapelariaPdfLivePreview({
                             }
                           : undefined,
                       };
+                      const balaoCliente =
+                        !arrastandoEsta && regiaoAlteradaPeloCliente(r, alteracoesCliente) ? (
+                          <BalaoAlteradoCliente estiloArea={estiloArea} />
+                        ) : null;
                       const overlayOtimista =
                         otimista &&
                         r.tipo === "campo_extra" &&
@@ -1068,6 +1080,7 @@ export function PapelariaPdfLivePreview({
                           <div key={r.chave} className="contents">
                             {overlayOtimista}
                             <button {...botaoProps} />
+                            {balaoCliente}
                           </div>
                         );
                       }
@@ -1140,6 +1153,7 @@ export function PapelariaPdfLivePreview({
                             ) : null}
                           </ContextMenuContent>
                         </ContextMenu>
+                          {balaoCliente}
                         </div>
                       );
                     })}
@@ -1411,5 +1425,37 @@ export function PapelariaPdfLivePreview({
         </div>
       ) : null}
     </article>
+  );
+}
+
+/**
+ * Balão «Esse campo foi alterado pelo cliente» sobre a região da prévia. É só
+ * um aviso de tela (a prova é gerada no servidor a partir dos dados). Some ao
+ * passar o mouse no campo, para não esconder o texto de cima. Fica logo depois
+ * do botão da região (`peer`).
+ */
+function BalaoAlteradoCliente({ estiloArea }: { estiloArea: CSSProperties }) {
+  return (
+    <>
+      <div
+        aria-hidden
+        className="pointer-events-none absolute z-[6] rounded-[2px] outline outline-1 outline-offset-1 outline-amber-500 peer-hover:outline-transparent"
+        style={estiloArea}
+      />
+      <div
+        role="note"
+        data-testid="papelaria-balao-alterado-cliente"
+        className="pointer-events-none absolute z-[7] -translate-y-full pb-1 transition-opacity peer-hover:opacity-0 peer-focus-visible:opacity-0"
+        style={{ left: estiloArea.left, top: estiloArea.top }}
+      >
+        <span className="relative block whitespace-nowrap rounded bg-amber-500 px-1.5 py-0.5 text-[9px] font-semibold leading-tight text-white shadow-sm">
+          Esse campo foi alterado pelo cliente
+          <span
+            aria-hidden
+            className="absolute left-2 top-full border-x-4 border-t-4 border-x-transparent border-t-amber-500"
+          />
+        </span>
+      </div>
+    </>
   );
 }

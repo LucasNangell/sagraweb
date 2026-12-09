@@ -1013,6 +1013,7 @@ def _register_proof_andamento(
 
     client_ip: str,
     papelaria_alteracao: bool = False,
+    descricao_alteracao: str | None = None,
     before_insert: Callable[[Any], None] | None = None,
 ) -> dict:
 
@@ -1032,7 +1033,8 @@ def _register_proof_andamento(
         obs = f"Prova v{versao} aprovada pelo cliente ({ident_cliente})"
     elif papelaria_alteracao:
         ver = str(versao or "1").strip() or "1"
-        obs = f"Alterar Prova {ver}"
+        # Pedido detalhado: o texto correto de cada campo (formulário e prévia).
+        obs = preserve_line_breaks(descricao_alteracao.strip()) if descricao_alteracao else f"Alterar Prova {ver}"
     else:
         obs_cliente = preserve_line_breaks(observacao.strip())
         obs = (
@@ -1242,6 +1244,21 @@ def respond_proof(req: ProofResponseRequest, request: Request):
                 detail="Observações são obrigatórias ao solicitar alterações.",
             )
 
+    descricao_alteracao: str | None = None
+    if papelaria_alteracao and alteracoes_campos:
+        try:
+            from services.proof_papelaria_service import texto_andamento_alteracao
+
+            descricao_alteracao = texto_andamento_alteracao(
+                versao=versao,
+                alteracoes_campos=alteracoes_campos,
+                job_id=job_id_papelaria,
+                modelo_id=papelaria_edit.get("modelo_id"),
+                observacao=(req.observacao or "").strip(),
+            )
+        except Exception as exc:  # noqa: BLE001 — sem detalhe, fica «Alterar Prova N»
+            logger.warning("Descrição da alteração %s/%s indisponível: %s", req.os_id, req.ano, exc)
+
     before_insert = None
     observacao = (req.observacao or "").strip() or None
     if proof.get("IntegridadePapelaria") is not None:
@@ -1285,6 +1302,7 @@ def respond_proof(req: ProofResponseRequest, request: Request):
             ponto_cliente=req.ponto.strip(),
             client_ip=client_ip,
             papelaria_alteracao=papelaria_alteracao,
+            descricao_alteracao=descricao_alteracao,
             before_insert=before_insert,
         )
     except proof_integrity.IntegrityError as exc:

@@ -1958,6 +1958,130 @@ def _redes_alteradas_cliente(
     return out
 
 
+def _dados_do_job(job_id: Any) -> Optional[dict[str, Any]]:
+    """Job pelo id (``None`` quando não há ou falha a leitura)."""
+    try:
+        jid = int(job_id or 0)
+    except (TypeError, ValueError):
+        return None
+    if jid <= 0:
+        return None
+    try:
+        from services.papelaria_jobs_service import get_job
+
+        return get_job(jid)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Falha ao carregar job %s da alteração do cliente: %s", jid, exc)
+        return None
+
+
+def resumir_rodada_cliente(
+    campos_alt: dict[str, Any],
+    job_dados: dict[str, str],
+    modelo_id: Any,
+) -> dict[str, list[dict[str, str]]]:
+    """
+    O que o cliente mudou numa rodada, comparado com a prova que ele recebeu:
+    campos do formulário, textos editados na prévia e redes sociais.
+    """
+    campos: list[dict[str, str]] = []
+    for key, depois in (campos_alt or {}).items():
+        if str(key).startswith("__"):
+            continue  # textos / redes / composição: listas próprias
+        antes = str(job_dados.get(str(key), "") or "").strip()
+        depois_s = str(depois or "").strip()
+        if antes != depois_s:
+            campos.append({"key": str(key), "antes": antes, "depois": depois_s})
+    return {
+        "campos": campos,
+        "textos": _textos_alterados_cliente(campos_alt or {}, job_dados, modelo_id),
+        "redes": _redes_alteradas_cliente(campos_alt or {}, job_dados),
+    }
+
+
+def acumular_alteracoes_cliente(rodadas: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    Soma as rodadas de alteração desde a última aprovação (da mais antiga para
+    a mais nova). Por item: ``antes`` é o valor original (antes do primeiro
+    pedido), ``depois`` o último pedido e ``versao`` a prova em que foi pedido.
+    Itens que o cliente voltou ao original saem da lista.
+    """
+    acum: dict[str, dict[tuple[str, str], dict[str, str]]] = {"campos": {}, "textos": {}, "redes": {}}
+    chave_de = {"campos": "key", "textos": "chave", "redes": "chave"}
+    resumo_rodadas: list[dict[str, Any]] = []
+    jobs: dict[Any, dict[str, str]] = {}
+    for rodada in rodadas:
+        job_id = rodada.get("job_id")
+        if job_id not in jobs:
+            job = _dados_do_job(job_id)
+            dados = job.get("dados") if job and isinstance(job.get("dados"), dict) else {}
+            jobs[job_id] = {str(k): str(v) for k, v in (dados or {}).items()}
+        resumo = resumir_rodada_cliente(rodada.get("campos") or {}, jobs[job_id], rodada.get("modelo_id"))
+        versao = str(rodada.get("versao") or "")
+        for tipo, itens in resumo.items():
+            for item in itens:
+                k = (tipo, item[chave_de[tipo]])
+                atual = acum[tipo].get(k)
+                if atual is None:
+                    acum[tipo][k] = {**item, "versao": versao}
+                else:
+                    atual.update({k2: v for k2, v in item.items() if k2 != "antes"})
+                    atual["versao"] = versao
+        if "__textos" in (rodada.get("campos") or {}):
+            # Textos que o cliente tirou da prova que recebeu (ex.: viraram
+            # valor de campo) saem da soma; os que a prova já não tinha ficam.
+            mantidos = set(_json_dict(rodada["campos"]["__textos"]).keys())
+            recebidos = set(_json_dict(jobs[job_id].get("__textos")).keys())
+            for k in [k for k in acum["textos"] if k[1] in recebidos and k[1] not in mantidos]:
+                del acum["textos"][k]
+        resumo_rodadas.append(
+            {
+                "versao": versao,
+                "observacao_cliente": rodada.get("observacao_cliente") or "",
+                "campos_alterados": resumo["campos"],
+                "textos_alterados": resumo["textos"],
+                "redes_alteradas": resumo["redes"],
+            }
+        )
+    out: dict[str, Any] = {
+        tipo: [i for i in itens.values() if (i.get("antes") or "") != (i.get("depois") or "")]
+        for tipo, itens in acum.items()
+    }
+    out["rodadas"] = resumo_rodadas
+    return out
+
+
+def aplicar_alteracoes_acumuladas(
+    dados: dict[str, str],
+    acumulado: dict[str, Any],
+    *,
+    ultima_rodada: Optional[dict[str, Any]] = None,
+) -> dict[str, str]:
+    """
+    Dados da prova base com tudo o que o cliente pediu. ``ultima_rodada`` (só
+    enquanto a nova prova não foi gerada) entra inteira por cima; das rodadas
+    anteriores, só volta o que se perdeu (valor original ou vazio) — o que o
+    operador ajustou depois fica como está.
+    """
+    out = dict(dados)
+    if ultima_rodada:
+        out.update({str(k): str(v) for k, v in ultima_rodada.items()})
+    for campo in acumulado.get("campos") or []:
+        atual = str(out.get(campo["key"], "") or "").strip()
+        if not atual or atual == campo.get("antes", ""):
+            out[campo["key"]] = campo["depois"]
+    textos_acum = acumulado.get("textos") or []
+    if textos_acum:
+        textos = {str(k): str(v) for k, v in _json_dict(out.get("__textos")).items()}
+        for texto in textos_acum:
+            atual = textos.get(texto["chave"])
+            if atual is None or atual.strip() == (texto.get("antes") or "").strip():
+                textos[texto["chave"]] = texto["depois"]
+        if textos:
+            out["__textos"] = json.dumps(textos, ensure_ascii=False)
+    return out
+
+
 def _repeticao_da_sp(ano: int, nro: int, observ: str) -> Optional[dict[str, Any]]:
     try:
         from services import papelaria_repeticao_service as rep_svc
@@ -2062,68 +2186,70 @@ def build_os_context(ano: int, nro: int) -> dict[str, Any]:
         alt = None
 
     if alt:
-        campos_alt = alt.get("campos") or {}
+        rodadas = alt.get("rodadas") or [alt]
+        ultima = rodadas[-1]
+        # Nova prova ainda não gerada: a base é a prova recusada, com o pedido
+        # da última rodada por cima. Depois da nova prova, a base é ela (com o
+        # que o operador ajustou) — as alterações do cliente seguem até aprovar.
+        pendente = bool(cliente_alteracao_ainda_pendente(ano, nro, ultima))
+        base_job = _dados_do_job(ultima.get("job_id")) if pendente else None
+        if base_job is None and not pendente:
+            base_job = _job_ultima_prova(ano, nro)
+        if base_job is None:
+            base_job = _dados_do_job(ultima.get("job_id"))
         job_dados_base: dict[str, str] = {}
-        job_id_raw = alt.get("job_id")
-        if job_id_raw:
-            try:
-                from services.papelaria_jobs_service import get_job
+        if base_job and isinstance(base_job.get("dados"), dict):
+            job_dados_base = {str(k): str(v) for k, v in base_job["dados"].items()}
 
-                job = get_job(int(job_id_raw))
-                if job and isinstance(job.get("dados"), dict):
-                    job_dados_base = {
-                        str(k): str(v) for k, v in job["dados"].items()
+        acumulado = acumular_alteracoes_cliente(rodadas)
+        dados_final = aplicar_alteracoes_acumuladas(
+            job_dados_base,
+            acumulado,
+            ultima_rodada=(ultima.get("campos") or {}) if pendente else None,
+        )
+        prefill = {**prefill, **dados_final}
+        # Valores do cliente que continuam no formulário (vencem o enriquecimento).
+        campos_cliente = {
+            c["key"]: c["depois"]
+            for c in acumulado["campos"]
+            if str(dados_final.get(c["key"], "")).strip() == c["depois"]
+        }
+        if pendente:
+            campos_cliente.update(
+                {k: v for k, v in (ultima.get("campos") or {}).items() if not str(k).startswith("__")}
+            )
+
+        obs_cli = (ultima.get("observacao_cliente") or "").strip()
+        tem_algo = bool(obs_cli or acumulado["campos"] or acumulado["textos"] or acumulado["redes"])
+        if tem_algo:
+            base_job_id = base_job.get("id") if base_job else None
+            base_modelo = base_job.get("modelo_id") if base_job else None
+            cliente_alteracao = {
+                "observacao": obs_cli,
+                "versao": ultima.get("versao") or "",
+                "modelo_id": ultima.get("modelo_id") if pendente else (base_modelo or ultima.get("modelo_id")),
+                "job_id": ultima.get("job_id") if pendente else (base_job_id or ultima.get("job_id")),
+                # True enquanto a nova prova não foi gerada (pedido em aberto).
+                "pendente": pendente,
+                "campos": campos_cliente or None,
+                # Alterações de todas as rodadas desde a última aprovação.
+                "campos_alterados": acumulado["campos"] or None,
+                "textos_alterados": acumulado["textos"] or None,
+                "redes_alteradas": acumulado["redes"] or None,
+                "rodadas": [
+                    {
+                        "versao": r.get("versao") or "",
+                        "observacao": r.get("observacao_cliente") or "",
+                        "campos_alterados": r.get("campos_alterados") or [],
+                        "textos_alterados": r.get("textos_alterados") or [],
+                        "redes_alteradas": r.get("redes_alteradas") or [],
                     }
-            except Exception as exc:
-                logger.warning(
-                    "Falha ao carregar job da alteração do cliente: %s", exc
-                )
-        if campos_alt:
-            if job_dados_base:
-                prefill = {**job_dados_base, **campos_alt}
-            else:
-                prefill = {**prefill, **campos_alt}
-        elif job_dados_base:
-            prefill = {**prefill, **job_dados_base}
-
-        obs_cli = (alt.get("observacao_cliente") or "").strip()
-        campos_alterados: list[dict[str, str]] = []
-        textos_alterados = _textos_alterados_cliente(campos_alt, job_dados_base, alt.get("modelo_id"))
-        redes_alteradas = _redes_alteradas_cliente(campos_alt, job_dados_base)
-        if campos_alt:
-            for key, depois in campos_alt.items():
-                if str(key).startswith("__"):
-                    continue  # textos / redes / composição: listas próprias abaixo
-                antes = job_dados_base.get(str(key), "").strip()
-                depois_s = str(depois).strip()
-                if antes != depois_s:
-                    campos_alterados.append(
-                        {
-                            "key": str(key),
-                            "antes": antes,
-                            "depois": depois_s,
-                        }
-                    )
-        if obs_cli or campos_alt:
-            # Prefill já recebe os valores do cliente; o destaque só permanece
-            # enquanto a nova prova ainda não foi gerada.
-            if cliente_alteracao_ainda_pendente(ano, nro, alt):
-                cliente_alteracao = {
-                    "observacao": obs_cli,
-                    "versao": alt.get("versao") or "",
-                    "modelo_id": alt.get("modelo_id"),
-                    "job_id": alt.get("job_id"),
-                    "campos": campos_alt if campos_alt else None,
-                    "campos_alterados": campos_alterados or None,
-                    "textos_alterados": textos_alterados or None,
-                    "redes_alteradas": redes_alteradas or None,
-                    # Textos/redes/extras da prova (com o que o cliente mudou por
-                    # cima): a prévia da Papelaria abre igual ao que o cliente pediu.
-                    "internos": _internos_de_dados(
-                        {**job_dados_base, **campos_alt},
-                        chaves=_INTERNOS_ALTERACAO_KEYS,
-                    ),
-                }
+                    for r in acumulado["rodadas"]
+                ],
+                # Textos/redes/extras da prova com tudo o que o cliente pediu:
+                # a prévia da Papelaria abre igual ao pedido.
+                "internos": _internos_de_dados(dados_final, chaves=_INTERNOS_ALTERACAO_KEYS),
+            }
 
     modelos, warnings, auto_id = match_modelos_para_os(
         produto, cores, frente_verso, todos_modelos

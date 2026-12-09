@@ -1,6 +1,6 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@sagra/ui";
-import { AlertTriangle, Loader2, RotateCcw, Trash2 } from "lucide-react";
+import { AlertTriangle, Loader2, Lock } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -82,6 +82,7 @@ import type {
 } from "./PapelariaPdfLivePreview";
 import type { ExtraEditorMeta } from "./PapelariaTextoEditor";
 
+import { PapelariaCamposCliente } from "./PapelariaCamposCliente";
 import { PapelariaModelosLista, resumoListaModelos } from "./PapelariaModelosLista";
 import { PapelariaProofPanel } from "./PapelariaProofPanel";
 import { PapelariaSpPrimaryActions } from "./PapelariaSpPrimaryActions";
@@ -136,6 +137,7 @@ import {
   semValoresDoProduto,
 } from "../papelariaCamposProduto";
 import {
+  provaAprovadaTravada,
   resolverVisualizacaoInicial,
   type PapelariaViewMode,
 } from "../papelariaViewMode";
@@ -1017,7 +1019,8 @@ export function PapelariaCorelPanel({
 
   useEffect(() => {
     const alt = contextQuery.data?.cliente_alteracao;
-    if (!alt?.job_id) return;
+    // Só com o pedido em aberto a prova recusada é a que deve aparecer.
+    if (!alt?.job_id || alt.pendente === false) return;
     const jobId = Number(alt.job_id);
     if (Number.isFinite(jobId) && jobId > 0) {
       setActiveJobId(jobId);
@@ -1081,17 +1084,45 @@ export function PapelariaCorelPanel({
     setFieldValues(applyCamaraCorelEnrichment(base, enrich, clienteCampos));
   };
 
+  /** Prova aprovada pelo cliente: trabalho concluído, sem modelos nem prévia. */
+  const provaTravada = useMemo(
+    () => provaAprovadaTravada(contextQuery.data?.prova_status, jobsQuery.data),
+    [contextQuery.data?.prova_status, jobsQuery.data],
+  );
+
+  /** Alterações do cliente desde a última aprovação (badges no formulário e na prévia). */
+  const clienteAlteracaoCiclo = provaTravada ? null : (contextQuery.data?.cliente_alteracao ?? null);
+
+  /** Pedido em aberto: a nova prova ainda não foi gerada. */
   const clienteAlteracaoPendente = useMemo(() => {
-    const alt = contextQuery.data?.cliente_alteracao;
-    if (!alt) return null;
+    const alt = clienteAlteracaoCiclo;
+    if (!alt || alt.pendente === false) return null;
     return isClienteAlteracaoPendente(alt, jobsQuery.data) ? alt : null;
-  }, [contextQuery.data?.cliente_alteracao, jobsQuery.data]);
+  }, [clienteAlteracaoCiclo, jobsQuery.data]);
 
   const camposAlteradosByKey = useMemo(() => {
-    const items = clienteAlteracaoPendente?.campos_alterados;
+    const items = clienteAlteracaoCiclo?.campos_alterados;
     if (!items?.length) return {};
     return Object.fromEntries(items.map((item) => [item.key, item]));
-  }, [clienteAlteracaoPendente?.campos_alterados]);
+  }, [clienteAlteracaoCiclo?.campos_alterados]);
+
+  /** Regiões da prévia com texto alterado pelo cliente (balão de aviso só na tela). */
+  const alteracoesClientePrevia = useMemo(
+    () =>
+      clienteAlteracaoCiclo
+        ? {
+            campos: (clienteAlteracaoCiclo.campos_alterados ?? []).map((c) => c.key),
+            textos: (clienteAlteracaoCiclo.textos_alterados ?? []).map((t) => t.chave),
+            redes: (clienteAlteracaoCiclo.redes_alteradas ?? []).map((r) => r.chave),
+          }
+        : null,
+    [clienteAlteracaoCiclo],
+  );
+
+  // Prova aprovada: a prévia não é mais exibida.
+  useEffect(() => {
+    if (provaTravada && viewMode === "previa") setViewMode("prova");
+  }, [provaTravada, viewMode]);
 
   /** Campos exibidos: modelo (sem variáveis só dos objetos do produto) + campos do produto. */
   const extrasCamposKey = modelosExtrasQueries.map((q) => q.dataUpdatedAt).join("|");
@@ -1391,9 +1422,10 @@ export function PapelariaCorelPanel({
       const edicao = interpretarEdicao(regiao, textoFinal, camposEditaveisPrevia);
       // Tipografia vai em `__campos_estilo`; texto de variável continua no formulário
       // salvo quando há negrito (precisa de `__textos` com marcas).
-      if (edicao.tipo === "variavel" && !(meta?.negrito?.length)) {
+      if (edicao.tipo !== "texto" && !(meta?.negrito?.length)) {
         removerTextoEditado(regiao.chave);
-        setFieldValues((prev) => ({ ...prev, [edicao.chave]: edicao.valor }));
+        const novos = edicao.tipo === "variavel" ? { [edicao.chave]: edicao.valor } : edicao.valores;
+        if (Object.keys(novos).length) setFieldValues((prev) => ({ ...prev, ...novos }));
         return;
       }
       setTextosEditados((prev) => ({
@@ -2093,6 +2125,15 @@ export function PapelariaCorelPanel({
     !!listInFlightJob;
   const cdrFiles = usableCdrFiles(cdrPathQuery.data);
 
+  const resumoAlteracaoCliente = clienteAlteracaoCiclo ? (
+    <PapelariaAlteracoesCliente
+      alteracao={clienteAlteracaoCiclo}
+      pendente={Boolean(clienteAlteracaoPendente)}
+      rotulos={Object.fromEntries((camposFormulario ?? []).map((f) => [f.key, f.label]))}
+      className="mb-2 rounded-md border"
+    />
+  ) : null;
+
   const mobilePanelClass = (panel: "form" | "preview") =>
     cn(
       !formHost && mobilePanel !== panel && "max-md:hidden",
@@ -2144,26 +2185,14 @@ export function PapelariaCorelPanel({
             ))}
           </ul>
         )}
-        {clienteAlteracaoPendente ? (
-          <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-950">
-            <p className="font-semibold text-amber-900">
-              Alteração solicitada pelo cliente
-              {clienteAlteracaoPendente.versao
-                ? ` — prova v${clienteAlteracaoPendente.versao}`
-                : ""}
-            </p>
-            <p className="mt-1 text-amber-900/90">
-              Os campos do formulário foram preenchidos com os dados informados pelo cliente.
-              Campos alterados estão destacados abaixo com o valor anterior e o novo valor.
-              Revise e gere uma nova prova ou edite no CorelDRAW.
-            </p>
-            {clienteAlteracaoPendente.observacao ? (
-              <p className="mt-2 rounded border border-amber-200 bg-white/70 px-2 py-1.5 whitespace-pre-wrap">
-                <span className="font-medium">Observações adicionais: </span>
-                {clienteAlteracaoPendente.observacao}
-              </p>
-            ) : null}
-          </div>
+        {provaTravada ? (
+          <p
+            className="mt-2 flex items-center gap-1.5 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-800"
+            data-testid="papelaria-prova-travada"
+          >
+            <Lock className="size-3 shrink-0" aria-hidden />
+            Prova aprovada pelo cliente — sem novas alterações.
+          </p>
         ) : null}
       </section>
 
@@ -2273,14 +2302,16 @@ export function PapelariaCorelPanel({
                             onRestaurar={restaurarCamposDoModelo}
                           />
                         ) : null}
-                        {redesBloco ? (
+                        {resumoAlteracaoCliente}
+                        {redesBloco && !provaTravada ? (
                           <PapelariaRedesPicker bloco={redesBloco} value={redesEscolha} onChange={setRedesEscolha} estilo={redesEstilo} onEstiloChange={escolherEstiloRedes} />
                         ) : null}
-                        <DynamicFields
+                        <PapelariaCamposCliente
                           fields={camposFormulario}
                           isLoading={modelDetailQuery.isLoading}
                           values={fieldValues}
                           camposAlterados={camposAlteradosByKey}
+                          readOnly={provaTravada}
                           onChange={(key, value) =>
                             setFieldValues((prev) => ({ ...prev, [key]: value }))
                           }
@@ -2295,24 +2326,6 @@ export function PapelariaCorelPanel({
                         />
                         {formError ? (
                           <p className="mt-2 text-[11px] text-sagra-danger">{formError}</p>
-                        ) : null}
-                        {clienteAlteracaoPendente?.observacao ? (
-                          <div className="mt-3">
-                            <label className="mb-0.5 block text-[11px] font-medium text-amber-800">
-                              Observações do cliente (alteração solicitada
-                              {clienteAlteracaoPendente.versao
-                                ? ` — prova v${clienteAlteracaoPendente.versao}`
-                                : ""}
-                              )
-                            </label>
-                            <textarea
-                              readOnly
-                              disabled
-                              rows={3}
-                              value={clienteAlteracaoPendente.observacao}
-                              className="w-full resize-none rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-950"
-                            />
-                          </div>
                         ) : null}
                         {corelEditMode ? (
                           <p className="mt-3 text-[10px] leading-relaxed text-neutral-600">
@@ -2350,14 +2363,16 @@ export function PapelariaCorelPanel({
                       onRestaurar={restaurarCamposDoModelo}
                     />
                   ) : null}
-                  {redesBloco ? (
+                  {resumoAlteracaoCliente}
+                  {redesBloco && !provaTravada ? (
                     <PapelariaRedesPicker bloco={redesBloco} value={redesEscolha} onChange={setRedesEscolha} estilo={redesEstilo} onEstiloChange={escolherEstiloRedes} />
                   ) : null}
-                  <DynamicFields
+                  <PapelariaCamposCliente
                     fields={camposFormulario}
                     isLoading={modelDetailQuery.isLoading}
                     values={fieldValues}
                     camposAlterados={camposAlteradosByKey}
+                    readOnly={provaTravada}
                     onChange={(key, value) =>
                       setFieldValues((prev) => ({ ...prev, [key]: value }))
                     }
@@ -2372,24 +2387,6 @@ export function PapelariaCorelPanel({
                   />
                   {formError ? (
                     <p className="mt-2 text-[11px] text-sagra-danger">{formError}</p>
-                  ) : null}
-                  {clienteAlteracaoPendente?.observacao ? (
-                    <div className="mt-3">
-                      <label className="mb-0.5 block text-[11px] font-medium text-amber-800">
-                        Observações do cliente (alteração solicitada
-                        {clienteAlteracaoPendente.versao
-                          ? ` — prova v${clienteAlteracaoPendente.versao}`
-                          : ""}
-                        )
-                      </label>
-                      <textarea
-                        readOnly
-                        disabled
-                        rows={3}
-                        value={clienteAlteracaoPendente.observacao}
-                        className="w-full resize-none rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-950"
-                      />
-                    </div>
                   ) : null}
                   {corelEditMode ? (
                     <p className="mt-3 text-[10px] leading-relaxed text-neutral-600">
@@ -2476,15 +2473,9 @@ export function PapelariaCorelPanel({
             extrasMeta={extrasMeta}
             provaStatus={contextQuery.data?.prova_status ?? null}
             previaRepeticao={repeticaoAtiva ? { ano: anoNum, nro: nroNum } : null}
-            topoPrevia={
-              clienteAlteracaoPendente ? (
-                <PapelariaAlteracoesCliente
-                  alteracao={clienteAlteracaoPendente}
-                  rotulos={Object.fromEntries((camposFormulario ?? []).map((f) => [f.key, f.label]))}
-                />
-              ) : null
-            }
-            criarProva={{
+            semPrevia={provaTravada}
+            alteracoesCliente={alteracoesClientePrevia}
+            criarProva={provaTravada ? undefined : {
               onClick: handleGerarArquivo,
               pending: createJobMutation.isPending,
               // Mesmas regras do botão que ficava na linha de ações.
@@ -2521,7 +2512,7 @@ export function PapelariaCorelPanel({
               title:
                 "Refazer imposição — as OSs juntadas voltam a Aguard. Juntada",
             }}
-            ladoEsquerdo={
+            ladoEsquerdo={provaTravada ? null : (
               <>
                 <div className="shrink-0 border-b border-sagra-border bg-slate-50/80 px-3 py-2">
                   <h3 className="text-xs font-bold text-secondary-blue">Modelos disponíveis</h3>
@@ -2572,7 +2563,7 @@ export function PapelariaCorelPanel({
                   />
                 </div>
               </>
-            }
+            )}
           />
         </div>
       </div>
@@ -2709,60 +2700,6 @@ export function PapelariaCorelPanel({
   );
 }
 
-function formatCampoAlteracaoValor(value: string): string {
-  return value.trim() || "—";
-}
-
-function fieldWidthClass(
-  field: PapelariaField,
-  options?: { pairNomeGenero?: boolean },
-): string {
-  if (field.type === "textarea") return "w-full";
-  const pairNomeGenero = options?.pairNomeGenero ?? false;
-  switch (field.key) {
-    case "uf":
-      return "w-[4.75rem]";
-    case "anexo":
-      return "w-[5.25rem]";
-    case "gabinete":
-      return "w-[6rem]";
-    case "partido":
-      return "w-[7.5rem]";
-    case "email":
-      return "w-[13rem] max-w-full";
-    case "genero":
-      // Com Nome na mesma linha: 1/3 (desconta o gap-x-2).
-      return pairNomeGenero
-        ? "w-[calc((100%-0.5rem)/3)]"
-        : "min-w-[9.5rem] flex-1 basis-[12rem]";
-    case "nome_deputado":
-    case "nome_assessor":
-      // Com Gênero na mesma linha: 2/3.
-      return pairNomeGenero
-        ? "w-[calc((100%-0.5rem)*2/3)]"
-        : "min-w-[11rem] flex-1 basis-[14rem]";
-    default:
-      return "min-w-[8rem] flex-1 basis-[10rem]";
-  }
-}
-
-function fieldDisplayLabel(field: PapelariaField): string {
-  const withoutExample = field.label
-    .replace(/\s*\.\s*Ex:.*$/i, "")
-    .replace(/\s+Ex:.*$/i, "")
-    .trim();
-  switch (field.key) {
-    case "nome_deputado":
-      return "Nome";
-    case "genero":
-      return "Gênero";
-    case "partido":
-      return "Partido";
-    default:
-      return withoutExample || field.label;
-  }
-}
-
 function CamposProdutoAviso({
   arquivo,
   onRestaurar,
@@ -2786,147 +2723,6 @@ function CamposProdutoAviso({
       >
         Usar campos do modelo
       </button>
-    </div>
-  );
-}
-
-function DynamicFields({
-  fields,
-  isLoading,
-  values,
-  camposAlterados,
-  onChange,
-  excludedFields = [],
-  onToggleExclude,
-}: {
-  fields: PapelariaField[] | undefined;
-  isLoading: boolean;
-  values: Record<string, string>;
-  camposAlterados?: Record<string, { antes: string; depois: string }>;
-  onChange: (key: string, value: string) => void;
-  excludedFields?: string[];
-  onToggleExclude?: (key: string) => void;
-}) {
-  if (isLoading) {
-    return (
-      <p className="flex items-center gap-2 py-4 text-xs text-neutral-500">
-        <Loader2 className="size-3 animate-spin" aria-hidden />
-        Carregando campos...
-      </p>
-    );
-  }
-  if (!fields?.length) {
-    return (
-      <p className="py-4 text-center text-xs text-neutral-500">
-        Sem campos obrigatórios para este modelo.
-      </p>
-    );
-  }
-
-  const fieldKeys = new Set(fields.map((field) => field.key));
-  const pairNomeGenero =
-    fieldKeys.has("genero") &&
-    (fieldKeys.has("nome_deputado") || fieldKeys.has("nome_assessor"));
-
-  return (
-    <div className="flex flex-wrap items-start gap-x-2 gap-y-1.5">
-      {fields.map((field) => {
-        const isExcluded = excludedFields.includes(field.key);
-        const alteracao = camposAlterados?.[field.key];
-        const label = fieldDisplayLabel(field);
-        const inputClassName = cn(
-          "w-full rounded border px-2 py-0.5 text-xs transition-colors",
-          alteracao
-            ? "border-amber-400 bg-amber-50/60 ring-1 ring-amber-200"
-            : "border-sagra-border",
-          isExcluded && "bg-neutral-100 text-neutral-400 border-neutral-200 line-through",
-        );
-
-        return (
-          <div
-            key={field.key}
-            className={cn(
-              "min-w-0 rounded-md border border-transparent px-0.5 py-0 transition-colors",
-              fieldWidthClass(field, { pairNomeGenero }),
-              alteracao && "border-amber-200 bg-amber-50/40 px-1.5 py-1",
-              isExcluded && "bg-neutral-50/70 opacity-70",
-            )}
-          >
-            <div className="mb-0.5 flex items-center justify-between gap-1">
-              <label
-                title={label}
-                className={cn(
-                  "min-w-0 text-[11px] font-medium text-neutral-700 transition-all",
-                  field.key === "uf" ? "whitespace-nowrap" : "flex-1 truncate",
-                  isExcluded && "text-neutral-400 line-through",
-                )}
-              >
-                {label}
-                {field.required && !isExcluded ? " *" : ""}
-                {alteracao ? (
-                  <span className="ml-1.5 font-semibold text-amber-800">
-                    (alterado)
-                  </span>
-                ) : null}
-              </label>
-              {onToggleExclude && (
-                <button
-                  type="button"
-                  onClick={() => onToggleExclude(field.key)}
-                  className={cn(
-                    "inline-flex size-5 shrink-0 items-center justify-center rounded border transition-colors",
-                    isExcluded
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                      : "border-neutral-200 bg-white text-neutral-500 hover:bg-red-50 hover:text-red-600 hover:border-red-200",
-                  )}
-                  title={
-                    isExcluded
-                      ? "Restaurar campo no modelo"
-                      : "Excluir campo do modelo"
-                  }
-                  aria-label={
-                    isExcluded
-                      ? "Restaurar campo no modelo"
-                      : "Excluir campo do modelo"
-                  }
-                >
-                  {isExcluded ? (
-                    <RotateCcw className="size-3" aria-hidden />
-                  ) : (
-                    <Trash2 className="size-3" aria-hidden />
-                  )}
-                </button>
-              )}
-            </div>
-            {field.type === "textarea" ? (
-              <textarea
-                className={inputClassName}
-                rows={field.rows ?? 2}
-                value={values[field.key] ?? ""}
-                onChange={(e) => onChange(field.key, e.target.value)}
-                disabled={isExcluded}
-              />
-            ) : (
-              <input
-                type={field.type === "email" ? "email" : "text"}
-                className={inputClassName}
-                value={values[field.key] ?? ""}
-                onChange={(e) => onChange(field.key, e.target.value)}
-                disabled={isExcluded}
-              />
-            )}
-            {alteracao && !isExcluded ? (
-              <p className="mt-1 text-[10px] leading-relaxed text-amber-900/90">
-                <span className="font-medium">Anterior:</span>{" "}
-                {formatCampoAlteracaoValor(alteracao.antes)}
-                <span className="mx-1 text-amber-700">→</span>
-                <span className="font-medium">Novo:</span>{" "}
-                {formatCampoAlteracaoValor(alteracao.depois)}
-              </p>
-            ) : null}
-          </div>
-        );
-      })}
     </div>
   );
 }

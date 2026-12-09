@@ -504,3 +504,82 @@ describe("PapelariaPdfLivePreview — drag otimista", () => {
     expect(api.previaPdfAoVivo.mock.calls.length).toBeGreaterThan(calls);
   });
 });
+
+describe("PapelariaPdfLivePreview — alterações do cliente", () => {
+  const regiaoBase = {
+    modelo_id: 7,
+    pagina: 1,
+    pagina_saida: 0,
+    negrito: [] as Array<[number, number]>,
+    editado: false,
+  };
+
+  beforeEach(() => {
+    api.previaPdfAoVivo.mockReset();
+    api.previaPdfAoVivo.mockResolvedValue({
+      paginas: ["data:image/png;base64,AAA"],
+      ms: 5,
+      regioes: [
+        {
+          ...regiaoBase,
+          chave: "7:1:NOME",
+          marcador: "NOME",
+          area: [0.1, 0.2, 0.6, 0.3],
+          texto: "Dep. Ana Maria",
+          template: "Dep. {nome_deputado}",
+          valores: { nome_deputado: "Ana Maria" },
+        },
+        {
+          ...regiaoBase,
+          chave: "7:1:FONE",
+          marcador: "FONE",
+          area: [0.1, 0.4, 0.6, 0.5],
+          texto: "Tel. 2222",
+          template: "",
+          valores: {},
+          editado: true,
+        },
+        {
+          ...regiaoBase,
+          chave: "7:1:EMAIL",
+          marcador: "EMAIL",
+          area: [0.1, 0.6, 0.6, 0.7],
+          texto: "ana@x.com",
+          template: "{email}",
+          valores: { email: "ana@x.com" },
+        },
+      ],
+    });
+  });
+
+  it("balão só nas regiões que o cliente alterou (campo ou texto da prévia)", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <PapelariaPdfLivePreview
+          modeloId={7}
+          values={{ nome_deputado: "Ana Maria" }}
+          onEditarTexto={vi.fn()}
+          alteracoesCliente={{ campos: ["nome_deputado"], textos: ["7:1:FONE"], redes: [] }}
+        />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: "Editar texto: Dep. Ana Maria" });
+    const baloes = screen.getAllByTestId("papelaria-balao-alterado-cliente");
+    expect(baloes).toHaveLength(2);
+    expect(baloes[0]).toHaveTextContent("Esse campo foi alterado pelo cliente");
+    // Aviso de tela: não recebe cliques (a prova vem do servidor, sem o balão).
+    expect(baloes[0]).toHaveClass("pointer-events-none");
+  });
+
+  it("sem alterações do cliente não há balão", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <PapelariaPdfLivePreview modeloId={7} values={{}} onEditarTexto={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: "Editar texto: Dep. Ana Maria" });
+    expect(screen.queryByTestId("papelaria-balao-alterado-cliente")).not.toBeInTheDocument();
+  });
+});

@@ -56,3 +56,31 @@ export function resolverVisualizacaoInicial(input: ResolverVisualizacaoInicialIn
   if (situacaoSaidaPara(input.situacao) && input.faseProva !== "approved") return "previa";
   return input.hasProof ? "prova" : "previa";
 }
+
+type JobDeProva = {
+  status: string;
+  versao?: number | null;
+  tipo_job?: string | null;
+  prova_revisao?: string | null;
+};
+
+/**
+ * Prova aprovada pelo cliente e nenhuma prova mais nova gerada depois: o
+ * trabalho está concluído — sem modelos, sem prévia e sem novas alterações.
+ */
+export function provaAprovadaTravada(
+  status: { phase: string | null; versao: number | null } | null | undefined,
+  jobs: JobDeProva[] | null | undefined,
+): boolean {
+  if (status?.phase !== "approved") return false;
+  if (status.versao == null) return true;
+  const aprovada = status.versao;
+  return !(jobs ?? []).some(
+    (j) =>
+      j.status === "completed" &&
+      j.tipo_job !== "imposicao" &&
+      j.tipo_job !== "timbrado_a4_digital" &&
+      (j.prova_revisao || "").trim() !== "discarded" &&
+      Number(j.versao) > aprovada,
+  );
+}

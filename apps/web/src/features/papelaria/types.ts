@@ -102,6 +102,17 @@ export interface PapelariaClienteCampoAlterado {
   key: string;
   antes: string;
   depois: string;
+  /** Versão da prova em que o cliente pediu (alterações somadas até aprovar). */
+  versao?: string;
+}
+
+/** Uma rodada de pedido de alteração do cliente (histórico até a aprovação). */
+export interface PapelariaClienteRodada {
+  versao: string;
+  observacao: string;
+  campos_alterados: PapelariaClienteCampoAlterado[];
+  textos_alterados: PapelariaClienteTextoAlterado[];
+  redes_alteradas: PapelariaClienteRedeAlterada[];
 }
 
 export interface PapelariaClienteAlteracao {
@@ -117,6 +128,10 @@ export interface PapelariaClienteAlteracao {
   redes_alteradas?: PapelariaClienteRedeAlterada[] | null;
   /** `__textos` / `__redes` / `__redes_estilo` da prova com o pedido do cliente por cima. */
   internos?: Record<string, string> | null;
+  /** Pedido em aberto: a nova prova ainda não foi gerada. */
+  pendente?: boolean;
+  /** Rodadas de pedido desde a última aprovação (da mais antiga para a mais nova). */
+  rodadas?: PapelariaClienteRodada[] | null;
 }
 
 export interface PapelariaClienteTextoAlterado {
@@ -124,6 +139,7 @@ export interface PapelariaClienteTextoAlterado {
   marcador: string;
   antes: string;
   depois: string;
+  versao?: string;
 }
 
 export interface PapelariaClienteRedeAlterada {
@@ -131,6 +147,7 @@ export interface PapelariaClienteRedeAlterada {
   rede: string;
   antes: string;
   depois: string;
+  versao?: string;
 }
 
 export interface PapelariaCreateJobPayload {

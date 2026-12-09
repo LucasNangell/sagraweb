@@ -535,11 +535,13 @@ class TestBuildOsContextCoercion:
                 "key": "email",
                 "antes": "dep.antigo@camara.leg.br",
                 "depois": "novo@x.com",
+                "versao": "2",
             },
             {
                 "key": "nome_deputado",
-                "antes": "dep.antigo@camara.leg.br" if False else "Deputado Antigo",
+                "antes": "Deputado Antigo",
                 "depois": "Deputado Novo",
+                "versao": "2",
             },
         ]
 
@@ -674,7 +676,7 @@ class TestBuildOsContextCoercion:
         assert ctx["cliente_alteracao"] is not None
         assert ctx["cliente_alteracao"]["campos"]["email"] == "novo@x.com"
 
-    def test_build_os_context_sem_destaque_apos_nova_prova(self, monkeypatch):
+    def test_build_os_context_mantem_destaque_apos_nova_prova(self, monkeypatch):
         from services import papelaria_models_service as svc
 
         monkeypatch.setattr(
@@ -730,7 +732,13 @@ class TestBuildOsContextCoercion:
 
         assert ctx["prefill"]["email"] == "novo@x.com"
         assert ctx["prefill"]["partido"] == "PL"
-        assert ctx["cliente_alteracao"] is None
+        # Nova prova já gerada: o pedido não está mais em aberto, mas as
+        # alterações do cliente seguem destacadas até a prova ser aprovada.
+        alt = ctx["cliente_alteracao"]
+        assert alt is not None and alt["pendente"] is False
+        assert alt["campos_alterados"] == [
+            {"key": "email", "antes": "antigo@x.com", "depois": "novo@x.com", "versao": "2"}
+        ]
 
     def test_build_os_context_restaura_ultima_prova(self, monkeypatch):
         from services import papelaria_models_service as svc

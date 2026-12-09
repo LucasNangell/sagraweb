@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Optional
 
 from database import db
@@ -268,42 +269,25 @@ def _as_positive_int(value: Any) -> int:
     return n if n > 0 else 0
 
 
-def load_cliente_alteracao_prova(ano: int, os_id: int) -> dict[str, Any] | None:
-    """
-    Última solicitação de alteração de prova (token recusado pelo cliente):
-    com os campos alterados (JSON) ou só com a observação do cliente.
-    """
-    if os_id < 5000:
-        return None
-    rows = db.execute_query(
-        """
-        SELECT ID, AlteracoesJson, Versao, Observacao, JobIdPapelaria,
-               COALESCE(DataResposta, DataEnvio) AS DataResposta
-        FROM tabProofTokens
-        WHERE NroProtocolo = %(nro)s AND AnoProtocolo = %(ano)s
-          AND Aprovado = 0
-          AND (AlteracoesJson IS NOT NULL OR COALESCE(TRIM(Observacao), '') <> '')
-        ORDER BY COALESCE(DataResposta, DataEnvio) DESC, ID DESC
-        LIMIT 1
-        """,
-        {"nro": os_id, "ano": ano},
-    )
-    if not rows:
-        return None
-    raw = rows[0].get("AlteracoesJson")
+def _rodada_de_token(row: dict[str, Any]) -> dict[str, Any] | None:
+    """Pedido de alteração de um token recusado (campos JSON e/ou texto livre)."""
+    base = {
+        "versao": str(row.get("Versao") or "").strip(),
+        "token_id": row.get("ID"),
+        "data_resposta": row.get("DataResposta"),
+    }
+    raw = row.get("AlteracoesJson")
     if raw is None:
         # Pedido só com texto livre: sem campos, mas com a observação do cliente.
-        observacao = str(rows[0].get("Observacao") or "").strip()
+        observacao = str(row.get("Observacao") or "").strip()
         if not observacao:
             return None
         return {
+            **base,
             "campos": {},
             "observacao_cliente": observacao,
-            "versao": str(rows[0].get("Versao") or "").strip(),
             "modelo_id": None,
-            "job_id": rows[0].get("JobIdPapelaria"),
-            "token_id": rows[0].get("ID"),
-            "data_resposta": rows[0].get("DataResposta"),
+            "job_id": row.get("JobIdPapelaria"),
         }
     if isinstance(raw, str):
         try:
@@ -320,14 +304,62 @@ def load_cliente_alteracao_prova(ano: int, os_id: int) -> dict[str, Any] | None:
     if not isinstance(campos, dict):
         campos = {}
     return {
+        **base,
         "campos": {str(k): str(v) for k, v in campos.items()},
         "observacao_cliente": str(parsed.get("observacao_cliente") or "").strip(),
-        "versao": str(parsed.get("versao") or rows[0].get("Versao") or "").strip(),
+        "versao": str(parsed.get("versao") or row.get("Versao") or "").strip(),
         "modelo_id": parsed.get("modelo_id"),
-        "job_id": parsed.get("job_id"),
-        "token_id": rows[0].get("ID"),
-        "data_resposta": rows[0].get("DataResposta"),
+        "job_id": parsed.get("job_id") or row.get("JobIdPapelaria"),
     }
+
+
+def load_cliente_alteracoes_ciclo(ano: int, os_id: int) -> list[dict[str, Any]]:
+    """
+    Pedidos de alteração do cliente desde a última aprovação, do mais antigo
+    para o mais novo. O trabalho só termina quando uma prova é aprovada: até
+    lá, as alterações de todas as rodadas valem juntas.
+    """
+    if os_id < 5000:
+        return []
+    rows = db.execute_query(
+        """
+        SELECT ID, Aprovado, AlteracoesJson, Versao, Observacao, JobIdPapelaria,
+               COALESCE(DataResposta, DataEnvio) AS DataResposta
+        FROM tabProofTokens
+        WHERE NroProtocolo = %(nro)s AND AnoProtocolo = %(ano)s
+          AND (
+            Aprovado = 1
+            OR (Aprovado = 0
+                AND (AlteracoesJson IS NOT NULL OR COALESCE(TRIM(Observacao), '') <> ''))
+          )
+        ORDER BY ID ASC
+        """,
+        {"nro": os_id, "ano": ano},
+    )
+    rodadas: list[dict[str, Any]] = []
+    for row in rows or []:
+        if _as_positive_int(row.get("Aprovado")):
+            rodadas = []  # a aprovação encerra o trabalho anterior
+            continue
+        rodada = _rodada_de_token(row)
+        if rodada:
+            rodadas.append(rodada)
+    return rodadas
+
+
+def load_cliente_alteracao_prova(ano: int, os_id: int) -> dict[str, Any] | None:
+    """
+    Pedido de alteração em aberto: dados da última rodada (observação, versão,
+    job), campos de todas as rodadas desde a última aprovação somados (a mais
+    nova vence) e a lista ``rodadas`` para o histórico.
+    """
+    rodadas = load_cliente_alteracoes_ciclo(ano, os_id)
+    if not rodadas:
+        return None
+    campos: dict[str, str] = {}
+    for rodada in rodadas:
+        campos.update(rodada.get("campos") or {})
+    return {**rodadas[-1], "campos": campos, "rodadas": rodadas}
 
 
 def cliente_alteracao_ainda_pendente(
@@ -356,3 +388,124 @@ def cliente_alteracao_ainda_pendente(
         # Última prova completed ainda é a rejeitada (ou mesma versão).
         return True
     return True
+
+
+_OBS_ANDAMENTO_MAX = 3800
+_NEGRITO_RE = re.compile(r"\*\*(.*?)\*\*", re.DOTALL)
+
+
+def _valor_obs(texto: Any) -> str:
+    """Valor de campo para a observação: sem marcação de negrito, numa linha só."""
+    plano = _NEGRITO_RE.sub(r"\1", str(texto or "")).replace("\r\n", "\n").strip()
+    plano = " / ".join(linha.strip() for linha in plano.split("\n") if linha.strip())
+    return f'"{plano}"' if plano else "(vazio)"
+
+
+_ROTULOS_PADRAO = {
+    "uf": "UF",
+    "email": "E-mail",
+    "nome_deputado": "Nome",
+    "nome_assessor": "Nome do assessor",
+    "genero": "Gênero",
+}
+
+
+def _rotulo_padrao(chave: str) -> str:
+    """Rótulo legível quando o modelo não informa (ex.: ``telefone_gab`` → «Telefone gab»)."""
+    if chave in _ROTULOS_PADRAO:
+        return _ROTULOS_PADRAO[chave]
+    texto = chave.replace("_", " ").strip()
+    return texto[:1].upper() + texto[1:] if texto else chave
+
+
+def _rotulos_dos_campos(modelo_id: Any) -> dict[str, str]:
+    try:
+        mid = int(modelo_id or 0)
+    except (TypeError, ValueError):
+        return {}
+    if mid <= 0:
+        return {}
+    try:
+        from services.papelaria_models_service import get_modelo_by_id
+
+        modelo = get_modelo_by_id(mid) or {}
+        return {
+            str(c.get("key")): str(c.get("label") or c.get("key"))
+            for c in modelo.get("campos_formulario") or []
+            if c.get("key")
+        }
+    except Exception:  # noqa: BLE001 — sem rótulo, usa a chave
+        return {}
+
+
+def descrever_alteracao_cliente(
+    *,
+    versao: str,
+    resumo: dict[str, list[dict[str, str]]],
+    observacao: str = "",
+    rotulos: Optional[dict[str, str]] = None,
+) -> str:
+    """
+    Observação do andamento «Alterar Prova N» com o que o cliente pediu: o
+    texto correto de cada campo, inclusive o que ele editou direto na prévia.
+    """
+    rotulos = rotulos or {}
+    ver = str(versao or "1").strip() or "1"
+    linhas = [f"Alterar Prova {ver}"]
+    campos = resumo.get("campos") or []
+    if campos:
+        linhas.append("Campos alterados pelo cliente:")
+        for c in campos:
+            nome = rotulos.get(c["key"]) or _rotulo_padrao(c["key"])
+            linhas.append(f"- {nome}: de {_valor_obs(c.get('antes'))} para {_valor_obs(c.get('depois'))}")
+    textos = resumo.get("textos") or []
+    if textos:
+        linhas.append("Textos alterados na prévia:")
+        for t in textos:
+            antes = t.get("antes") or ""
+            depois = t.get("depois") or ""
+            if not depois:
+                linhas.append(f"- {t.get('marcador')}: remover {_valor_obs(antes)}")
+            else:
+                linhas.append(f"- {t.get('marcador')}: de {_valor_obs(antes)} para {_valor_obs(depois)}")
+    redes = resumo.get("redes") or []
+    if redes:
+        linhas.append("Redes sociais:")
+        for r in redes:
+            nome = r.get("rede") or r.get("chave")
+            if not r.get("antes"):
+                linhas.append(f"- {nome}: incluir {_valor_obs(r.get('depois'))}")
+            elif not r.get("depois"):
+                linhas.append(f"- {nome}: retirar {_valor_obs(r.get('antes'))}")
+            else:
+                linhas.append(f"- {nome}: de {_valor_obs(r.get('antes'))} para {_valor_obs(r.get('depois'))}")
+    obs = (observacao or "").strip()
+    if obs:
+        linhas.append(f"Observação do cliente: {obs}")
+    texto = "\n".join(linhas)
+    if len(texto) > _OBS_ANDAMENTO_MAX:
+        texto = texto[: _OBS_ANDAMENTO_MAX - 60].rstrip() + "\n… (lista completa na página Papelaria)"
+    return texto
+
+
+def texto_andamento_alteracao(
+    *,
+    versao: str,
+    alteracoes_campos: dict[str, Any],
+    job_id: Any,
+    modelo_id: Any,
+    observacao: str = "",
+) -> str:
+    """Compara o pedido com a prova recusada e descreve para o andamento."""
+    from services.papelaria_models_service import _dados_do_job, resumir_rodada_cliente
+
+    job = _dados_do_job(job_id)
+    dados = job.get("dados") if job and isinstance(job.get("dados"), dict) else {}
+    job_dados = {str(k): str(v) for k, v in (dados or {}).items()}
+    resumo = resumir_rodada_cliente(alteracoes_campos or {}, job_dados, modelo_id)
+    return descrever_alteracao_cliente(
+        versao=versao,
+        resumo=resumo,
+        observacao=observacao,
+        rotulos=_rotulos_dos_campos(modelo_id),
+    )

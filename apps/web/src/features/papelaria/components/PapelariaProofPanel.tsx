@@ -61,6 +61,7 @@ import type {
 } from "../types";
 import { PapelariaLivePreview } from "./PapelariaLivePreview";
 import { previaRepeticao, type ProvaPdfRegiao } from "@/api/papelariaProvaPdf";
+import type { AlteracoesClientePrevia } from "@/features/papelaria/papelariaTextosEditados";
 
 import {
   deveUsarPreviaPdfAoVivo,
@@ -136,6 +137,10 @@ type Props = {
   ladoEsquerdo?: ReactNode;
   /** Conteúdo fixo no topo da prévia (ex.: resumo do pedido de alteração do cliente). */
   topoPrevia?: ReactNode;
+  /** Prova aprovada: a opção Prévia some do seletor. */
+  semPrevia?: boolean;
+  /** Campos, textos e redes alterados pelo cliente (balão de aviso na prévia). */
+  alteracoesCliente?: AlteracoesClientePrevia | null;
   /** Repetição de SP: a prévia mostra a base recortada da prova antiga. */
   previaRepeticao?: { ano: number; nro: number } | null;
   /** Fase da prova (aprovação do cliente) para os badges Aprovada / Pendente. */
@@ -212,6 +217,8 @@ export function PapelariaProofPanel({
   provaStatus = null,
   criarProva = null,
   topoPrevia = null,
+  semPrevia = false,
+  alteracoesCliente = null,
   previaRepeticao: repeticaoPrevia = null,
   imposicaoSetup = null,
   refazerImposicao = null,
@@ -494,7 +501,11 @@ export function PapelariaProofPanel({
           </h2>
           <p className="text-[10px] text-neutral-500">{subtitle}</p>
         </div>
-        <PapelariaViewModeToggle value={viewMode} onChange={onViewModeChange} />
+        <PapelariaViewModeToggle
+          value={viewMode}
+          onChange={onViewModeChange}
+          ocultar={semPrevia ? ["previa"] : undefined}
+        />
       </div>
 
       <div className="flex min-h-0 flex-1 max-md:flex-col md:overflow-hidden">
@@ -992,6 +1003,7 @@ export function PapelariaProofPanel({
               onMoverCampoExtra={onMoverCampoExtra}
               onMoverCampoModelo={onMoverCampoModelo}
               extrasMeta={extrasMeta}
+              alteracoesCliente={alteracoesCliente}
               className="min-h-0 flex-1"
             />
           ) : hasLivePreview && runtimePreviewConfig ? (

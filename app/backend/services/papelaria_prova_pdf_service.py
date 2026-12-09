@@ -1593,6 +1593,11 @@ def renderizar(
                         "page_w": largura_pg,
                         "page_h": altura_pg,
                     }
+                    if editado and not campo.get("uppercase"):
+                        # Texto editado na prévia: o template original permite
+                        # reconhecer uma nova edição como valor de campo.
+                        regiao["template_base"] = _linhas_com_informacao(campo["template"], dados)
+                        regiao["valores_base"] = _valores_do_template(campo["template"], dados)
                     regioes.append(regiao)
                 lay: dict[str, Any] = {
                     "campo": campo,

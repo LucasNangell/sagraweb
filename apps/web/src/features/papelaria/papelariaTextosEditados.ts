@@ -52,15 +52,71 @@ function textoDoTemplate(template: string, valores: Record<string, string>, livr
 export type EdicaoTexto =
   /** O texto novo só muda uma variável: atualiza o campo do formulário. */
   | { tipo: "variavel"; chave: string; valor: string }
+  /**
+   * O texto novo é o template com outros valores em mais de uma variável (ou
+   * volta ao texto do template): atualiza esses campos do formulário.
+   */
+  | { tipo: "variaveis"; valores: Record<string, string> }
   /** Qualquer outra mudança: o texto do campo passa a ser o digitado. */
   | { tipo: "texto"; texto: string };
 
+/** Molde do template com cada variável editável trocada por uma marca numerada. */
+function moldeComMarcas(
+  template: string,
+  valores: Record<string, string>,
+  editaveis: string[],
+): string {
+  const bruto = template.replace(VARIAVEL_RE, (_m, nome: string) => {
+    const i = editaveis.indexOf(nome);
+    return i >= 0 ? `${MARCA}${i}${MARCA_FIM}` : (valores[nome] ?? "");
+  });
+  return semLinhasFinaisVazias(semNegrito(bruto));
+}
+
+const MARCA_FIM = "\u0001";
+const MARCA_RE = new RegExp(`${MARCA}(\\d+)${MARCA_FIM}`);
+
+/** Valores das variáveis que explicam o texto (null = não explica ou é ambíguo). */
+function decomporTemplate(molde: string, texto: string, quantas: number): string[] | null {
+  const partes = molde.split(MARCA_RE);
+  const montar = (grupo: string) => {
+    const vistos: number[] = [];
+    let corpo = "";
+    partes.forEach((parte, i) => {
+      if (i % 2 === 0) {
+        corpo += escapar(parte);
+        return;
+      }
+      const idx = Number(parte);
+      const pos = vistos.indexOf(idx);
+      if (pos >= 0) {
+        corpo += `\\${pos + 1}`;
+      } else {
+        vistos.push(idx);
+        corpo += grupo;
+      }
+    });
+    const m = new RegExp(`^${corpo}$`).exec(texto);
+    if (!m) return null;
+    const out: string[] = Array.from({ length: quantas }, () => "");
+    vistos.forEach((idx, pos) => {
+      out[idx] = m[pos + 1] ?? "";
+    });
+    return out;
+  };
+  const curto = montar("([\\s\\S]*?)");
+  const longo = montar("([\\s\\S]*)");
+  if (!curto || !longo) return null;
+  // Mais de uma divisão possível (ex.: «{nome} {sobrenome}») → ambíguo.
+  return curto.every((v, i) => v === longo[i]) ? curto : null;
+}
+
 /**
- * Decide como aplicar o texto digitado na prévia. Quando a mudança cabe numa
- * única variável do template (ex.: trocar só o nome numa linha
- * «Dep. {nome}/{uf}»), atualiza o campo do formulário — assim o formulário e
- * as outras partes que usam a variável acompanham. Senão, guarda o texto
- * digitado para aquele campo do PDF.
+ * Decide como aplicar o texto digitado na prévia. Quando a mudança cabe nas
+ * variáveis do template (ex.: trocar o nome e a UF em «Dep. {nome}/{uf}»),
+ * atualiza os campos do formulário — assim o formulário e as outras partes que
+ * usam a variável acompanham. Vale também para um texto já editado antes (pelo
+ * template original). Senão, guarda o texto digitado para aquele campo do PDF.
  */
 export function interpretarEdicao(
   regiao: ProvaPdfRegiao,
@@ -68,14 +124,17 @@ export function interpretarEdicao(
   camposEditaveis: ReadonlySet<string>,
 ): EdicaoTexto {
   const texto = semLinhasFinaisVazias(novoTexto);
-  const template = regiao.template ?? "";
-  const valores = regiao.valores ?? {};
-  if (!regiao.editado && template && textoDoTemplate(template, valores) === regiao.texto) {
+  const template = (regiao.editado ? regiao.template_base : regiao.template) ?? "";
+  const valores = (regiao.editado ? regiao.valores_base : regiao.valores) ?? {};
+  const confiavel = regiao.editado
+    ? Boolean(template)
+    : Boolean(template) && textoDoTemplate(template, valores) === regiao.texto;
+  if (confiavel) {
     const nomes = [...new Set([...template.matchAll(VARIAVEL_RE)].map((m) => m[1] ?? ""))];
+    const editaveis = nomes.filter((nome) => camposEditaveis.has(chaveDoCampo(nome)));
+    // 1. Uma variável só (as outras fixas).
     const mudancas: Array<{ chave: string; valor: string }> = [];
-    for (const nome of nomes) {
-      const chave = chaveDoCampo(nome);
-      if (!camposEditaveis.has(chave)) continue;
+    for (const nome of editaveis) {
       const molde = textoDoTemplate(template, valores, nome);
       if (!molde.includes(MARCA)) continue;
       // A mesma variável repetida deve receber o mesmo valor (\1).
@@ -85,11 +144,25 @@ export function interpretarEdicao(
         .reduce((acc, parte, i) => (i === 0 ? parte : `${acc}${i === 1 ? "([\\s\\S]*)" : "\\1"}${parte}`), "");
       const m = new RegExp(`^${corpo}$`).exec(texto);
       const valor = m?.[1];
-      if (valor !== undefined && valor !== (valores[nome] ?? "")) mudancas.push({ chave, valor });
+      if (valor !== undefined && valor !== (valores[nome] ?? "")) mudancas.push({ chave: chaveDoCampo(nome), valor });
     }
-    // Ambíguo (mais de uma variável explicaria o texto) → texto livre.
     const [unica] = mudancas;
     if (mudancas.length === 1 && unica) return { tipo: "variavel", chave: unica.chave, valor: unica.valor };
+    // 2. Várias variáveis de uma vez, quando a divisão do texto é única.
+    if (mudancas.length === 0 && editaveis.length) {
+      const decomposto = decomporTemplate(moldeComMarcas(template, valores, editaveis), texto, editaveis.length);
+      if (decomposto) {
+        const novos: Record<string, string> = {};
+        editaveis.forEach((nome, i) => {
+          const valor = decomposto[i] ?? "";
+          if (valor !== (valores[nome] ?? "")) novos[chaveDoCampo(nome)] = valor;
+        });
+        const chaves = Object.keys(novos);
+        const primeira = chaves[0];
+        if (chaves.length === 1 && primeira) return { tipo: "variavel", chave: primeira, valor: novos[primeira] ?? "" };
+        if (chaves.length > 1 || regiao.editado) return { tipo: "variaveis", valores: novos };
+      }
+    }
   }
   return { tipo: "texto", texto: manterNegrito(texto, regiao) };
 }
@@ -134,4 +207,29 @@ export function textoComMarcasNegrito(
 /** Textos editados → valor da chave `__textos` (vazio quando não há edição). */
 export function textosParaDados(textos: Record<string, string>): string | null {
   return Object.keys(textos).length ? JSON.stringify(textos) : null;
+}
+
+/** Campos, textos (`modelo:pagina:marcador`) e redes que o cliente alterou. */
+export type AlteracoesClientePrevia = {
+  campos: string[];
+  textos: string[];
+  redes: string[];
+};
+
+/**
+ * A região da prévia mostra algo que o cliente alterou: um texto que ele
+ * editou na prévia, um campo do formulário usado no template ou uma rede.
+ */
+export function regiaoAlteradaPeloCliente(
+  regiao: ProvaPdfRegiao,
+  alteracoes: AlteracoesClientePrevia | null | undefined,
+): boolean {
+  if (!alteracoes) return false;
+  if (regiao.tipo === "rede") return Boolean(regiao.rede_chave && alteracoes.redes.includes(regiao.rede_chave));
+  if (regiao.tipo === "campo_extra" || regiao.tipo === "rede_extra") return false;
+  if (alteracoes.textos.includes(regiao.chave)) return true;
+  // Texto livre na região: os campos do formulário não aparecem nela.
+  if (regiao.editado) return false;
+  const campos = new Set(alteracoes.campos);
+  return [...(regiao.template ?? "").matchAll(VARIAVEL_RE)].some((m) => campos.has(chaveDoCampo(m[1] ?? "")));
 }

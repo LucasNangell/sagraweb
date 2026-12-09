@@ -5,6 +5,8 @@ import type { PapelariaViewMode } from "../papelariaViewMode";
 type Props = {
   value: PapelariaViewMode;
   onChange: (mode: PapelariaViewMode) => void;
+  /** Modos que não aparecem (ex.: Prévia com a prova aprovada). */
+  ocultar?: readonly PapelariaViewMode[];
   className?: string;
 };
 
@@ -14,10 +16,11 @@ const OPTIONS: ReadonlyArray<readonly [PapelariaViewMode, string]> = [
   ["imposicao", "Imposição"],
 ];
 
-export function PapelariaViewModeToggle({ value, onChange, className }: Props) {
+export function PapelariaViewModeToggle({ value, onChange, ocultar = [], className }: Props) {
+  const opcoes = OPTIONS.filter(([id]) => !ocultar.includes(id));
   const index = Math.max(
     0,
-    OPTIONS.findIndex(([id]) => id === value),
+    opcoes.findIndex(([id]) => id === value),
   );
 
   return (
@@ -32,12 +35,13 @@ export function PapelariaViewModeToggle({ value, onChange, className }: Props) {
     >
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-y-0.5 w-[calc(33.333%-2px)] rounded-full bg-white shadow-sm transition-transform duration-200 ease-out"
+        className="pointer-events-none absolute inset-y-0.5  rounded-full bg-white shadow-sm transition-transform duration-200 ease-out"
         style={{
+          width: `calc(${100 / opcoes.length}% - 2px)`,
           transform: `translateX(calc(${index} * (100% + 2px) + 2px))`,
         }}
       />
-      {OPTIONS.map(([id, label]) => (
+      {opcoes.map(([id, label]) => (
         <button
           key={id}
           type="button"

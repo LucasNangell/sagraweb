@@ -78,8 +78,9 @@ describe("PapelariaAlteracoesCliente", () => {
       />,
     );
     const resumo = screen.getByTestId("papelaria-alteracoes-cliente");
-    expect(resumo).toHaveTextContent("prova v2");
-    expect(resumo).toHaveTextContent("4 alterações aplicadas na prévia");
+    expect(resumo).toHaveTextContent("prova 2");
+    expect(resumo).toHaveTextContent("Pedido em aberto");
+    expect(resumo).toHaveTextContent("4 alterações mantidas até a aprovação");
     expect(screen.getByTestId("papelaria-alteracao-campo")).toHaveTextContent("Telefone: 3215-5000 → 3215-5123");
     expect(screen.getByTestId("papelaria-alteracao-texto")).toHaveTextContent("Ana → Ana Maria");
     const redes = screen.getAllByTestId("papelaria-alteracao-rede");
@@ -106,6 +107,46 @@ describe("PapelariaAlteracoesCliente", () => {
     const item = screen.getByTestId("papelaria-alteracao-texto");
     expect(item).not.toHaveTextContent("**");
     expect(item.querySelector("b")).toHaveTextContent("Ana");
+  });
+
+  it("mostra cada rodada até a aprovação, a mais recente aberta", () => {
+    render(
+      <PapelariaAlteracoesCliente
+        pendente={false}
+        alteracao={{
+          observacao: "Trocar o telefone",
+          versao: "2",
+          campos_alterados: [
+            { key: "nome", antes: "Ana", depois: "Ana Maria", versao: "1" },
+            { key: "telefone", antes: "1111", depois: "2222", versao: "2" },
+          ],
+          rodadas: [
+            {
+              versao: "1",
+              observacao: "",
+              campos_alterados: [{ key: "nome", antes: "Ana", depois: "Ana Maria" }],
+              textos_alterados: [],
+              redes_alteradas: [],
+            },
+            {
+              versao: "2",
+              observacao: "Trocar o telefone",
+              campos_alterados: [{ key: "telefone", antes: "1111", depois: "2222" }],
+              textos_alterados: [],
+              redes_alteradas: [],
+            },
+          ],
+        }}
+      />,
+    );
+    const resumo = screen.getByTestId("papelaria-alteracoes-cliente");
+    expect(resumo).not.toHaveTextContent("Pedido em aberto");
+    expect(resumo).toHaveTextContent("2 alterações mantidas até a aprovação");
+    const rodadas = screen.getAllByTestId("papelaria-alteracao-rodada");
+    expect(rodadas[0]).toHaveTextContent("Pedido na prova 2");
+    expect(rodadas[0]).toHaveAttribute("open");
+    expect(rodadas[1]).toHaveTextContent("Pedido na prova 1");
+    expect(rodadas[1]).not.toHaveAttribute("open");
   });
 
   it("pedido só com observação", () => {

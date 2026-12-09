@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import type { ProvaPdfRegiao } from "@/api/papelariaProvaPdf";
 
-import { interpretarEdicao, manterNegrito, semNegrito, textosParaDados } from "./papelariaTextosEditados";
+import {
+  interpretarEdicao,
+  manterNegrito,
+  regiaoAlteradaPeloCliente,
+  semNegrito,
+  textosParaDados,
+} from "./papelariaTextosEditados";
 
 function regiao(over: Partial<ProvaPdfRegiao> = {}): ProvaPdfRegiao {
   return {
@@ -37,12 +43,45 @@ describe("interpretarEdicao", () => {
     });
   });
 
-  it("mudança no texto fixo ou em mais de uma variável vira texto livre", () => {
+  it("mudança no texto fixo vira texto livre", () => {
     expect(interpretarEdicao(regiao(), "Deputada Ana/SP", editaveis)).toEqual({
       tipo: "texto",
       texto: "Deputada Ana/SP",
     });
-    expect(interpretarEdicao(regiao(), "Dep. Bia/RJ", editaveis)).toEqual({ tipo: "texto", texto: "Dep. Bia/RJ" });
+  });
+
+  it("mudança em mais de uma variável atualiza cada campo", () => {
+    expect(interpretarEdicao(regiao(), "Dep. Bia Souza/RJ", editaveis)).toEqual({
+      tipo: "variaveis",
+      valores: { nome_deputado: "Bia Souza", uf: "RJ" },
+    });
+  });
+
+  it("divisão ambígua entre variáveis vira texto livre", () => {
+    const r = regiao({
+      template: "{nome_deputado} {telefone}",
+      texto: "Ana 1234",
+      valores: { nome_deputado: "Ana", telefone: "1234" },
+    });
+    expect(interpretarEdicao(r, "Bia Maria 5678", editaveis).tipo).toBe("texto");
+  });
+
+  it("texto já editado volta a ser campo pelo template original", () => {
+    const r = regiao({
+      editado: true,
+      template: "",
+      valores: {},
+      texto: "Deputada Ana/SP",
+      template_base: "Dep. {nome_deputado}/{uf}",
+      valores_base: { nome_deputado: "Ana", uf: "SP" },
+    });
+    expect(interpretarEdicao(r, "Dep. Ana Maria/SP", editaveis)).toEqual({
+      tipo: "variavel",
+      chave: "nome_deputado",
+      valor: "Ana Maria",
+    });
+    // Voltar ao texto do template só tira a edição livre.
+    expect(interpretarEdicao(r, "Dep. Ana/SP", editaveis)).toEqual({ tipo: "variaveis", valores: {} });
   });
 
   it("variável que não é campo do formulário não é alterada", () => {
@@ -88,5 +127,24 @@ describe("auxiliares", () => {
   it("textosParaDados", () => {
     expect(textosParaDados({})).toBeNull();
     expect(textosParaDados({ "1:1:A": "x" })).toBe('{"1:1:A":"x"}');
+  });
+});
+
+describe("regiaoAlteradaPeloCliente", () => {
+  const alt = { campos: ["telefone"], textos: ["7:1:OBS"], redes: ["instagram"] };
+
+  it("campo usado no template, texto editado e rede", () => {
+    expect(regiaoAlteradaPeloCliente(regiao({ template: "Fone {telefone}" }), alt)).toBe(true);
+    expect(regiaoAlteradaPeloCliente(regiao(), alt)).toBe(false);
+    expect(regiaoAlteradaPeloCliente(regiao({ chave: "7:1:OBS", editado: true }), alt)).toBe(true);
+    expect(regiaoAlteradaPeloCliente(regiao({ tipo: "rede", rede_chave: "instagram" }), alt)).toBe(true);
+    expect(regiaoAlteradaPeloCliente(regiao({ tipo: "rede", rede_chave: "x" }), alt)).toBe(false);
+  });
+
+  it("texto livre do operador não mostra mudança de campo; sem alterações, nada", () => {
+    expect(
+      regiaoAlteradaPeloCliente(regiao({ editado: true, template: "", template_base: "Fone {telefone}" }), alt),
+    ).toBe(false);
+    expect(regiaoAlteradaPeloCliente(regiao({ template: "Fone {telefone}" }), null)).toBe(false);
   });
 });

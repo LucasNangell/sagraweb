@@ -263,13 +263,15 @@ export function ClienteProofPage({
       return;
     }
     const edicao = interpretarEdicao(regiao, texto, camposEditaveisPrevia);
-    if (edicao.tipo === "variavel") {
+    if (edicao.tipo !== "texto") {
+      // Texto de campo do cliente: vai para o campo (a Papelaria marca como alterado pelo cliente).
       setTextosEditados((prev) => {
         const next = { ...prev };
         delete next[regiao.chave];
         return next;
       });
-      setFieldValues((prev) => ({ ...prev, [edicao.chave]: edicao.valor }));
+      const novos = edicao.tipo === "variavel" ? { [edicao.chave]: edicao.valor } : edicao.valores;
+      if (Object.keys(novos).length) setFieldValues((prev) => ({ ...prev, ...novos }));
       return;
     }
     setTextosEditados((prev) => ({ ...prev, [regiao.chave]: edicao.texto }));
@@ -325,7 +327,10 @@ export function ClienteProofPage({
             fieldValues,
           );
           const textos = textosParaDados(textosEditados);
+          const textosOrig = (papelaria?.previa_extras?.[TEXTOS_DADOS_KEY] ?? "").trim();
           if (textos) changes[TEXTOS_DADOS_KEY] = textos;
+          // Texto livre que virou valor de campo: a prova não deve mais usá-lo.
+          else if (textosOrig && textosOrig !== "{}") changes[TEXTOS_DADOS_KEY] = "{}";
           const redesOrig = papelaria?.previa_extras?.[REDES_DADOS_KEY] ?? "";
           if ((redesJson ?? "") !== redesOrig && redesJson !== undefined) {
             changes[REDES_DADOS_KEY] = redesJson;

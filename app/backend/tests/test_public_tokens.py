@@ -274,8 +274,31 @@ class TestProofAndamentoRegistration:
         assert insert[3] == "Saída p/"
         assert insert[4] == "SEFOC"
 
+    def test_reject_papelaria_registers_descricao_detalhada(self, monkeypatch):
+        from routers.proof_portal_routes import _register_proof_andamento
+
+        captured = self._mock_transaction(monkeypatch)
+        descricao = 'Alterar Prova 3\nCampos alterados pelo cliente:\n- Nome: de "Ana" para "Ana Maria"'
+        result = _register_proof_andamento(
+            os_id=5001,
+            ano=2025,
+            versao="3",
+            aprovado=False,
+            observacao="",
+            nome_cliente="Cliente Papelaria",
+            ponto_cliente="918713",
+            client_ip="127.0.0.1",
+            papelaria_alteracao=True,
+            descricao_alteracao=descricao,
+        )
+
+        assert "Alterar Prova 3" in result["obs"]
+        assert '- Nome: de "Ana" para "Ana Maria"' in result["obs"]
+        assert '- Nome: de "Ana" para "Ana Maria"' in captured["insert"][6]
+
 
 class TestOsArquivosToken:
+
     def test_valid_token_for_os(self, monkeypatch):
         from services.os_arquivos_service import validate_os_arquivos_token
 

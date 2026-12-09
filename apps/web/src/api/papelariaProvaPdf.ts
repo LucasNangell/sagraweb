@@ -168,6 +168,9 @@ export interface ProvaPdfRegiao {
   valores: Record<string, string>;
   /** O texto foi digitado na prévia (não vem mais do template). */
   editado: boolean;
+  /** Texto editado: template e valores originais do campo (reconhecer nova edição como valor de campo). */
+  template_base?: string;
+  valores_base?: Record<string, string>;
   /** Região de rede social (bloco `__redes`); ausente = campo PDF normal. */
   tipo?: "campo" | "rede" | "campo_extra" | "rede_extra";
   /** Chave do catálogo de redes (`instagram`, `x`, …). */

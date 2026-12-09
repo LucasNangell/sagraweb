@@ -205,7 +205,7 @@ public sealed class AdminHost : IDisposable
             var previous = _options.GetLocalConfig?.Invoke() ?? parsed;
             parsed = ConfigStore.RestrictConnectionToPrevious(parsed, previous, _options.IsAdmin);
             var relogin = parsed.ApiBaseUrl != previous.ApiBaseUrl || parsed.Ponto != previous.Ponto
-                || parsed.Password != previous.Password || parsed.SslVerify != previous.SslVerify;
+                || parsed.Password != previous.Password;
             _options.ApplyLocalConfig?.Invoke(parsed, relogin);
             var saved = _options.GetLocalConfig?.Invoke() ?? parsed;
             await WriteTextAsync(ctx, 200, ConfigStore.Serialize(saved)).ConfigureAwait(false);

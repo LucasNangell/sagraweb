@@ -63,12 +63,21 @@ public static class ConfigStore
         ],
     };
 
+    /// <summary>
+    /// URL da API do SAGRA. Só aceita HTTPS (ou HTTP em loopback, para desenvolvimento);
+    /// qualquer outro valor volta para a URL de produção.
+    /// </summary>
     public static string NormalizeApiBaseUrl(string? raw)
     {
         var url = (raw ?? "").Trim().TrimEnd('/');
         if (url.Length == 0) return ProductionApiBase;
-        if (url.EndsWith("/sagra", StringComparison.OrdinalIgnoreCase)) return url + "/api";
-        return url;
+        if (url.EndsWith("/sagra", StringComparison.OrdinalIgnoreCase)) url += "/api";
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return ProductionApiBase;
+        if (!string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+            return ProductionApiBase;
+        if (uri.Scheme == Uri.UriSchemeHttps) return url;
+        if (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback) return url;
+        return ProductionApiBase;
     }
 
     public static BoardColumn NormalizeColumn(BoardColumn? col, int index)
@@ -158,7 +167,7 @@ public static class ConfigStore
         return new AppConfig
         {
             ApiBaseUrl = NormalizeApiBaseUrl(raw.ApiBaseUrl),
-            SslVerify = raw.SslVerify,
+            SslVerify = true,
             Ponto = string.IsNullOrWhiteSpace(raw.Ponto) ? DefaultPonto : raw.Ponto.Trim(),
             Nome = string.IsNullOrWhiteSpace(raw.Nome) ? DefaultNome : raw.Nome.Trim(),
             Password = raw.Password ?? "",
@@ -213,13 +222,16 @@ public static class ConfigStore
         next.Ponto = kept.Ponto;
         next.Nome = kept.Nome;
         next.Password = kept.Password;
-        next.SslVerify = kept.SslVerify;
         return next;
     }
 
     public static AppConfig ForRemote(AppConfig config)
     {
         var n = Normalize(config);
+        n.ApiBaseUrl = "";
+        n.Ponto = "";
+        n.Nome = "";
+        n.Password = "";
         n.Window = new WindowConfig
         {
             Width = n.Window.Width,
@@ -244,10 +256,19 @@ public static class ConfigStore
         return n;
     }
 
+    /// <summary>
+    /// Aplica a configuração remota (filtros e aparência). Conexão, credenciais e a
+    /// posição da janela continuam sempre as locais.
+    /// </summary>
     public static AppConfig MergeRemote(AppConfig local, AppConfig remote)
     {
         var merged = Normalize(remote);
-        merged.Window.X = local.Window.X;
+        var kept = Normalize(local);
+        merged.ApiBaseUrl = kept.ApiBaseUrl;
+        merged.Ponto = kept.Ponto;
+        merged.Nome = kept.Nome;
+        merged.Password = kept.Password;
+        merged.Window.X = kept.Window.X;
         return Normalize(merged);
     }
 

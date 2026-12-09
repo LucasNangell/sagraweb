@@ -35,9 +35,9 @@ public partial class OverlayWindow : Window
     readonly HashSet<string> _inboxSeen = new();
     readonly DispatcherTimer _dockTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     readonly DispatcherTimer _pollTimer = new();
-    readonly DispatcherTimer _commandTimer = new();
     readonly object _gate = new();
-    int _commandPollSec = LetreiroCommandPoll.DefaultSec;
+    readonly DeviceAuthenticator _deviceAuth = new(new DeviceCredentialStore());
+    DeviceAuthState? _loggedAuthState;
 
     LetreiroApiClient _client;
     AppConfig _config;
@@ -74,7 +74,6 @@ public partial class OverlayWindow : Window
     bool _tickerHtmlBusy;
     AdminHost? _adminHost;
     string? _remoteFp;
-    int _jobBusy;
     const int ClickSlopPx = 6;
 
     public OverlayWindow(AppConfig config)
@@ -103,11 +102,14 @@ public partial class OverlayWindow : Window
             if (_dragMode is null) Place(persist: false);
         };
         _pollTimer.Tick += async (_, _) => await PollOnceAsync();
-        _commandTimer.Tick += async (_, _) => await DrainRemoteJobAsync();
     }
 
-    static LetreiroApiClient NewClient(AppConfig cfg) =>
-        new(cfg.ApiBaseUrl, cfg.SslVerify);
+    LetreiroApiClient NewClient(AppConfig cfg)
+    {
+        var client = new LetreiroApiClient(cfg.ApiBaseUrl);
+        client.DeviceTokenRejected += () => _deviceAuth.Invalidate();
+        return client;
+    }
 
     void SystemEventsDisplay()
     {
@@ -121,9 +123,7 @@ public partial class OverlayWindow : Window
         ApplyChrome();
         Place(persist: false, initial: true);
         SchedulePoll();
-        ScheduleCommandPoll();
         _ = PollOnceAsync();
-        _ = DrainRemoteJobAsync();
         _dockTimer.Start();
         _ = ArrivalToastBrowser.Prewarm();
         _ = RefreshPresetVisualAsync();
@@ -142,7 +142,6 @@ public partial class OverlayWindow : Window
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         _dockTimer.Stop();
         _pollTimer.Stop();
-        _commandTimer.Stop();
         CloseBalloon();
         CloseArrivalToast();
         _adminHost?.Dispose();
@@ -168,7 +167,7 @@ public partial class OverlayWindow : Window
         }
         else
         {
-            _client.Configure(_config.ApiBaseUrl, _config.SslVerify);
+            _client.Configure(_config.ApiBaseUrl);
         }
         App.CurrentConfig = _config;
         ApplyChrome();
@@ -183,21 +182,6 @@ public partial class OverlayWindow : Window
         _pollTimer.Stop();
         _pollTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(_config.PollIntervalSec, 5, 120));
         _pollTimer.Start();
-    }
-
-    void ScheduleCommandPoll()
-    {
-        _commandTimer.Stop();
-        _commandTimer.Interval = TimeSpan.FromSeconds(LetreiroCommandPoll.Clamp(_commandPollSec));
-        _commandTimer.Start();
-    }
-
-    void ApplyCommandPollInterval(int seconds)
-    {
-        var next = LetreiroCommandPoll.Clamp(seconds);
-        if (next == _commandPollSec && _commandTimer.IsEnabled) return;
-        _commandPollSec = next;
-        ScheduleCommandPoll();
     }
 
     void ApplyChrome()
@@ -611,11 +595,10 @@ public partial class OverlayWindow : Window
         merged = await WithPresetVisualAsync(merged).ConfigureAwait(true);
         _config.Window.NotificationVisual = merged.Window.NotificationVisual;
         if (fp == _remoteFp) return;
-        var relogin = merged.ApiBaseUrl != _config.ApiBaseUrl || merged.Ponto != _config.Ponto
-            || merged.Password != _config.Password || merged.SslVerify != _config.SslVerify;
+        // A configuração remota não altera conexão nem credenciais (MergeRemote mantém as locais).
         _remoteFp = fp;
         ConfigStore.Save(merged);
-        ApplyConfig(merged, relogin, poll: false);
+        ApplyConfig(merged, relogin: false, poll: false);
     }
 
     async Task PollOnceAsync()
@@ -631,6 +614,8 @@ public partial class OverlayWindow : Window
         }
         try
         {
+            if (!await EnsureAuthenticatedAsync(cfg).ConfigureAwait(true)) return;
+
             try { await SyncRemoteConfigAsync().ConfigureAwait(true); }
             catch (LetreiroApiException ex) { AppLog.Warn("Config remota: " + ex.Message); }
             lock (_gate) cfg = _config;
@@ -644,20 +629,7 @@ public partial class OverlayWindow : Window
                     cfg.Ponto).ConfigureAwait(true);
             }
             catch (LetreiroApiException ex) { AppLog.Warn("Heartbeat: " + ex.Message); }
-
-            var ponto = cfg.Ponto.Trim();
-            if (ponto.Length > 0 && !_client.LoggedIn)
-            {
-                try
-                {
-                    await _client.LoginAsync(ponto, cfg.Nome, cfg.Password).ConfigureAwait(true);
-                }
-                catch (LetreiroApiException ex)
-                {
-                    ApplyError("Login: " + ex.Message);
-                    return;
-                }
-            }
+            if (!_client.Authenticated && !await EnsureAuthenticatedAsync(cfg).ConfigureAwait(true)) return;
 
             List<OsItem> items;
             try
@@ -674,7 +646,7 @@ public partial class OverlayWindow : Window
             var inboxNote = "";
             if (Board.DashboardConfigHasInboxColumn(cfg.Board))
             {
-                if (_client.LoggedIn)
+                if (_client.Authenticated)
                 {
                     try { inbox = await _client.FetchInboxOsAsync().ConfigureAwait(true); }
                     catch (LetreiroApiException ex) { inboxNote = "Inbox: " + ex.Message; }
@@ -703,71 +675,59 @@ public partial class OverlayWindow : Window
         }
     }
 
-    async Task DrainRemoteJobAsync()
+    /// <summary>
+    /// Conta de serviço padrão: usa o token aprovado deste computador; enquanto o token
+    /// estiver pendente (ou a API ainda não suportar tokens), cai no login legado.
+    /// Outras contas (estação do administrador) fazem o login normal do SAGRA.
+    /// </summary>
+    async Task<bool> EnsureAuthenticatedAsync(AppConfig cfg)
     {
-        if (Interlocked.CompareExchange(ref _jobBusy, 1, 0) != 0) return;
+        if (DeviceAuthenticator.AppliesTo(cfg))
+        {
+            var (state, token) = await _deviceAuth.EnsureAsync(
+                _client,
+                LetreiroAdmin.CurrentHost(),
+                LetreiroAdmin.CurrentWindowsUser(),
+                UpdateService.CurrentVersion).ConfigureAwait(true);
+            if (state == DeviceAuthState.Approved && token is not null)
+            {
+                if (_loggedAuthState != state)
+                {
+                    _loggedAuthState = state;
+                    AppLog.Info("Letreiro autenticado pelo token deste computador.");
+                }
+                _client.UseDeviceToken(token);
+                return true;
+            }
+            _client.UseDeviceToken(null);
+            if (state != _loggedAuthState)
+            {
+                _loggedAuthState = state;
+                AppLog.Info(state switch
+                {
+                    DeviceAuthState.Pending => "Token deste computador aguardando aprovação do administrador; usando o login de serviço.",
+                    DeviceAuthState.Unsupported => "API sem suporte a token de computador; usando o login de serviço.",
+                    _ => "Falha ao consultar o token deste computador; usando o login de serviço.",
+                });
+            }
+        }
+        else
+        {
+            _client.UseDeviceToken(null);
+        }
+
+        if (_client.LoggedIn) return true;
+        var ponto = cfg.Ponto.Trim();
+        if (ponto.Length == 0) return false;
         try
         {
-            LetreiroJob? job;
-            try
-            {
-                var pending = await _client.FetchPendingLetreiroJobAsync(
-                    LetreiroAdmin.CurrentHost(),
-                    LetreiroAdmin.CurrentWindowsUser()).ConfigureAwait(true);
-                job = pending.Job;
-                ApplyCommandPollInterval(pending.PollIntervalSec);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn("Job remoto: " + ex.Message);
-                return;
-            }
-            if (job is null) return;
-
-            var host = LetreiroAdmin.CurrentHost();
-            var user = LetreiroAdmin.CurrentWindowsUser();
-            var limit = TimeSpan.FromSeconds(
-                Math.Clamp(job.TimeoutSec, RemoteScript.TimeoutMinSec, RemoteScript.TimeoutMaxSec) + 10);
-            RemoteScriptOutcome outcome;
-            try
-            {
-                outcome = await Task.Run(() =>
-                        RemoteScript.Execute(job.Kind, job.Content, job.Id, job.TimeoutSec, job.Name.StartsWith("sagra-desktop/screenshot-hq/", StringComparison.Ordinal)))
-                    .WaitAsync(limit)
-                    .ConfigureAwait(true);
-            }
-            catch (TimeoutException)
-            {
-                AppLog.Warn($"Execução remota excedeu {limit.TotalSeconds:0}s (job {job.Id})");
-                outcome = new RemoteScriptOutcome
-                {
-                    TimedOut = true,
-                    ExitCode = -1,
-                    Stderr = RemoteScript.TimeoutMessage,
-                };
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn("Execução remota: " + ex.Message);
-                outcome = new RemoteScriptOutcome { ExitCode = -1, Stderr = "Erro ao executar: " + ex.Message };
-            }
-
-            try
-            {
-                await _client.PostLetreiroJobResultAsync(job.Id, host, user, outcome).ConfigureAwait(true);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn("Resultado job: " + ex.Message);
-            }
+            await _client.LoginAsync(ponto, cfg.Nome, cfg.Password).ConfigureAwait(true);
+            return true;
         }
-        catch (Exception ex)
+        catch (LetreiroApiException ex)
         {
-            AppLog.Warn("Job remoto: " + ex.Message);
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _jobBusy, 0);
+            ApplyError("Login: " + ex.Message);
+            return false;
         }
     }
 

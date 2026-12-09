@@ -499,6 +499,27 @@ public class BoardTests
         Assert.Equal(ConfigStore.ProductionApiBase, ConfigStore.NormalizeApiBaseUrl("https://cgrafsysvm.redecamara.camara.gov.br/sagra/"));
         Assert.Equal(ConfigStore.ProductionApiBase, ConfigStore.NormalizeApiBaseUrl("https://cgrafsysvm.redecamara.camara.gov.br/sagra/api/"));
         Assert.Equal("http://127.0.0.1:8001/api", ConfigStore.NormalizeApiBaseUrl("http://127.0.0.1:8001/api"));
+        Assert.Equal("http://localhost:8001/api", ConfigStore.NormalizeApiBaseUrl("http://localhost:8001/api"));
+    }
+
+    [Theory]
+    [InlineData("http://cgrafsysvm.redecamara.camara.gov.br/sagra/api")]
+    [InlineData("http://10.40.1.2:8001/api")]
+    [InlineData("ftp://servidor/api")]
+    [InlineData("https://user:senha@servidor/api")]
+    [InlineData("https://servidor/api?x=1")]
+    [InlineData("nao-e-url")]
+    public void NormalizeApiBaseUrlRejectsInsecureOrOddUrls(string raw)
+    {
+        Assert.Equal(ConfigStore.ProductionApiBase, ConfigStore.NormalizeApiBaseUrl(raw));
+    }
+
+    [Fact]
+    public void NormalizeAlwaysValidatesTls()
+    {
+        var cfg = ConfigStore.TryParse("""{"sslVerify": false, "apiBaseUrl": "https://outro.servidor/api"}""")!;
+        Assert.True(cfg.SslVerify);
+        Assert.Equal("https://outro.servidor/api", cfg.ApiBaseUrl);
     }
 
     [Fact]
@@ -659,30 +680,15 @@ public class LetreiroAdminTests
     }
 
     [Fact]
-    public void RemoteScriptBatUsesCmd()
+    public void WidgetDoesNotShipRemoteExecution()
     {
-        var launch = RemoteScript.BuildLaunch("bat");
-        Assert.Equal("cmd.exe", launch.FileName);
-        Assert.Equal(["/c"], launch.Arguments);
-        Assert.Equal(".bat", launch.Extension);
-    }
-
-    [Fact]
-    public void CommandPollClampUsesDefaultAndBounds()
-    {
-        Assert.Equal(10, LetreiroCommandPoll.Clamp(0));
-        Assert.Equal(1, LetreiroCommandPoll.Clamp(1));
-        Assert.Equal(120, LetreiroCommandPoll.Clamp(500));
-    }
-
-    [Fact]
-    public void RemoteScriptPs1UsesPowerShellFile()
-    {
-        var launch = RemoteScript.BuildLaunch("ps1");
-        Assert.Equal("powershell.exe", launch.FileName);
-        Assert.Contains("-File", launch.Arguments);
-        Assert.Contains("-NoProfile", launch.Arguments);
-        Assert.Equal(".ps1", launch.Extension);
+        var core = typeof(ConfigStore).Assembly;
+        Assert.Null(core.GetType("SagraLetreiro.RemoteScript"));
+        Assert.Null(core.GetType("SagraLetreiro.LetreiroJob"));
+        Assert.Null(core.GetType("SagraLetreiro.LetreiroCommand"));
+        var methods = typeof(LetreiroApiClient).GetMethods().Select(m => m.Name).ToList();
+        Assert.DoesNotContain(methods, name => name.Contains("Job", StringComparison.Ordinal)
+            || name.Contains("Command", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -725,8 +731,9 @@ public class LetreiroAdminTests
         Assert.Equal(8, merged.Window.NotificationTextGap);
         Assert.Equal(40, merged.Window.NotificationOffsetRight);
         Assert.Equal(64, merged.Window.NotificationOffsetBottom);
-        Assert.Equal("99", merged.Ponto);
-        Assert.Equal("segredo", merged.Password);
+        // A configuração remota não troca conta nem senha: só filtros e aparência.
+        Assert.Equal("1", merged.Ponto);
+        Assert.Equal("", merged.Password);
         Assert.Equal("Papelaria", merged.Board.Sector);
         Assert.False(merged.Board.ShowSp);
         Assert.Single(merged.Board.Columns);

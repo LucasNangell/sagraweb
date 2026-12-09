@@ -59,6 +59,23 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 }
 
+/**
+ * Gravações usam POST (regra da API). Enquanto o servidor ainda não tiver as rotas POST
+ * (release anterior), repete com o método antigo.
+ */
+async function write<T>(postPath: string, legacyPath: string, legacyMethod: "PUT" | "DELETE", body?: unknown): Promise<T> {
+  // windowsUser vazio: exigido pelo servidor anterior; o atual ignora e usa a sessão.
+  const payload = JSON.stringify({ windowsUser: "", ...(body as object | undefined) });
+  try {
+    return await request<T>(postPath, { method: "POST", body: payload });
+  } catch (error) {
+    const missing = error instanceof HtmlApiResponse || (error instanceof ApiError && (error.status === 404 || error.status === 405));
+    if (!missing) throw error;
+    if (legacyMethod === "DELETE") return request<T>(`${legacyPath}?windowsUser=`, { method: "DELETE" });
+    return request<T>(legacyPath, { method: legacyMethod, body: payload });
+  }
+}
+
 export type Instance = {
   hostName: string;
   windowsUser: string;
@@ -71,14 +88,6 @@ export type Instance = {
   hasConfig: boolean;
 };
 
-export type Command = {
-  id: number;
-  name: string;
-  kind: string;
-  content: string;
-  timeoutSec: number;
-};
-
 export type StationGroupMember = {
   hostName: string;
   windowsUser: string;
@@ -88,19 +97,6 @@ export type StationGroup = {
   id: number;
   name: string;
   members: StationGroupMember[];
-};
-
-export type Job = {
-  id: number;
-  name: string;
-  kind: string;
-  hostName: string;
-  windowsUser: string;
-  status: string;
-  exitCode: number | null;
-  stdout: string;
-  stderr: string;
-  createdAt?: string | null;
 };
 
 export type BoardColumn = {
@@ -119,7 +115,6 @@ export type BoardColumn = {
 
 export type AppConfig = {
   apiBaseUrl?: string;
-  sslVerify?: boolean;
   ponto?: string;
   nome?: string;
   password?: string;
@@ -154,6 +149,26 @@ export type AppConfig = {
   };
 };
 
+export type LetreiroDevice = {
+  id: number;
+  hostName: string;
+  windowsUser: string;
+  status: "pendente" | "aprovado" | "revogado" | string;
+  version: string;
+  createdAt?: string | null;
+  createdIp?: string;
+  decidedAt?: string | null;
+  decidedBy?: string;
+  lastSeen?: string | null;
+  lastIp?: string;
+};
+
+export type DeviceList = {
+  devices: LetreiroDevice[];
+  approvalMode: string;
+  legacyLogin: boolean;
+};
+
 export type ConfigProfile = {
   id: number;
   name: string;
@@ -170,32 +185,13 @@ export type ConfigProfileAssignment = {
 export const api = {
   instances: () => request<{ instances: Instance[] }>("/api/letreiro/instances"),
   saveProfile: (hostName: string, targetUser: string, nome: string, setor: string) =>
-    request("/api/letreiro/instances", {
-      method: "PUT",
-      body: JSON.stringify({ hostName, targetUser, nome, setor, byUser: true, windowsUser: "" }),
-    }),
+    write("/api/letreiro/instances/update", "/api/letreiro/instances", "PUT", { hostName, targetUser, nome, setor, byUser: true }),
   getConfig: (host: string, user: string) =>
     request<{ payload: AppConfig | null }>(
       `/api/letreiro/config?host=${encodeURIComponent(host)}&user=${encodeURIComponent(user)}`,
     ),
   putConfig: (payload: AppConfig, hostName?: string, targetUser?: string, applyToAll = false) =>
-    request("/api/letreiro/config", {
-      method: "PUT",
-      body: JSON.stringify({ payload, hostName, targetUser, applyToAll, windowsUser: "" }),
-    }),
-  commands: () => request<{ commands: Command[] }>("/api/letreiro/commands"),
-  createCommand: (command: Omit<Command, "id">) =>
-    request<{ id: number }>("/api/letreiro/commands", {
-      method: "POST",
-      body: JSON.stringify({ ...command, windowsUser: "" }),
-    }),
-  updateCommand: (command: Command) =>
-    request(`/api/letreiro/commands/${command.id}`, {
-      method: "PUT",
-      body: JSON.stringify({ ...command, windowsUser: "" }),
-    }),
-  deleteCommand: (id: number) =>
-    request(`/api/letreiro/commands/${id}?windowsUser=`, { method: "DELETE" }),
+    write("/api/letreiro/config/update", "/api/letreiro/config", "PUT", { payload, hostName, targetUser, applyToAll }),
   groups: () => request<{ groups: StationGroup[]; identityGroups?: boolean }>("/api/letreiro/groups"),
   createGroup: (name: string, members: StationGroupMember[]) =>
     request<{ id: number }>("/api/letreiro/groups", {
@@ -203,53 +199,14 @@ export const api = {
       body: JSON.stringify({ windowsUser: "", name, members }),
     }),
   updateGroup: (id: number, name: string, members: StationGroupMember[]) =>
-    request(`/api/letreiro/groups/${id}`, {
-      method: "PUT",
-      body: JSON.stringify({ windowsUser: "", name, members }),
-    }),
+    write(`/api/letreiro/groups/${id}/update`, `/api/letreiro/groups/${id}`, "PUT", { name, members }),
   deleteGroup: (id: number) =>
-    request(`/api/letreiro/groups/${id}?windowsUser=`, { method: "DELETE" }),
-  runCommand: (
-    id: number,
-    targets: { hostName: string; windowsUser: string }[],
-    allOnline: boolean,
-    variables: Record<string, string> = {},
-    groupIds: number[] = [],
-  ) =>
-    request<{ queued: number }>(`/api/letreiro/commands/${id}/run`, {
-      method: "POST",
-      body: JSON.stringify({ windowsUser: "", allOnline, targets, variables, groupIds }),
-    }),
-  runAdhoc: (
-    kind: string,
-    content: string,
-    name: string,
-    targets: { hostName: string; windowsUser: string }[],
-    allOnline: boolean,
-    timeoutSec = 60,
-    groupIds: number[] = [],
-  ) =>
-    request<{ queued: number }>("/api/letreiro/jobs/run", {
-      method: "POST",
-      body: JSON.stringify({ windowsUser: "", kind, content, name, allOnline, targets, timeoutSec, groupIds }),
-    }),
-  jobs: () => request<{ jobs: Job[] }>("/api/letreiro/jobs"),
-  screenshotResult: (id: number) => request<{ stdout: string }>(`/api/letreiro/jobs/${id}/result`),
-  screenshotCapability: async () => {
-    try {
-      return await request<{ highQuality: boolean }>("/api/letreiro/screenshot-capability");
-    } catch (error) {
-      if (error instanceof HtmlApiResponse || (error instanceof ApiError && error.status === 404)) return { highQuality: false };
-      throw error;
-    }
-  },
-  clearJobs: () => request("/api/letreiro/jobs?windowsUser=", { method: "DELETE" }),
-  settings: () => request<{ commandPollIntervalSec: number }>("/api/letreiro/settings"),
-  saveSettings: (commandPollIntervalSec: number) =>
-    request("/api/letreiro/settings", {
-      method: "PUT",
-      body: JSON.stringify({ windowsUser: "", commandPollIntervalSec }),
-    }),
+    write(`/api/letreiro/groups/${id}/delete`, `/api/letreiro/groups/${id}`, "DELETE"),
+  devices: () => request<DeviceList>("/api/letreiro/dispositivos"),
+  approveDevices: (ids: number[]) =>
+    request<{ updated: number }>("/api/letreiro/dispositivos/aprovar", { method: "POST", body: JSON.stringify({ ids }) }),
+  revokeDevices: (ids: number[]) =>
+    request<{ updated: number }>("/api/letreiro/dispositivos/revogar", { method: "POST", body: JSON.stringify({ ids }) }),
   me: () => request<{ isAdmin: boolean }>("/local/me"),
   localConfig: () => request<AppConfig>("/local/config"),
   saveLocalConfig: (payload: AppConfig) =>
@@ -317,7 +274,7 @@ export const api = {
     });
   },
   deleteSound: (id: string) =>
-    request(`/api/letreiro/sounds/${encodeURIComponent(id)}?windowsUser=`, { method: "DELETE" }),
+    write(`/api/letreiro/sounds/${encodeURIComponent(id)}/delete`, `/api/letreiro/sounds/${encodeURIComponent(id)}`, "DELETE"),
   soundUrl: (id: string) => `/api/letreiro/sounds/${encodeURIComponent(id)}`,
   setores: () => request<{ setores: string[] }>("/local/setores"),
   situacoes: () => request<{ situacoes: string[] }>("/local/situacoes"),

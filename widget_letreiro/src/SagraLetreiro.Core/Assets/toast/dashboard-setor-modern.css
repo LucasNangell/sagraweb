@@ -181,6 +181,65 @@
   gap: 8px;
   justify-content: flex-end;
 }
+.setor-modern-terminal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px dashed #fbbf2499;
+  border-radius: 9px;
+  background: #fbbf2414;
+  color: #fcd34d;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.setor-modern-terminal-chip-code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  letter-spacing: 0.08em;
+}
+@media screen and (max-width: 900px) {
+  .setor-modern-terminal-chip-label {
+    display: none;
+  }
+}
+.setor-modern-terminal-info {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid #ffffff1f;
+  border-radius: 10px;
+  background: #ffffff08;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.setor-modern-terminal-info[data-tone="pending"] {
+  border-color: #fbbf2499;
+  background: #fbbf2414;
+}
+.setor-modern-terminal-info[data-tone="ok"] {
+  border-color: #34d39966;
+}
+.setor-modern-terminal-info[data-tone="warn"] {
+  border-color: #f8717166;
+}
+.setor-modern-terminal-info h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.setor-modern-terminal-info p + p {
+  margin-top: 6px;
+}
+.setor-modern-terminal-info-code {
+  color: #fcd34d;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
 .setor-modern-button {
   display: inline-flex;
   justify-content: center;
@@ -382,6 +441,7 @@
 .setor-modern-lane-content {
   flex: 1;
   min-height: 0;
+  container-type: inline-size;
   overflow-y: auto;
   overflow-x: clip;
   display: flex;
@@ -394,6 +454,43 @@
 .setor-modern-lane-content:focus-visible {
   outline-offset: -3px;
   border-radius: 8px;
+}
+.setor-modern-lane-single,
+.setor-modern-lane-columns {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.setor-modern-lane-single {
+  display: flex;
+  flex-direction: column;
+}
+.setor-modern-lane-columns {
+  display: grid;
+  gap: var(--sm-board-gap, clamp(0.5rem, 1vw, 1.5rem));
+}
+.setor-modern-lane-columns > .setor-modern-lane-content {
+  min-width: 0;
+}
+.setor-modern-lane-columns > .setor-modern-lane-content:last-child {
+  margin-bottom: var(--sm-group-footer-height, 80px);
+}
+.setor-modern-lane-footer-grouped {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: calc((100% - (var(--sm-lane-columns) - 1) * var(--sm-board-gap, clamp(0.5rem, 1vw, 1.5rem))) / var(--sm-lane-columns));
+}
+.setor-modern-board[data-columns][data-grouped="1"] {
+  grid-template-columns: repeat(var(--sm-board-columns), minmax(130px, 1fr)) !important;
+  overflow-x: auto !important;
+  overflow-y: hidden;
+}
+.setor-modern-board[data-columns][data-spaced="1"] {
+  grid-template-columns: var(--sm-board-tracks) !important;
+  column-gap: 0 !important;
+  overflow-x: auto !important;
+  overflow-y: hidden;
 }
 .setor-modern-card {
   position: relative;
@@ -413,6 +510,17 @@
   animation-delay: calc(
     var(--card-index) * 55ms + var(--column-index) * 75ms + 180ms
   );
+}
+.setor-modern-card[data-launchable] {
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 120ms ease, border-color 120ms ease;
+}
+.setor-modern-card[data-launchable]:hover {
+  border-color: color-mix(in srgb, var(--sm-accent) 45%, transparent);
+}
+.setor-modern-card[data-launchable]:active {
+  transform: scale(0.985);
 }
 .setor-modern-card-motion:last-child .setor-modern-card {
   margin-bottom: 0;
@@ -1052,6 +1160,7 @@
   }
 
   .setor-modern-board[data-columns] {
+    --sm-board-gap: 0.2rem;
     display: grid !important;
     grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)) !important;
     grid-auto-rows: minmax(0, 1fr) !important;
@@ -1061,6 +1170,7 @@
   }
 
   .setor-modern-lane {
+    --sm-group-footer-height: 25px;
     flex: none;
     min-width: 0;
     max-width: none;
@@ -1171,6 +1281,10 @@
     display: none !important;
   }
 
+  .setor-modern-lane-footer.setor-modern-lane-footer-grouped {
+    display: block !important;
+  }
+
   .setor-modern-lane-header > div:first-child {
     display: flex !important;
     justify-content: center;
@@ -1193,9 +1307,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .setor-modern *,
-  .setor-modern *::before,
-  .setor-modern *::after {
+  .setor-modern:not([data-preview-motion]) *,
+  .setor-modern:not([data-preview-motion]) *::before,
+  .setor-modern:not([data-preview-motion]) *::after {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;

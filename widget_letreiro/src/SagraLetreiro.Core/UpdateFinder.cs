@@ -67,4 +67,35 @@ public static class UpdateFinder
             return false;
         }
     }
+
+    public readonly record struct SetupCandidate(string Path, string VersionText, Version Version);
+
+    /// <summary>Setups mais novos que <paramref name="current"/> na primeira pasta disponível, do mais novo ao mais antigo.</summary>
+    public static IReadOnlyList<SetupCandidate> FindNewerSetups(IEnumerable<string?> directories, Version current, int max = 5)
+    {
+        foreach (var directory in directories)
+        {
+            if (string.IsNullOrWhiteSpace(directory)) continue;
+            try
+            {
+                if (!Directory.Exists(directory)) continue;
+                var floor = Normalize(current);
+                var list = new List<SetupCandidate>();
+                foreach (var file in Directory.EnumerateFiles(directory, "SAGRA-Letreiro-Setup-*.exe"))
+                {
+                    var match = SetupName.Match(Path.GetFileName(file));
+                    if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var parsed)) continue;
+                    parsed = Normalize(parsed);
+                    if (parsed <= floor) continue;
+                    list.Add(new SetupCandidate(file, match.Groups[1].Value, parsed));
+                }
+                return list.OrderByDescending(item => item.Version).Take(Math.Max(1, max)).ToList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+        }
+        return [];
+    }
 }

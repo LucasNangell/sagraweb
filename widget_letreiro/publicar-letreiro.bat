@@ -46,6 +46,13 @@ if "!ULTIMO!"=="" (
 
 echo [OK] Ultima versao: !ULTIMO!  ^(v!ULTIMA_VER!^)
 
+if not exist "%ORIGEM%\!ULTIMO!.sig" (
+    echo [ERRO] Assinatura ausente: "%ORIGEM%\!ULTIMO!.sig"
+    echo        Os letreiros 3.x so instalam setups assinados. Rode installer\build.ps1.
+    pause
+    exit /b 1
+)
+
 echo.
 echo ===== Copiando =====
 set "COPIADOS=0"
@@ -76,6 +83,13 @@ if not exist "!DST!" (
 )
 echo Apagando setups antigos em "!DST!"
 del /f /q "!DST!\SAGRA-Letreiro-Setup-*.exe" 2>nul
+del /f /q "!DST!\SAGRA-Letreiro-Setup-*.exe.sig" 2>nul
+rem A assinatura vai antes do instalador: o letreiro nunca encontra o .exe sem o .sig.
+robocopy "!ORIGEM!" "!DST!" "!ARQ!.sig" /NFL /NDL /NJH /NJS /NP
+if errorlevel 8 (
+    echo [ERRO] robocopy da assinatura falhou para "!DST!"
+    exit /b 1
+)
 robocopy "!ORIGEM!" "!DST!" "!ARQ!" /J /MT:8 /NFL /NDL /NJH /NJS /NP
 if errorlevel 8 (
     echo [ERRO] robocopy falhou para "!DST!"

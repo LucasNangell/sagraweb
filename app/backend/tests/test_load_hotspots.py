@@ -293,14 +293,12 @@ class TestPcpQueueCache:
         assert sql.count("%s") == len(captured["params"])
 
 
-def test_letreiro_claim_sem_for_update():
-    import inspect
-
+def test_letreiro_sem_fila_de_jobs():
+    """A fila de comandos remotos foi removida: /jobs/pending é um stub sem acesso ao banco."""
     from routers import letreiro_routes
 
-    src = inspect.getsource(letreiro_routes._claim_pending_job)
-    assert "FOR UPDATE\n" not in src.split("def op")[1]
-    assert "WHERE Id = %s AND Status = %s" in src
+    assert not hasattr(letreiro_routes, "_claim_pending_job")
+    assert letreiro_routes.pending_job() == {"job": None, "pollIntervalSec": 120}
 
 
 class TestOsSearchRenderedResponse:

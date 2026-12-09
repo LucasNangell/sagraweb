@@ -61,11 +61,11 @@ _PUBLIC_GET_EXACT: Set[str] = {
     "/api/permissions/painel-scope",
 
     "/api/push/vapid-public-key",
-    "/api/letreiro/config",
+    # Letreiro: versões antigas do widget consultam a fila de comandos removida;
+    # a rota responde sempre sem trabalho e não acessa o banco.
     "/api/letreiro/jobs/pending",
-    "/api/letreiro/settings",
-    "/api/letreiro/painel-presets",
-    "/api/letreiro/sounds",
+    # Situação do dispositivo: a rota valida o token do próprio widget.
+    "/api/letreiro/dispositivos/status",
 
 
     "/openapi.json",
@@ -102,12 +102,11 @@ _PUBLIC_POST_EXACT: Set[str] = {
     "/api/auth/cliente/activate",
 
     "/api/auth/cliente/logout",
-    "/api/letreiro/heartbeat",
+    # Pedido de token do Letreiro: a rota exige rede interna e o cliente do widget.
+    "/api/letreiro/dispositivos/registro",
 
 }
 
-_LETREIRO_JOB_RESULT_RE = re.compile(r"^/api/letreiro/jobs/\d+/result$")
-_LETREIRO_SOUND_FILE_RE = re.compile(r"^/api/letreiro/sounds/[A-Za-z0-9_-]+$")
 
 
 _PUBLIC_PREFIXES: Tuple[str, ...] = (
@@ -260,14 +259,6 @@ def _is_public_api(path: str, method: str) -> bool:
 
         return True
 
-    if method == "POST" and _LETREIRO_JOB_RESULT_RE.match(path):
-
-        return True
-
-    if method == "GET" and _LETREIRO_SOUND_FILE_RE.match(path):
-
-        return True
-
     return any(path.startswith(prefix) for prefix in _PUBLIC_PREFIXES)
 
 
@@ -318,6 +309,57 @@ def _forbidden(detail: str, code: str | None = None) -> JSONResponse:
     if code:
         content["code"] = code
     return JSONResponse(status_code=403, content=content)
+
+
+LETREIRO_DEVICE_INVALID = "letreiro_dispositivo_invalido"
+LETREIRO_DEVICE_PENDING = "letreiro_dispositivo_pendente"
+
+
+async def _dispatch_letreiro_device(request: Request, call_next, api_path: str, method: str, token: str):
+    """Requisição autenticada pelo token por instalação do Letreiro."""
+    import time
+
+    from security.letreiro_devices import STATUS_PENDING, find_device, touch_device
+    from security.letreiro_service import (
+        AUTH_MODE_LETREIRO,
+        is_letreiro_api_route,
+        is_letreiro_widget_route,
+        letreiro_service_permissions,
+        letreiro_service_pontos,
+    )
+    from security.public_access import is_local_login_request
+    from security.session_auth import SessionData
+
+    client_ip = resolve_client_ip(request)
+    if not is_local_login_request(request, client_ip):
+        logger.warning("Letreiro: token de dispositivo fora da rede interna ip=%s path=%s", client_ip, api_path)
+        return _forbidden("O token do Letreiro só vale na rede interna.", LETREIRO_DEVICE_INVALID)
+    if not (is_letreiro_api_route(api_path, method) or is_letreiro_widget_route(api_path, method)):
+        return _forbidden("O token do Letreiro não dá acesso a esta função.")
+    device = find_device(token)
+    if device is None or not device.approved:
+        pending = device is not None and device.status == STATUS_PENDING
+        return JSONResponse(
+            status_code=401,
+            content={
+                "detail": "Dispositivo do Letreiro aguardando aprovação."
+                if pending
+                else "Dispositivo do Letreiro não reconhecido ou revogado.",
+                "code": LETREIRO_DEVICE_PENDING if pending else LETREIRO_DEVICE_INVALID,
+            },
+        )
+    pontos = sorted(letreiro_service_pontos())
+    request.state.sagra_session = SessionData(
+        ponto=pontos[0] if pontos else 0,
+        nome="Letreiro",
+        ip=client_ip,
+        iat=int(time.time()),
+        auth_mode=AUTH_MODE_LETREIRO,
+    )
+    request.state.sagra_permissions = letreiro_service_permissions(client_ip)
+    request.state.letreiro_device = device
+    touch_device(device, client_ip)
+    return await call_next(request)
 
 
 def _maybe_refresh_session(response, session) -> None:
@@ -430,6 +472,12 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
 
 
 
+        from security.letreiro_devices import DEVICE_TOKEN_HEADER
+
+        device_token = request.headers.get(DEVICE_TOKEN_HEADER)
+        if device_token is not None:
+            return await _dispatch_letreiro_device(request, call_next, api_path, method, device_token)
+
         from security.painel_access import (
             allow_painel_anonymous_api,
         )
@@ -501,8 +549,10 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
 
         from security.letreiro_service import (
             AUTH_MODE_LETREIRO,
+            is_letreiro_admin_ponto,
             is_letreiro_api_route,
             is_letreiro_session,
+            is_letreiro_widget_route,
             letreiro_service_permissions,
         )
 
@@ -550,15 +600,17 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
         )
 
         if api_path == "/api/letreiro" or api_path.startswith("/api/letreiro/"):
-            from routers.letreiro_routes import is_letreiro_admin
-
-            # As rotas públicas do widget já passaram pela lista de método e caminho.
+            # A sessão de serviço do widget alcança só as rotas do próprio widget.
+            # O restante é administração e exige a conta humana do administrador.
+            widget_call = is_letreiro_session(session) and is_letreiro_widget_route(api_path, method)
             staff_modes = (AUTH_MODE_LOCAL, AUTH_MODE_LOCAL_PASSWORD, AUTH_MODE_PASSWORD)
-            if session.auth_mode not in staff_modes or not is_letreiro_admin(f"p_{session.ponto}"):
+            if not widget_call and (
+                session.auth_mode not in staff_modes or not is_letreiro_admin_ponto(session.ponto)
+            ):
                 return _forbidden("Acesso restrito ao administrador do letreiro.")
 
         if is_letreiro_session(session):
-            if not is_letreiro_api_route(api_path, method):
+            if not (is_letreiro_api_route(api_path, method) or is_letreiro_widget_route(api_path, method)):
                 logger.warning("API 403: sessão do Letreiro fora do escopo ip=%s path=%s", client_ip, path)
                 return _forbidden("A sessão do Letreiro não dá acesso a esta função.")
             if not staff_account_is_active(session.ponto):

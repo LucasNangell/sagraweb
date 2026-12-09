@@ -1,14 +1,12 @@
 """Rotas e schema do letreiro remoto."""
 from datetime import datetime, timedelta
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from letreiro_schema import (
-    CREATE_TAB_LETREIRO_AJUSTE,
-    CREATE_TAB_LETREIRO_COMANDO,
-    CREATE_TAB_LETREIRO_COMANDO_JOB,
     CREATE_TAB_LETREIRO_CONFIG,
+    CREATE_TAB_LETREIRO_DISPOSITIVO,
     CREATE_TAB_LETREIRO_GRUPO,
     CREATE_TAB_LETREIRO_GRUPO_MEMBRO,
     CREATE_TAB_LETREIRO_INSTANCIA,
@@ -17,11 +15,24 @@ from letreiro_schema import (
     needs_host_user_primary,
 )
 from routers import letreiro_routes
-from routers.letreiro_routes import extract_command_vars, is_letreiro_admin, render_command_content
+from security.session_auth import SessionData
+
+# Nos testes das rotas o middleware não roda: este cabeçalho de teste simula a sessão
+# que o middleware já teria validado (ponto do usuário autenticado).
+ADMIN = {"X-Test-Ponto": "918713"}
+OTHER = {"X-Test-Ponto": "50001"}
 
 
 def _client():
     app = FastAPI()
+
+    @app.middleware("http")
+    async def fake_session(request: Request, call_next):
+        ponto = request.headers.get("X-Test-Ponto")
+        if ponto:
+            request.state.sagra_session = SessionData(int(ponto), "Teste", "10.0.0.1", 0, "local")
+        return await call_next(request)
+
     app.include_router(letreiro_routes.router)
     return TestClient(app)
 
@@ -33,12 +44,8 @@ def test_schema_sql_creates_letreiro_tables():
     assert "Setor VARCHAR(128) NOT NULL DEFAULT ''" in CREATE_TAB_LETREIRO_INSTANCIA
     assert "CREATE TABLE IF NOT EXISTS tabLetreiroConfig" in CREATE_TAB_LETREIRO_CONFIG
     assert "Payload JSON NOT NULL" in CREATE_TAB_LETREIRO_CONFIG
-    assert "CREATE TABLE IF NOT EXISTS tabLetreiroComando" in CREATE_TAB_LETREIRO_COMANDO
-    assert "UNIQUE KEY uk_letreiro_comando_nome" in CREATE_TAB_LETREIRO_COMANDO
-    assert "CREATE TABLE IF NOT EXISTS tabLetreiroComandoJob" in CREATE_TAB_LETREIRO_COMANDO_JOB
-    assert "idx_letreiro_job_claim" in CREATE_TAB_LETREIRO_COMANDO_JOB
-    assert "CREATE TABLE IF NOT EXISTS tabLetreiroAjuste" in CREATE_TAB_LETREIRO_AJUSTE
-    assert "CommandPollIntervalSec" in CREATE_TAB_LETREIRO_AJUSTE
+    assert "CREATE TABLE IF NOT EXISTS tabLetreiroDispositivo" in CREATE_TAB_LETREIRO_DISPOSITIVO
+    assert "UNIQUE KEY uk_letreiro_dispositivo_token (TokenHash)" in CREATE_TAB_LETREIRO_DISPOSITIVO
     assert "CREATE TABLE IF NOT EXISTS tabLetreiroGrupo" in CREATE_TAB_LETREIRO_GRUPO
     assert "UNIQUE KEY uk_letreiro_grupo_nome" in CREATE_TAB_LETREIRO_GRUPO
     assert "CREATE TABLE IF NOT EXISTS tabLetreiroGrupoMembro" in CREATE_TAB_LETREIRO_GRUPO_MEMBRO
@@ -59,14 +66,6 @@ def test_host_user_primary_needed_when_host_only():
             ("idx_letreiro_instancia_seen", ("LastSeen",), 1),
         ]
     ) == ["uk_host"]
-
-
-def test_admin_sam_accepts_domain_prefix():
-    assert is_letreiro_admin("P_918713")
-    assert is_letreiro_admin(r"REDECAMARA\P_918713")
-    assert is_letreiro_admin("redecamara/p_918713")
-    assert not is_letreiro_admin("outro")
-    assert not is_letreiro_admin("")
 
 
 def test_heartbeat_upserts_instance(monkeypatch):
@@ -102,11 +101,16 @@ def test_get_config_returns_payload(monkeypatch):
     monkeypatch.setattr(
         letreiro_routes.db,
         "execute_query",
-        lambda sql, params=None: [{"Payload": '{"ponto":"9"}', "UpdatedAt": None, "UpdatedBy": "P_918713"}],
+        lambda sql, params=None: [{
+            "Payload": '{"ponto":"9","apiBaseUrl":"https://evil","password":"x","board":{"sector":"SEFOC"}}',
+            "UpdatedAt": None,
+            "UpdatedBy": "p_918713",
+        }],
     )
     response = _client().get("/api/letreiro/config", params={"host": "PC1", "user": "fulano"})
     assert response.status_code == 200
-    assert response.json()["payload"] == {"ponto": "9"}
+    # Conexão e credenciais salvas por versões antigas nunca chegam ao widget.
+    assert response.json()["payload"] == {"board": {"sector": "SEFOC"}}
 
 
 def test_get_config_empty(monkeypatch):
@@ -119,7 +123,7 @@ def test_get_config_empty(monkeypatch):
 def test_instances_forbidden_for_non_admin():
     response = _client().get(
         "/api/letreiro/instances",
-        headers={"X-Letreiro-Windows-User": "outro"},
+        headers=OTHER,
     )
     assert response.status_code == 403
 
@@ -149,7 +153,7 @@ def test_instances_lists_online(monkeypatch):
     )
     response = _client().get(
         "/api/letreiro/instances",
-        headers={"X-Letreiro-Windows-User": r"REDECAMARA\P_918713"},
+        headers=ADMIN,
     )
     assert response.status_code == 200
     items = response.json()["instances"]
@@ -188,7 +192,7 @@ def test_instances_lists_two_users_on_same_host(monkeypatch):
     )
     response = _client().get(
         "/api/letreiro/instances",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
+        headers=ADMIN,
     )
     assert response.status_code == 200
     items = response.json()["instances"]
@@ -231,7 +235,7 @@ def test_instances_online_is_per_user_not_host(monkeypatch):
     )
     response = _client().get(
         "/api/letreiro/instances",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
+        headers=ADMIN,
     )
     assert response.status_code == 200
     items = {row["windowsUser"]: row["online"] for row in response.json()["instances"]}
@@ -341,7 +345,7 @@ def test_put_config_apply_to_all(monkeypatch):
     monkeypatch.setattr(letreiro_routes.db, "execute_query", fake_exec)
     response = _client().put(
         "/api/letreiro/config",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
+        headers=ADMIN,
         json={"windowsUser": "P_918713", "applyToAll": True, "payload": {"ponto": "7"}},
     )
     assert response.status_code == 200
@@ -371,7 +375,7 @@ def test_put_config_one_user_does_not_touch_others(monkeypatch):
     }
     response = _client().put(
         "/api/letreiro/config",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
+        headers=ADMIN,
         json={
             "windowsUser": "P_918713",
             "applyToAll": False,
@@ -413,7 +417,7 @@ def test_put_instance_profile_updates_nome_setor(monkeypatch):
     monkeypatch.setattr(letreiro_routes.db, "execute_query", fake_exec)
     response = _client().put(
         "/api/letreiro/instances",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
+        headers=ADMIN,
         json={
             "windowsUser": "P_918713",
             "hostName": "PC1",
@@ -428,121 +432,10 @@ def test_put_instance_profile_updates_nome_setor(monkeypatch):
     assert updates[0][1] == ("Ana Silva", "SEFOC", "PC1", r"REDECAMARA\fulano")
 
 
-def test_commands_forbidden_for_non_admin():
-    response = _client().get(
-        "/api/letreiro/commands",
-        headers={"X-Letreiro-Windows-User": "outro"},
-    )
-    assert response.status_code == 403
-
-
-def test_create_command_inserts_catalog(monkeypatch):
-    calls = []
-
-    def fake_tx(ops):
-        class Cursor:
-            lastrowid = 11
-
-            def execute(self, sql, params=None):
-                calls.append((sql, params))
-
-        return [ops[0](Cursor())]
-
-    monkeypatch.setattr(letreiro_routes.db, "execute_transaction", fake_tx)
-    response = _client().post(
-        "/api/letreiro/commands",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
-        json={
-            "windowsUser": "P_918713",
-            "name": "ping",
-            "kind": "bat",
-            "content": "@echo hi",
-            "timeoutSec": 30,
-        },
-    )
-    assert response.status_code == 200
-    assert response.json()["id"] == 11
-    assert calls[0][1][0] == "ping"
-    assert calls[0][1][1] == "bat"
-
-
-def test_run_command_queues_selected_and_online(monkeypatch):
-    calls = []
-    now = datetime.now()
-
-    def fake_exec(sql, params=None):
-        calls.append((sql, params))
-        if "FROM tabLetreiroComando" in sql and "INSERT" not in sql:
-            return [{"Id": 3, "Nome": "ping", "Tipo": "bat", "Conteudo": "@echo hi", "TimeoutSec": 60}]
-        if "FROM tabLetreiroInstancia" in sql:
-            return [
-                {"HostName": "PC1", "WindowsUser": "a", "LastSeen": now},
-                {"HostName": "PC2", "WindowsUser": "b", "LastSeen": now - timedelta(minutes=10)},
-            ]
-        return []
-
-    monkeypatch.setattr(letreiro_routes.db, "execute_query", fake_exec)
-    response = _client().post(
-        "/api/letreiro/commands/3/run",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
-        json={
-            "windowsUser": "P_918713",
-            "allOnline": True,
-            "targets": [{"hostName": "PC9", "windowsUser": "c"}],
-        },
-    )
-    assert response.status_code == 200
-    assert response.json()["queued"] == 2
-    inserts = [c for c in calls if "INSERT INTO tabLetreiroComandoJob" in c[0]]
-    hosts = {c[1][5] for c in inserts}
-    assert hosts == {"PC9", "PC1"}
-
-
-def test_adhoc_run_forbidden():
-    response = _client().post(
-        "/api/letreiro/jobs/run",
-        json={
-            "windowsUser": "outro",
-            "kind": "bat",
-            "content": "dir",
-            "targets": [{"hostName": "PC1", "windowsUser": "a"}],
-        },
-    )
-    assert response.status_code == 403
-
-
-def test_adhoc_run_queues_without_catalog(monkeypatch):
-    calls = []
-
-    def fake_exec(sql, params=None):
-        calls.append((sql, params))
-        return []
-
-    monkeypatch.setattr(letreiro_routes.db, "execute_query", fake_exec)
-    response = _client().post(
-        "/api/letreiro/jobs/run",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
-        json={
-            "windowsUser": "P_918713",
-            "kind": "bat",
-            "content": "ipconfig /all",
-            "name": "terminal",
-            "targets": [{"hostName": "PC1", "windowsUser": "a"}],
-        },
-    )
-    assert response.status_code == 200
-    assert response.json()["queued"] == 1
-    inserts = [c for c in calls if "INSERT INTO tabLetreiroComandoJob" in c[0]]
-    assert inserts[0][1][0] is None
-    assert inserts[0][1][1] == "terminal"
-    assert inserts[0][1][2] == "bat"
-    assert inserts[0][1][3] == "ipconfig /all"
-
-
 def test_groups_forbidden_for_non_admin():
     response = _client().get(
         "/api/letreiro/groups",
-        headers={"X-Letreiro-Windows-User": "outro"},
+        headers=OTHER,
     )
     assert response.status_code == 403
 
@@ -595,7 +488,7 @@ def test_create_and_list_groups(monkeypatch):
 
     create = _client().post(
         "/api/letreiro/groups",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
+        headers=ADMIN,
         json={
             "windowsUser": "P_918713",
             "name": "SEFOC",
@@ -612,7 +505,7 @@ def test_create_and_list_groups(monkeypatch):
 
     listed = _client().get(
         "/api/letreiro/groups",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
+        headers=ADMIN,
     )
     assert listed.status_code == 200
     groups = listed.json()["groups"]
@@ -643,7 +536,7 @@ def test_member_can_belong_to_multiple_groups(monkeypatch):
     monkeypatch.setattr(letreiro_routes.db, "execute_query", fake_exec)
     response = _client().get(
         "/api/letreiro/groups",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
+        headers=ADMIN,
     )
     assert response.status_code == 200
     groups = {row["name"]: row["members"] for row in response.json()["groups"]}
@@ -690,7 +583,7 @@ def test_update_and_delete_group(monkeypatch):
 
     updated = _client().put(
         "/api/letreiro/groups/5",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
+        headers=ADMIN,
         json={
             "windowsUser": "P_918713",
             "name": "Novo",
@@ -703,87 +596,19 @@ def test_update_and_delete_group(monkeypatch):
 
     deleted = _client().delete(
         "/api/letreiro/groups/5",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
+        headers=ADMIN,
         params={"windowsUser": "P_918713"},
     )
     assert deleted.status_code == 200
     assert any("DELETE FROM tabLetreiroGrupo WHERE Id" in c[0] for c in calls)
 
 
-def test_run_command_expands_group_ids(monkeypatch):
-    calls = []
-
-    def fake_exec(sql, params=None):
-        calls.append((sql, params))
-        if "FROM tabLetreiroComando" in sql and "INSERT" not in sql:
-            return [{"Id": 3, "Nome": "ping", "Tipo": "bat", "Conteudo": "@echo hi", "TimeoutSec": 60}]
-        if "FROM tabLetreiroGrupoMembro" in sql:
-            gid = int(params[0])
-            if gid == 1:
-                return [
-                    {"HostName": "PC1", "WindowsUser": "ana"},
-                    {"HostName": "PC2", "WindowsUser": "bruno"},
-                ]
-            if gid == 2:
-                return [
-                    {"HostName": "PC1", "WindowsUser": "ana"},
-                    {"HostName": "PC3", "WindowsUser": "carlos"},
-                ]
-            return []
-        if "FROM tabLetreiroGrupo" in sql and "WHERE Id" in sql:
-            return [{
-                "Id": int(params[0]),
-                "Nome": "G",
-                "CreatedBy": "",
-                "UpdatedBy": "",
-                "CreatedAt": None,
-                "UpdatedAt": None,
-            }]
-        return []
-
-    monkeypatch.setattr(letreiro_routes.db, "execute_query", fake_exec)
-    response = _client().post(
-        "/api/letreiro/commands/3/run",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
-        json={
-            "windowsUser": "P_918713",
-            "groupIds": [1, 2],
-            "targets": [{"hostName": "PC2", "windowsUser": "bruno"}],
-        },
-    )
-    assert response.status_code == 200
-    assert response.json()["queued"] == 3
-    inserts = [c for c in calls if "INSERT INTO tabLetreiroComandoJob" in c[0]]
-    hosts = {(c[1][5], c[1][6]) for c in inserts}
-    assert hosts == {("PC1", "ana"), ("PC2", "bruno"), ("PC3", "carlos")}
-
-
-def test_dynamic_group_expands_online_sessions_and_keeps_legacy_members(monkeypatch):
-    now = datetime.now()
-    monkeypatch.setattr(letreiro_routes, "_load_group", lambda group_id: {})
-    monkeypatch.setattr(letreiro_routes, "_list_group_members", lambda group_id: [
-        {"hostName": "PC1", "windowsUser": ""},
-        {"hostName": "", "windowsUser": "ANA"},
-        {"hostName": "PC4", "windowsUser": "legacy"},
-    ])
-    monkeypatch.setattr(letreiro_routes.db, "execute_query", lambda *args: [
-        {"HostName": "pc1", "WindowsUser": "bruno", "LastSeen": now},
-        {"HostName": "PC2", "WindowsUser": r"DOM\ana", "LastSeen": now},
-        {"HostName": "PC1", "WindowsUser": "old", "LastSeen": now - timedelta(days=1)},
-        {"HostName": "PC3", "WindowsUser": "carlos", "LastSeen": now},
-    ])
-    body = letreiro_routes.CommandRunBody(windowsUser="admin", groupIds=[1])
-    assert set(letreiro_routes._collect_run_targets(body)) == {
-        ("pc1", "bruno"), ("PC2", r"DOM\ana"), ("PC4", "legacy"),
-    }
-
-
 def test_group_members_deduplicate_computer_and_username_independently():
     members = [
-        letreiro_routes.JobTarget(hostName="PC1", windowsUser=""),
-        letreiro_routes.JobTarget(hostName="pc1", windowsUser=""),
-        letreiro_routes.JobTarget(hostName="", windowsUser=r"DOM\ANA"),
-        letreiro_routes.JobTarget(hostName="", windowsUser="ana"),
+        letreiro_routes.StationMember(hostName="PC1", windowsUser=""),
+        letreiro_routes.StationMember(hostName="pc1", windowsUser=""),
+        letreiro_routes.StationMember(hostName="", windowsUser=r"DOM\ANA"),
+        letreiro_routes.StationMember(hostName="", windowsUser="ana"),
     ]
     assert letreiro_routes._normalize_members(members) == [("PC1", ""), ("", r"DOM\ANA")]
 
@@ -795,7 +620,7 @@ def test_user_profile_follows_username_between_computers(monkeypatch):
         {"HostName": "PC1", "WindowsUser": "bruno", "Nome": "Bruno", "LastSeen": datetime.now()},
     ]
     monkeypatch.setattr(letreiro_routes.db, "execute_query", lambda *args: rows)
-    items = letreiro_routes.list_instances(x_letreiro_windows_user="P_918713")["instances"]
+    items = letreiro_routes.list_instances(_actor="p_918713")["instances"]
     assert [(item["nome"], item["setor"]) for item in items] == [("Ana", "SEFOC"), ("Ana", "SEFOC"), ("Bruno", "")]
 
 
@@ -814,363 +639,8 @@ def test_save_user_profile_updates_all_computers_in_one_transaction(monkeypatch)
 
     monkeypatch.setattr(letreiro_routes.db, "execute_transaction", lambda operations: [op(Cursor()) for op in operations])
     body = letreiro_routes.InstanceProfilePut(windowsUser="", hostName="PC1", targetUser=r"DOM\ana", nome="Ana", setor="SEFOC", byUser=True)
-    assert letreiro_routes.put_instance_profile(body, x_letreiro_windows_user="P_918713") == {"status": "ok"}
+    assert letreiro_routes.put_instance_profile(body, _actor="p_918713") == {"status": "ok"}
     assert updates == [("Ana", "SEFOC", "PC1", r"DOM\ana"), ("Ana", "SEFOC", "PC2", "ANA")]
-
-
-def test_extract_command_vars_keeps_order_and_unique():
-    assert extract_command_vars("ping {{host}} -n {{count}} && ping {{host}}") == ["host", "count"]
-    assert extract_command_vars("echo ok") == []
-    assert extract_command_vars("{{ nome }}") == ["nome"]
-
-
-def test_render_command_content_fills_and_reports_missing():
-    rendered, missing = render_command_content("ping {{host}} -n {{count}}", {"host": "pc1", "count": "2"})
-    assert missing == []
-    assert rendered == "ping pc1 -n 2"
-    _, missing = render_command_content("ping {{host}}", {})
-    assert missing == ["host"]
-
-
-def test_run_command_substitutes_variables(monkeypatch):
-    calls = []
-
-    def fake_exec(sql, params=None):
-        calls.append((sql, params))
-        if "FROM tabLetreiroComando" in sql and "INSERT" not in sql:
-            return [{
-                "Id": 3,
-                "Nome": "ping",
-                "Tipo": "bat",
-                "Conteudo": "ping {{host}} -n {{count}}",
-                "TimeoutSec": 60,
-            }]
-        return []
-
-    monkeypatch.setattr(letreiro_routes.db, "execute_query", fake_exec)
-    response = _client().post(
-        "/api/letreiro/commands/3/run",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
-        json={
-            "windowsUser": "P_918713",
-            "variables": {"host": "pc-alvo", "count": "4"},
-            "targets": [{"hostName": "PC1", "windowsUser": "a"}],
-        },
-    )
-    assert response.status_code == 200
-    inserts = [c for c in calls if "INSERT INTO tabLetreiroComandoJob" in c[0]]
-    assert inserts[0][1][3] == "ping pc-alvo -n 4"
-
-
-def test_run_command_requires_variables(monkeypatch):
-    monkeypatch.setattr(
-        letreiro_routes.db,
-        "execute_query",
-        lambda sql, params=None: [{
-            "Id": 3,
-            "Nome": "ping",
-            "Tipo": "bat",
-            "Conteudo": "ping {{host}}",
-            "TimeoutSec": 60,
-        }] if "FROM tabLetreiroComando" in sql else [],
-    )
-    response = _client().post(
-        "/api/letreiro/commands/3/run",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
-        json={
-            "windowsUser": "P_918713",
-            "targets": [{"hostName": "PC1", "windowsUser": "a"}],
-        },
-    )
-    assert response.status_code == 400
-    assert "host" in response.json()["detail"]
-
-
-def test_pending_job_expires_stale_running(monkeypatch):
-    calls = []
-
-    def fake_exec(sql, params=None):
-        calls.append((sql, params))
-        if "CommandPollIntervalSec" in sql:
-            return [{"CommandPollIntervalSec": 7}]
-        return []
-
-    def fake_tx(ops):
-        return [None]
-
-    monkeypatch.setattr(letreiro_routes.db, "execute_query", fake_exec)
-    monkeypatch.setattr(letreiro_routes.db, "execute_transaction", fake_tx)
-    response = _client().get("/api/letreiro/jobs/pending", params={"host": "PC1", "user": "fulano"})
-    assert response.status_code == 200
-    expire = [c for c in calls if "UPDATE tabLetreiroComandoJob" in c[0] and "TIMESTAMPDIFF" in c[0]]
-    assert expire
-    assert expire[0][1][0] == "timeout"
-
-
-def test_pending_job_claims_running(monkeypatch):
-    def fake_tx(ops):
-        class Cursor:
-            rowcount = 1
-
-            def execute(self, sql, params=None):
-                return None
-
-            def fetchall(self):
-                return [{
-                    "Id": 9,
-                    "ComandoId": 3,
-                    "Nome": "ping",
-                    "Tipo": "bat",
-                    "Conteudo": "@echo hi",
-                    "TimeoutSec": 60,
-                    "HostName": "PC1",
-                    "WindowsUser": "fulano",
-                }]
-
-        return [ops[0](Cursor())]
-
-    monkeypatch.setattr(letreiro_routes.db, "execute_transaction", fake_tx)
-    monkeypatch.setattr(
-        letreiro_routes.db,
-        "execute_query",
-        lambda *a, **k: [{"CommandPollIntervalSec": 7}],
-    )
-    response = _client().get("/api/letreiro/jobs/pending", params={"host": "PC1", "user": "fulano"})
-    assert response.status_code == 200
-    body = response.json()
-    assert body["job"]["id"] == 9
-    assert body["job"]["content"] == "@echo hi"
-    assert body["pollIntervalSec"] == 7
-
-
-def test_enqueue_offline_target_stays_pending(monkeypatch):
-    calls = []
-
-    def fake_exec(sql, params=None):
-        calls.append((sql, params))
-        if "FROM tabLetreiroComando" in sql and "INSERT" not in sql:
-            return [{"Id": 3, "Nome": "ping", "Tipo": "bat", "Conteudo": "@echo hi", "TimeoutSec": 60}]
-        if "FROM tabLetreiroInstancia" in sql:
-            return [{"HostName": "PC-OFF", "WindowsUser": r"REDECAMARA\ana"}]
-        return []
-
-    monkeypatch.setattr(letreiro_routes.db, "execute_query", fake_exec)
-    response = _client().post(
-        "/api/letreiro/commands/3/run",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
-        json={
-            "windowsUser": "P_918713",
-            "targets": [{"hostName": "pc-off", "windowsUser": "ana"}],
-        },
-    )
-    assert response.status_code == 200
-    assert response.json()["queued"] == 1
-    inserts = [c for c in calls if "INSERT INTO tabLetreiroComandoJob" in c[0]]
-    assert inserts[0][1][5] == "PC-OFF"
-    assert inserts[0][1][6] == r"REDECAMARA\ana"
-    assert inserts[0][1][7] == "pending"
-
-
-def test_pending_job_claims_with_domain_user_format(monkeypatch):
-    claimed = {}
-
-    def fake_tx(ops):
-        class Cursor:
-            rowcount = 1
-
-            def execute(self, sql, params=None):
-                if "UPDATE tabLetreiroComandoJob" in sql and "StartedAt" in sql:
-                    claimed["id"] = params[1]
-
-            def fetchall(self):
-                return [
-                    {
-                        "Id": 21,
-                        "ComandoId": 3,
-                        "Nome": "ping",
-                        "Tipo": "bat",
-                        "Conteudo": "@echo hi",
-                        "TimeoutSec": 60,
-                        "HostName": "PC1",
-                        "WindowsUser": "fulano",
-                    },
-                    {
-                        "Id": 22,
-                        "ComandoId": 3,
-                        "Nome": "other",
-                        "Tipo": "bat",
-                        "Conteudo": "@echo no",
-                        "TimeoutSec": 60,
-                        "HostName": "PC1",
-                        "WindowsUser": "outro",
-                    },
-                ]
-
-        return [ops[0](Cursor())]
-
-    monkeypatch.setattr(letreiro_routes.db, "execute_transaction", fake_tx)
-    monkeypatch.setattr(
-        letreiro_routes.db,
-        "execute_query",
-        lambda *a, **k: [{"CommandPollIntervalSec": 10}],
-    )
-    response = _client().get(
-        "/api/letreiro/jobs/pending",
-        params={"host": "pc1", "user": r"REDECAMARA\fulano"},
-    )
-    assert response.status_code == 200
-    assert response.json()["job"]["id"] == 21
-    assert claimed["id"] == 21
-
-
-def test_job_result_accepts_sam_domain_mismatch(monkeypatch):
-    calls = []
-
-    def fake_exec(sql, params=None):
-        calls.append((sql, params))
-        if "FROM tabLetreiroComandoJob" in sql and "UPDATE" not in sql:
-            return [{
-                "Id": 9,
-                "HostName": "PC1",
-                "WindowsUser": "fulano",
-                "Status": "running",
-                "Nome": "ping",
-            }]
-        return []
-
-    monkeypatch.setattr(letreiro_routes.db, "execute_query", fake_exec)
-    response = _client().post(
-        "/api/letreiro/jobs/9/result",
-        json={
-            "hostName": "pc1",
-            "windowsUser": r"REDECAMARA\Fulano",
-            "exitCode": 0,
-            "stdout": "ok",
-        },
-    )
-    assert response.status_code == 200
-    updates = [c for c in calls if c[0].strip().startswith("UPDATE")]
-    assert updates
-    assert updates[0][1][0] == "ok"
-
-
-def test_settings_put_forbidden():
-    response = _client().put(
-        "/api/letreiro/settings",
-        json={"windowsUser": "outro", "commandPollIntervalSec": 5},
-    )
-    assert response.status_code == 403
-
-
-def test_settings_put_clamps_interval(monkeypatch):
-    calls = []
-
-    def fake_exec(sql, params=None):
-        calls.append((sql, params))
-        return []
-
-    monkeypatch.setattr(letreiro_routes.db, "execute_query", fake_exec)
-    response = _client().put(
-        "/api/letreiro/settings",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
-        json={"windowsUser": "P_918713", "commandPollIntervalSec": 999},
-    )
-    assert response.status_code == 200
-    assert response.json()["commandPollIntervalSec"] == 120
-    assert calls[0][1][0] == 120
-
-
-def test_settings_get_returns_interval(monkeypatch):
-    monkeypatch.setattr(
-        letreiro_routes.db,
-        "execute_query",
-        lambda *a, **k: [{"CommandPollIntervalSec": 3}],
-    )
-    response = _client().get("/api/letreiro/settings")
-    assert response.status_code == 200
-    assert response.json()["commandPollIntervalSec"] == 3
-
-
-def test_clear_jobs_forbidden():
-    response = _client().delete("/api/letreiro/jobs", params={"windowsUser": "outro"})
-    assert response.status_code == 403
-
-
-def test_clear_jobs_deletes_history(monkeypatch):
-    calls = []
-
-    def fake_exec(sql, params=None):
-        calls.append((sql, params))
-        return []
-
-    monkeypatch.setattr(letreiro_routes.db, "execute_query", fake_exec)
-    response = _client().delete(
-        "/api/letreiro/jobs",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
-    )
-    assert response.status_code == 200
-    assert response.json()["status"] == "ok"
-    assert any("DELETE FROM tabLetreiroComandoJob" in sql for sql, _ in calls)
-
-
-def test_job_result_rejects_wrong_host(monkeypatch):
-    monkeypatch.setattr(
-        letreiro_routes.db,
-        "execute_query",
-        lambda *a, **k: [{"Id": 9, "HostName": "PC1", "WindowsUser": "fulano", "Status": "running"}],
-    )
-    response = _client().post(
-        "/api/letreiro/jobs/9/result",
-        json={"hostName": "OUTRO", "windowsUser": "fulano", "exitCode": 0, "stdout": "ok"},
-    )
-    assert response.status_code == 403
-
-
-def test_job_result_snapshot_independent_of_catalog(monkeypatch):
-    calls = []
-
-    def fake_exec(sql, params=None):
-        calls.append((sql, params))
-        if sql.strip().startswith("SELECT"):
-            return [{"Id": 9, "HostName": "PC1", "WindowsUser": "fulano", "Status": "running"}]
-        return []
-
-    monkeypatch.setattr(letreiro_routes.db, "execute_query", fake_exec)
-    response = _client().post(
-        "/api/letreiro/jobs/9/result",
-        json={
-            "hostName": "PC1",
-            "windowsUser": "fulano",
-            "exitCode": 0,
-            "stdout": "ok",
-            "stderr": "",
-            "timedOut": False,
-        },
-    )
-    assert response.status_code == 200
-    updates = [c for c in calls if c[0].strip().startswith("UPDATE")]
-    assert updates
-    assert updates[0][1][0] == "ok"
-    assert updates[0][1][2] == "ok"
-
-
-def test_screenshot_result_is_admin_only_and_allows_larger_output(monkeypatch):
-    calls = []
-    image = "x" * 100_000
-    def fake_exec(sql, params=None):
-        calls.append((sql, params))
-        if sql.strip().startswith("SELECT"):
-            return [{"Id": 9, "HostName": "PC1", "WindowsUser": "fulano", "Status": "running", "Nome": "sagra-desktop/screenshot-hq/123", "Stdout": image}]
-        return []
-    monkeypatch.setattr(letreiro_routes.db, "execute_query", fake_exec)
-    assert _client().get("/api/letreiro/jobs/9/result").status_code == 403
-    headers = {"X-Letreiro-Windows-User": "P_918713"}
-    response = _client().get("/api/letreiro/jobs/9/result", headers=headers)
-    assert response.status_code == 200 and response.json()["stdout"] == image
-    response = _client().post("/api/letreiro/jobs/9/result", json={"hostName": "PC1", "windowsUser": "fulano", "exitCode": 0, "stdout": image})
-    assert response.status_code == 200
-    assert [params for sql, params in calls if sql.strip().startswith("UPDATE")][-1][2] == image
-    assert len(letreiro_routes._clip_output(image)) < len(image)
 
 
 def test_list_sounds_empty(tmp_path, monkeypatch):
@@ -1187,7 +657,7 @@ def test_upload_sound_requires_admin(tmp_path, monkeypatch):
     payload = b"ID3" + b"\x00" * 64
     response = _client().post(
         "/api/letreiro/sounds",
-        headers={"X-Letreiro-Windows-User": "outro"},
+        headers=OTHER,
         json={"filename": "beep.mp3", "contentBase64": base64.b64encode(payload).decode("ascii")},
     )
     assert response.status_code == 403
@@ -1200,7 +670,7 @@ def test_upload_get_delete_sound(tmp_path, monkeypatch):
     payload = b"ID3" + b"\x00" * 200
     response = _client().post(
         "/api/letreiro/sounds",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
+        headers=ADMIN,
         json={"filename": "alerta.mp3", "contentBase64": base64.b64encode(payload).decode("ascii")},
     )
     assert response.status_code == 200
@@ -1220,7 +690,7 @@ def test_upload_get_delete_sound(tmp_path, monkeypatch):
 
     deleted = _client().delete(
         f"/api/letreiro/sounds/{sound_id}",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
+        headers=ADMIN,
     )
     assert deleted.status_code == 200
     assert _client().get(f"/api/letreiro/sounds/{sound_id}").status_code == 404
@@ -1232,10 +702,156 @@ def test_upload_rejects_non_mp3(tmp_path, monkeypatch):
     monkeypatch.setattr(letreiro_routes.letreiro_sounds_service, "SOUNDS_DIR", tmp_path)
     response = _client().post(
         "/api/letreiro/sounds",
-        headers={"X-Letreiro-Windows-User": "P_918713"},
+        headers=ADMIN,
         json={
             "filename": "nota.txt",
             "contentBase64": base64.b64encode(b"hello world not audio").decode("ascii"),
         },
     )
     assert response.status_code == 400
+
+
+def test_command_and_screenshot_routes_no_longer_exist():
+    client = _client()
+    assert client.get("/api/letreiro/commands", headers=ADMIN).status_code == 404
+    assert client.post("/api/letreiro/jobs/run", headers=ADMIN, json={}).status_code == 404
+    assert client.post("/api/letreiro/commands/1/run", headers=ADMIN, json={}).status_code == 404
+    assert client.get("/api/letreiro/screenshot-capability", headers=ADMIN).status_code == 404
+    assert client.post("/api/letreiro/jobs/1/result", json={}).status_code == 404
+    assert client.get("/api/letreiro/settings", headers=ADMIN).status_code == 404
+
+
+def test_pending_job_never_returns_work(monkeypatch):
+    def boom(*args, **kwargs):
+        raise AssertionError("a fila removida não deve consultar o banco")
+
+    monkeypatch.setattr(letreiro_routes.db, "execute_query", boom)
+    response = _client().get("/api/letreiro/jobs/pending", params={"host": "PC1", "user": "ana"})
+    assert response.status_code == 200
+    assert response.json() == {"job": None, "pollIntervalSec": letreiro_routes.LEGACY_JOB_POLL_SEC}
+
+
+def test_sanitize_remote_config_keeps_only_filters_and_appearance():
+    clean = letreiro_routes.sanitize_remote_config({
+        "ApiBaseUrl": "https://evil.example/api",
+        "sslVerify": False,
+        "ponto": "918713",
+        "password": "segredo",
+        "pollIntervalSec": 999,
+        "updateSourceDirectory": r"\evil\share",
+        "window": {"x": 10, "width": 900, "notificationSound": "beep", "unknown": 1},
+        "board": {
+            "sector": "SEFOC",
+            "columns": [{"id": "c1", "statuses": ["Em Execução"], "items": [{"os": 1}], "script": "x"}],
+            "extra": True,
+        },
+    })
+    assert clean == {
+        "pollIntervalSec": 120,
+        "window": {"width": 900, "notificationSound": "beep"},
+        "board": {"sector": "SEFOC", "columns": [{"id": "c1", "statuses": ["Em Execução"]}]},
+    }
+
+
+def test_put_config_strips_connection_fields(monkeypatch):
+    calls = []
+    monkeypatch.setattr(letreiro_routes.db, "execute_query", lambda sql, params=None: calls.append((sql, params)) or [])
+    response = _client().post(
+        "/api/letreiro/config/update",
+        headers=ADMIN,
+        json={
+            "hostName": "PC1",
+            "targetUser": "ana",
+            "payload": {"apiBaseUrl": "https://evil", "ponto": "1", "board": {"sector": "Papelaria"}},
+        },
+    )
+    assert response.status_code == 200
+    stored = [c for c in calls if c[1] and len(c[1]) == 4][0][1][2]
+    assert "evil" not in stored and "ponto" not in stored
+    assert "Papelaria" in stored
+    assert [c for c in calls if c[1] and len(c[1]) == 4][0][1][3] == "p_918713"
+
+
+def test_admin_routes_reject_letreiro_service_session(monkeypatch):
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def service_session(request: Request, call_next):
+        request.state.sagra_session = SessionData(918713, "Letreiro", "10.0.0.1", 0, "letreiro")
+        return await call_next(request)
+
+    app.include_router(letreiro_routes.router)
+    assert TestClient(app).get("/api/letreiro/instances").status_code == 403
+
+
+def test_widget_identity_comes_from_device_token(monkeypatch):
+    from security.letreiro_devices import LetreiroDevice
+
+    calls = []
+    monkeypatch.setattr(letreiro_routes.db, "execute_query", lambda sql, params=None: calls.append((sql, params)) or [])
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def device_session(request: Request, call_next):
+        request.state.letreiro_device = LetreiroDevice(7, "PC-REAL", r"DOM\ana", "aprovado")
+        return await call_next(request)
+
+    app.include_router(letreiro_routes.router)
+    client = TestClient(app)
+    assert client.post(
+        "/api/letreiro/heartbeat",
+        json={"hostName": "PC-OUTRO", "windowsUser": "bob", "version": "3.0.0"},
+    ).status_code == 200
+    assert client.get("/api/letreiro/config", params={"host": "PC-OUTRO", "user": "bob"}).status_code == 200
+    inserts = [c for c in calls if "INSERT INTO tabLetreiroInstancia" in c[0]]
+    assert inserts[0][1][:2] == ("PC-REAL", r"DOM\ana")
+    config_reads = [c for c in calls if "FROM tabLetreiroConfig" in c[0]]
+    assert config_reads[0][1] == ("PC-REAL", r"DOM\ana")
+
+
+def test_device_admin_routes_require_admin(monkeypatch):
+    from security import letreiro_devices
+
+    decided = []
+    monkeypatch.setattr(letreiro_devices, "list_devices", lambda: [{"id": 1, "status": "pendente"}])
+    monkeypatch.setattr(
+        letreiro_devices,
+        "set_device_status",
+        lambda ids, status, actor: decided.append((ids, status, actor)) or len(ids),
+    )
+    client = _client()
+    assert client.get("/api/letreiro/dispositivos", headers=OTHER).status_code == 403
+    assert client.post("/api/letreiro/dispositivos/aprovar", headers=OTHER, json={"ids": [1]}).status_code == 403
+    listed = client.get("/api/letreiro/dispositivos", headers=ADMIN)
+    assert listed.status_code == 200
+    assert listed.json()["devices"] == [{"id": 1, "status": "pendente"}]
+    assert client.post("/api/letreiro/dispositivos/aprovar", headers=ADMIN, json={"ids": [1, 2]}).json()["updated"] == 2
+    assert client.post("/api/letreiro/dispositivos/revogar", headers=ADMIN, json={"ids": [3]}).json()["updated"] == 1
+    assert decided == [([1, 2], "aprovado", "p_918713"), ([3], "revogado", "p_918713")]
+
+
+def test_device_registration_requires_internal_letreiro_client(monkeypatch):
+    from security import letreiro_devices
+
+    registered = []
+
+    def fake_register(host, user, version, ip):
+        registered.append((host, user, version, ip))
+        return letreiro_devices.LetreiroDevice(5, host, user, "pendente"), "t" * 64
+
+    monkeypatch.setattr(letreiro_devices, "register_device", fake_register)
+    app = FastAPI()
+    app.include_router(letreiro_routes.router)
+    body = {"hostName": "PC1", "windowsUser": r"DOM\ana", "version": "3.0.0"}
+    internal = TestClient(app, client=("10.40.1.2", 5000))
+    assert internal.post("/api/letreiro/dispositivos/registro", json=body).status_code == 403
+    ok = internal.post(
+        "/api/letreiro/dispositivos/registro", json=body, headers={"User-Agent": "SAGRA-Letreiro/3.0"},
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json() == {"id": 5, "token": "t" * 64, "status": "pendente"}
+    external = TestClient(app, client=("8.8.8.8", 5000))
+    assert external.post(
+        "/api/letreiro/dispositivos/registro", json=body, headers={"User-Agent": "SAGRA-Letreiro/3.0"},
+    ).status_code == 403
+    assert registered == [("PC1", r"DOM\ana", "3.0.0", "10.40.1.2")]

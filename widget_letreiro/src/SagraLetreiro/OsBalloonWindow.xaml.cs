@@ -105,12 +105,14 @@ public partial class OsBalloonWindow : Window
                 FolderError.Text = string.IsNullOrWhiteSpace(path) ? "Pasta não encontrada na rede." : path;
                 return;
             }
-            Process.Start(new ProcessStartInfo
+            if (!OsFolderPath.IsSafeFolder(path))
             {
-                FileName = "explorer.exe",
-                Arguments = "\"" + path.Trim() + "\"",
-                UseShellExecute = true,
-            });
+                FolderError.Text = "Caminho da pasta inválido.";
+                return;
+            }
+            var psi = new ProcessStartInfo { FileName = "explorer.exe", UseShellExecute = false };
+            psi.ArgumentList.Add(path.Trim());
+            Process.Start(psi);
         }
         catch (Exception ex)
         {

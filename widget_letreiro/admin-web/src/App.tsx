@@ -2,14 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { groupInstances, identityKey, memberMatches, membersForSelection, userKey, type IdentityKind } from "./stationIdentity";
 import {
   BookMarked,
-  Clock3,
   Monitor,
   Settings2,
-  TerminalSquare,
   Menu,
   X,
   RefreshCw,
-  Send,
   Plus,
   Trash2,
   ChevronDown,
@@ -27,18 +24,15 @@ import {
   Users,
 } from "lucide-react";
 import { ConfigPreview, SettingsSummary } from "./ui";
-import ClientControlPanel from "./ClientControlPanel";
-import { desktopJobLabel, desktopTargetKey, isDesktopJob } from "./desktop";
+import DevicesPanel from "./DevicesPanel";
 import {
   api,
   ApiError,
   type AppConfig,
   type BoardColumn,
-  type Command,
   type ConfigProfile,
   type ConfigProfileAssignment,
   type Instance,
-  type Job,
   type StationGroup,
 } from "./api";
 import {
@@ -56,20 +50,8 @@ import {
   type LetreiroSound,
 } from "./notificationSounds";
 import { TICKER_CARD_MODELS, clampTickerModel } from "./tickerModels";
-import {
-  applyCapturesFromJobs,
-  applyCommandVars,
-  capturedGroups,
-  extractCommandVars,
-  loadCapturedVars,
-  readCaptureVar,
-  saveCapturedVars,
-  stripCaptureLine,
-  writeCaptureVar,
-  type CapturedVars,
-} from "./commandVars";
 
-type View = "computers" | "library" | "history" | "settings";
+type View = "computers" | "settings";
 type SettingsSection = "bar" | "notifications" | "filters" | "profiles" | "connection";
 
 const SETTINGS_NAV: { id: SettingsSection; label: string; icon: typeof Monitor }[] = [
@@ -77,20 +59,16 @@ const SETTINGS_NAV: { id: SettingsSection; label: string; icon: typeof Monitor }
   { id: "notifications", label: "Notificações", icon: Bell },
   { id: "filters", label: "Filtros", icon: Layers3 },
   { id: "profiles", label: "Perfis", icon: BookMarked },
-  { id: "connection", label: "Conexão", icon: Unplug },
+  { id: "connection", label: "Conexão e acesso", icon: Unplug },
 ];
 
 const PAGE_INFO: Record<View, { title: string; description: string }> = {
-  computers: { title: "Computadores", description: "Gerencie as estações conectadas e execute comandos à distância." },
-  library: { title: "Biblioteca de scripts", description: "Organize seus comandos e reutilize rotinas de administração." },
-  history: { title: "Histórico de comandos", description: "Acompanhe as execuções e consulte o retorno de cada computador." },
+  computers: { title: "Computadores", description: "Gerencie as estações conectadas, seus perfis de exibição e filtros." },
   settings: { title: "Ajustes do letreiro", description: "Personalize a exibição, os avisos e as informações que você acompanha." },
 };
 
 const NAV: { id: View; label: string; icon: typeof Monitor }[] = [
   { id: "computers", label: "Computadores", icon: Monitor },
-  { id: "library", label: "Biblioteca", icon: BookMarked },
-  { id: "history", label: "Histórico", icon: Clock3 },
   { id: "settings", label: "Ajustes", icon: Settings2 },
 ];
 
@@ -155,175 +133,12 @@ function compareInstances(a: Instance, b: Instance) {
   return compareInstancesByNome(a, b);
 }
 
-function LibraryCombobox({
-  commands,
-  value,
-  onChange,
-}: {
-  commands: Command[];
-  value: number;
-  onChange: (id: number) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
-  const boxRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const selected = commands.find((cmd) => cmd.id === value);
-  const sorted = useMemo(
-    () => [...commands].sort((a, b) => a.name.localeCompare(b.name, "pt")),
-    [commands],
-  );
-  const filtered = useMemo(() => {
-    const q = foldText(query);
-    if (!q) return sorted;
-    return sorted.filter((cmd) => foldText(`${cmd.name} ${cmd.kind === "ps1" ? "ps1 powershell" : "bat cmd"}`).includes(q));
-  }, [query, sorted]);
-
-  useEffect(() => {
-    function onDoc(e: MouseEvent) {
-      if (!boxRef.current?.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, []);
-
-  useEffect(() => {
-    setActive(0);
-  }, [query, open]);
-
-  useEffect(() => {
-    const el = listRef.current?.querySelector<HTMLElement>(`[data-idx="${active}"]`);
-    el?.scrollIntoView({ block: "nearest" });
-  }, [active]);
-
-  function pick(id: number) {
-    onChange(id);
-    setQuery("");
-    setOpen(false);
-  }
-
-  return (
-    <div ref={boxRef} className="relative w-full min-w-0 sm:w-64">
-      <div className="relative">
-        <input
-          aria-label="Comando da biblioteca"
-          aria-expanded={open}
-          aria-autocomplete="list"
-          role="combobox"
-          className="w-full min-w-0 rounded-lg border border-slate-700 bg-slate-900 py-1.5 pl-3 pr-8 text-sm text-slate-100 outline-none focus:border-sky-400"
-          placeholder="Biblioteca…"
-          value={open ? query : (selected?.name ?? "")}
-          onFocus={() => {
-            setQuery("");
-            setOpen(true);
-          }}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setOpen(true);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              setOpen(true);
-              setActive((i) => Math.min(filtered.length - 1, i + 1));
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setActive((i) => Math.max(0, i - 1));
-            } else if (e.key === "Enter") {
-              if (!open) return;
-              e.preventDefault();
-              e.stopPropagation();
-              const cmd = filtered[active];
-              pick(cmd ? cmd.id : 0);
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              setOpen(false);
-              setQuery("");
-            }
-          }}
-        />
-        <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
-      </div>
-      {open ? (
-        <div
-          ref={listRef}
-          role="listbox"
-          className="absolute z-30 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-slate-700 bg-slate-900 py-1 shadow-lg"
-        >
-          <button
-            type="button"
-            role="option"
-            data-idx={-1}
-            className="w-full px-3 py-1.5 text-left text-sm text-slate-400 hover:bg-slate-800"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => pick(0)}
-          >
-            Nenhum comando
-          </button>
-          {filtered.length === 0 ? (
-            <p className="px-3 py-2 text-xs text-slate-500">Nenhum resultado.</p>
-          ) : (
-            filtered.map((cmd, index) => (
-              <button
-                key={cmd.id}
-                type="button"
-                role="option"
-                data-idx={index}
-                aria-selected={cmd.id === value}
-                className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-sm ${
-                  index === active ? "bg-slate-800 text-white" : "text-slate-200 hover:bg-slate-800"
-                }`}
-                onMouseDown={(e) => e.preventDefault()}
-                onMouseEnter={() => setActive(index)}
-                onClick={() => pick(cmd.id)}
-              >
-                <span className="min-w-0 truncate">{cmd.name}</span>
-                <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${cmd.kind === "ps1" ? "bg-sky-400 text-slate-950" : "bg-amber-400 text-slate-950"}`}>
-                  {cmd.kind === "ps1" ? "PS1" : "BAT"}
-                </span>
-              </button>
-            ))
-          )}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function errText(ex: unknown) {
   return ex instanceof Error ? ex.message : String(ex);
 }
 
 function currentHash() {
   return window.location.hash.replace(/^#/, "");
-}
-
-const JOB_DONE = new Set(["ok", "fail", "timeout"]);
-
-function jobDone(job: Job) {
-  return JOB_DONE.has((job.status ?? "").toLowerCase());
-}
-
-function formatJobReply(job: Job) {
-  const who = [job.hostName, job.windowsUser].filter(Boolean).join("\\") || "destino";
-  const stdout = (job.stdout ?? "").replace(/\s+$/g, "");
-  const stderr = (job.stderr ?? "").replace(/\s+$/g, "");
-  const status = (job.status ?? "").toLowerCase();
-  const code = job.exitCode == null ? "" : ` exit ${job.exitCode}`;
-  const lines = [`[${who}]`];
-  if (stdout) lines.push(stdout);
-  if (stderr) lines.push(stderr);
-  if (status === "timeout") {
-    if (!stderr) lines.push("Tempo esgotado. Processo encerrado.");
-    lines.push(`timeout${code}`);
-  } else if (status === "fail") {
-    if (!stderr) lines.push("Comando falhou.");
-    lines.push(`fail${code}`);
-  } else {
-    lines.push(`${job.status}${code}`);
-  }
-  return `${lines.join("\n")}\n`;
 }
 
 type FilterFonte = "situacao" | "inbox";
@@ -1179,25 +994,6 @@ export default function App() {
   const [error, setError] = useState("");
   const [instances, setInstances] = useState<Instance[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [commands, setCommands] = useState<Command[]>([]);
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [pollSec, setPollSec] = useState(10);
-  const [shell, setShell] = useState<"bat" | "ps1">("bat");
-  const [libraryId, setLibraryId] = useState(0);
-  const [libraryVars, setLibraryVars] = useState<Record<string, string>>({});
-  const [capturedVars, setCapturedVars] = useState<CapturedVars>(loadCapturedVars);
-  const [prompt, setPrompt] = useState("");
-  const [log, setLog] = useState("SAGRA Letreiro · terminal remoto\nSelecione computadores e digite um comando.\n");
-  const typed = useRef<string[]>([]);
-  const typedIndex = useRef(-1);
-  const printedJobs = useRef(new Set<number>());
-  const jobsPrimed = useRef(false);
-  const burstUntil = useRef(0);
-  const onClientJobQueued = useCallback(() => { burstUntil.current = Date.now() + 120_000; }, []);
-  const commandsRef = useRef<Command[]>([]);
-  const logEl = useRef<HTMLPreElement | null>(null);
-  const [draft, setDraft] = useState<Command>({ id: 0, name: "", kind: "bat", content: "", timeoutSec: 60 });
-  const [search, setSearch] = useState("");
   const [profile, setProfile] = useState({ nome: "", setor: "" });
   const [localCfg, setLocalCfg] = useState<AppConfig>({});
   const [clientEdit, setClientEdit] = useState<{ row: Instance; cfg: AppConfig } | null>(null);
@@ -1217,15 +1013,11 @@ export default function App() {
   const [identityGroupsSupported, setIdentityGroupsSupported] = useState(false);
   const [groupDraftName, setGroupDraftName] = useState("");
   const [editingGroupId, setEditingGroupId] = useState(0);
-  const [sendGroupId, setSendGroupId] = useState(0);
   const [groupBusy, setGroupBusy] = useState(false);
-  const [showClientActions, setShowClientActions] = useState(false);
-  const terminalMarkerClicks = useRef<number[]>([]);
   const [setores, setSetores] = useState<string[]>(["SEFOC", "Papelaria", "Gravação"]);
   const [situacoes, setSituacoes] = useState<string[]>(DEFAULT_SITUACOES);
   const [isAdmin, setIsAdmin] = useState(false);
   const [hash, setHash] = useState(currentHash);
-  const [jobId, setJobId] = useState<number | null>(null);
   const userAjustes = !isAdmin || hash === "ajustes";
 
   const selectedRows = useMemo(
@@ -1248,53 +1040,13 @@ export default function App() {
     return map;
   }, [profileAssignments]);
 
-  const applyJobs = useCallback((next: Job[]) => {
-    setJobs(next);
-    if (!jobsPrimed.current) {
-      for (const job of next) printedJobs.current.add(job.id);
-      jobsPrimed.current = true;
-      return;
-    }
-    const chunks: string[] = [];
-    const newly: Job[] = [];
-    for (const job of [...next].sort((a, b) => a.id - b.id)) {
-      if (printedJobs.current.has(job.id) || !jobDone(job)) continue;
-      printedJobs.current.add(job.id);
-      if (isDesktopJob(job)) continue;
-      newly.push(job);
-      chunks.push(formatJobReply(job));
-    }
-    if (chunks.length) setLog((prev) => `${prev}${chunks.join("")}`);
-    if (newly.length) {
-      const capturing = newly.filter((job) => {
-        const cmd = commandsRef.current.find((item) => item.name === job.name);
-        return !!cmd && !!readCaptureVar(cmd.content);
-      });
-      if (capturing.length) {
-        setCapturedVars((prev) => applyCapturesFromJobs(prev, capturing, commandsRef.current));
-        const names = [...new Set(capturing.map((job) => {
-          const cmd = commandsRef.current.find((item) => item.name === job.name);
-          return cmd ? readCaptureVar(cmd.content) : "";
-        }).filter(Boolean))];
-        if (names.length) setStatus(`Gravou ${names.map((name) => `{{${name}}}`).join(", ")} (a lista permanece até você limpar).`);
-      }
-    }
-  }, []);
-
   const loadAll = useCallback(async () => {
     try {
-      const [inst, cmds, jobList, settings, groupList] = await Promise.all([
+      const [inst, groupList] = await Promise.all([
         api.instances(),
-        api.commands(),
-        api.jobs(),
-        api.settings(),
         api.groups().catch(() => ({ groups: [] as StationGroup[] })),
       ]);
       setInstances(inst.instances ?? []);
-      setCommands(cmds.commands ?? []);
-      commandsRef.current = cmds.commands ?? [];
-      applyJobs(jobList.jobs ?? []);
-      setPollSec(settings.commandPollIntervalSec ?? 10);
       setStationGroups(groupList.groups ?? []);
       setIdentityGroupsSupported("identityGroups" in groupList && groupList.identityGroups === true);
       setError("");
@@ -1303,7 +1055,7 @@ export default function App() {
       setError(ex instanceof ApiError ? ex.message : "Falha ao carregar a administração.");
       setStatus("Sem dados");
     }
-  }, [applyJobs]);
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -1371,42 +1123,6 @@ export default function App() {
       }
     })();
   }, [view, isAdmin, userAjustes, instances.length, loadAll]);
-
-  useEffect(() => {
-    if (!isAdmin || userAjustes) return;
-    let timer = 0;
-    let stopped = false;
-    const loop = async () => {
-      if (stopped) return;
-      if (!document.hidden) {
-        try {
-          const row = await api.jobs();
-          applyJobs(row.jobs ?? []);
-        } catch {
-          /* mantém a lista anterior */
-        }
-      }
-      const wait = Date.now() < burstUntil.current ? 1000 : 5000;
-      timer = window.setTimeout(() => void loop(), wait);
-    };
-    void loop();
-    return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-    };
-  }, [applyJobs, isAdmin, userAjustes]);
-
-  useEffect(() => {
-    logEl.current?.scrollTo({ top: logEl.current.scrollHeight });
-  }, [log]);
-
-  useEffect(() => {
-    commandsRef.current = commands;
-  }, [commands]);
-
-  useEffect(() => {
-    saveCapturedVars(capturedVars);
-  }, [capturedVars]);
 
   useEffect(() => {
     if (!clientEdit) return;
@@ -1641,21 +1357,6 @@ export default function App() {
     setStatus(`Perfil “${row.name}” carregado. Clique em Aplicar configurações para gravar neste usuário.`);
   }
 
-  async function watchQueued(queued: number, echo: string) {
-    setStatus(queued === 1 ? "1 comando enfileirado." : `${queued} comandos enfileirados.`);
-    burstUntil.current = Date.now() + 120_000;
-    setLog((prev) => `${prev}${echo}aguardando resposta (${queued})…\n`);
-    const jobList = await api.jobs();
-    applyJobs(jobList.jobs ?? []);
-  }
-
-  function chooseLibrary(id: number) {
-    setLibraryId(id);
-    setLibraryVars({});
-    const cmd = commands.find((item) => item.id === id);
-    if (cmd) setShell(cmd.kind === "ps1" ? "ps1" : "bat");
-  }
-
   function selectGroupMembers(group: StationGroup, replace = false) {
     if (group.members.length && group.members.every(member => member.hostName && !member.windowsUser)) setIdentityKind("computer");
     if (group.members.length && group.members.every(member => !member.hostName && member.windowsUser)) setIdentityKind("user");
@@ -1668,7 +1369,6 @@ export default function App() {
     }
     setSelected(next);
     syncProfileFromSelection(next);
-    setSendGroupId(group.id);
     setEditingGroupId(group.id);
     setGroupDraftName(group.name);
     setStatus(`Grupo "${group.name}" · ${group.members.length} membro(s)`);
@@ -1690,7 +1390,6 @@ export default function App() {
       } else {
         const created = await api.createGroup(name, members);
         setEditingGroupId(created.id);
-        setSendGroupId(created.id);
         setStatus(`Grupo "${name}" criado.`);
       }
       const refreshed = await api.groups();
@@ -1710,7 +1409,6 @@ export default function App() {
         setEditingGroupId(0);
         setGroupDraftName("");
       }
-      if (sendGroupId === group.id) setSendGroupId(0);
       const refreshed = await api.groups();
       setStationGroups(refreshed.groups ?? []);
       setStatus(`Grupo "${group.name}" excluído.`);
@@ -1720,92 +1418,7 @@ export default function App() {
     }
   }
 
-  function noteTerminalMarkerClick() {
-    const now = Date.now();
-    const recent = terminalMarkerClicks.current.filter((ts) => now - ts <= 2000);
-    recent.push(now);
-    terminalMarkerClicks.current = recent;
-    if (recent.length >= 4) {
-      terminalMarkerClicks.current = [];
-      setShowClientActions(true);
-    }
-  }
-
-  async function sendTerminal(allOnline: boolean, groupIds: number[] = []) {
-    if (!allOnline && selectedRows.length === 0 && groupIds.length === 0) {
-      return setError("Selecione computadores, um grupo, ou envie a todos os online.");
-    }
-    const targets = groupIds.length
-      ? []
-      : selectedRows.map((row) => ({ hostName: row.hostName, windowsUser: row.windowsUser }));
-    const catalog = commands.find((cmd) => cmd.id === libraryId);
-    if (catalog) {
-      const varNames = extractCommandVars(catalog.content);
-      const rendered = applyCommandVars(catalog.content, libraryVars);
-      if (!rendered.ok) return setError(`Preencha: ${rendered.missing.join(", ")}`);
-      const marker = catalog.kind === "ps1" ? "PS>" : "C:\\>";
-      const preview = varNames.length
-        ? `${catalog.name} ${varNames.map((name) => `${name}=${libraryVars[name] ?? ""}`).join(" ")}`
-        : catalog.name;
-      setLog((prev) => `${prev}${marker} ${preview}\n`);
-      const queued = varNames.length
-        ? await api.runAdhoc(catalog.kind === "ps1" ? "ps1" : "bat", rendered.content, catalog.name, targets, allOnline, catalog.timeoutSec, groupIds)
-        : await api.runCommand(catalog.id, targets, allOnline, {}, groupIds);
-      await watchQueued(queued.queued, "");
-      return;
-    }
-    const text = prompt.trimEnd();
-    if (!text.trim()) return setError("Digite um comando ou escolha um da biblioteca.");
-    if (typed.current.at(-1) !== text) typed.current.push(text);
-    typedIndex.current = typed.current.length;
-    const name = text.replace(/\s+/g, " ").slice(0, 40);
-    const marker = shell === "ps1" ? "PS>" : "C:\\>";
-    setLog((prev) => `${prev}${marker} ${text.trim()}\n`);
-    const queued = await api.runAdhoc(shell, text, name, targets, allOnline, 60, groupIds);
-    setPrompt("");
-    await watchQueued(queued.queued, "");
-  }
-
-  async function saveCommand() {
-    if (!draft.name.trim() || !stripCaptureLine(draft.content).trim()) return setError("Nome e conteúdo são obrigatórios.");
-    if (draft.id > 0) await api.updateCommand(draft);
-    else {
-      const created = await api.createCommand(draft);
-      setDraft((cur) => ({ ...cur, id: created.id }));
-    }
-    setStatus("Script gravado.");
-    const cmds = await api.commands();
-    setCommands(cmds.commands ?? []);
-  }
-
-  const filteredCommands = commands.filter((cmd) => {
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return `${cmd.name} ${cmd.kind} ${cmd.content}`.toLowerCase().includes(q);
-  });
-
-  const activeJob = jobs.find((job) => job.id === jobId) ?? jobs[0];
-  const libraryCmd = commands.find((cmd) => cmd.id === libraryId);
-  const libraryVarNames = useMemo(() => extractCommandVars(libraryCmd?.content ?? ""), [libraryCmd?.content]);
-  const draftVarNames = useMemo(() => extractCommandVars(draft.content), [draft.content]);
-  const draftCapture = readCaptureVar(draft.content);
-  const savedGroups = useMemo(() => capturedGroups(capturedVars), [capturedVars]);
-
-  function clearCapturedVar(name: string) {
-    setCapturedVars((prev) => {
-      const next = { ...prev };
-      delete next[name];
-      return next;
-    });
-    setStatus(`Lista {{${name}}} limpa.`);
-  }
-
-  function clearAllCapturedVars() {
-    setCapturedVars({});
-    setStatus("Listas de variáveis limpas.");
-  }
-
-  const fillView = view === "computers" || view === "library" || view === "history";
+  const fillView = view === "computers";
   const dirty = !!savedConfig && savedConfig !== JSON.stringify(localCfg);
   const computers = groupInstances(settingsInstances, "computer");
   const onlineCount = computers.filter(group => group.some(row => row.online)).length;
@@ -1883,12 +1496,12 @@ export default function App() {
             <div><span className="metric-icon"><Unplug size={18} /></span><div><span>Offline</span><strong>{computers.length - onlineCount}</strong></div></div>
             <div><span className="metric-icon"><Check size={18} /></span><div><span>Selecionadas</span><strong>{selectedRows.length}<small>para ações</small></strong></div></div>
           </div>
-          <section className={`computers-workspace${showClientActions ? "" : " computers-workspace--no-client"}`}>
+          <section className="computers-workspace computers-workspace--no-client">
             <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80 shadow-card">
               <div className="shrink-0 border-b border-slate-800 px-3 py-3 sm:px-4">
                 <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">{identityKind === "computer" ? "Computadores" : "Usuários"}</h2><span className="count-badge">{visibleIdentities.length}</span></div>
                 <div className="search-field"><Search size={16} /><input aria-label="Buscar computadores" placeholder="Buscar nome, setor ou computador…" value={instanceSearch} onChange={e => setInstanceSearch(e.target.value)} /></div>
-                <div className="status-filters mt-2">{([["computer", "Computadores"], ["user", "Usuários"]] as const).map(([value, label]) => <button type="button" key={value} aria-pressed={identityKind === value} className={identityKind === value ? "is-active" : ""} onClick={() => { setIdentityKind(value); setSelected(new Set()); setEditingGroupId(0); setSendGroupId(0); setGroupDraftName(""); }}>{label}</button>)}</div>
+                <div className="status-filters mt-2">{([["computer", "Computadores"], ["user", "Usuários"]] as const).map(([value, label]) => <button type="button" key={value} aria-pressed={identityKind === value} className={identityKind === value ? "is-active" : ""} onClick={() => { setIdentityKind(value); setSelected(new Set()); setEditingGroupId(0); setGroupDraftName(""); }}>{label}</button>)}</div>
                 <div className="instance-list-toolbar"><div className="status-filters">{[["all", "Todos"], ["online", "Online"], ["offline", "Offline"]].map(([value, label]) => <button type="button" key={value} aria-pressed={instanceStatus === value} className={instanceStatus === value ? "is-active" : ""} onClick={() => setInstanceStatus(value)}>{label}</button>)}</div>{selected.size ? <button type="button" className="text-xs text-sky-300" onClick={() => { setSelected(new Set()); syncProfileFromSelection(new Set()); }}>Limpar seleção</button> : null}</div>
                 <div className="station-groups mt-3 rounded-xl border border-slate-800 bg-slate-950/50 p-2">
                   <div className="mb-2 flex items-center justify-between gap-2">
@@ -1898,7 +1511,6 @@ export default function App() {
                       className="text-xs text-sky-300"
                       onClick={() => {
                         setEditingGroupId(0);
-                        setSendGroupId(0);
                         setGroupDraftName("");
                       }}
                     >
@@ -1913,7 +1525,7 @@ export default function App() {
                         <button
                           key={group.id}
                           type="button"
-                          className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${editingGroupId === group.id || sendGroupId === group.id ? "bg-sky-400 text-slate-950" : "bg-slate-800 text-slate-200"}`}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${editingGroupId === group.id ? "bg-sky-400 text-slate-950" : "bg-slate-800 text-slate-200"}`}
                           onClick={() => selectGroupMembers(group, true)}
                           title={`${group.members.length} membro(s)`}
                         >
@@ -1990,22 +1602,9 @@ export default function App() {
               </div>
             </div>
 
-            {showClientActions ? (
-              <ClientControlPanel
-                key={selectedRows.length === 1 ? desktopTargetKey(selectedRows[0]) : "no-single-target"}
-                target={selectedRows.length === 1 ? selectedRows[0] : null}
-                selectionCount={selectedRows.length}
-                commands={commands}
-                jobs={jobs}
-                onQueued={onClientJobQueued}
-                onJobs={applyJobs}
-                onOpenLibrary={() => setView("library")}
-              />
-            ) : null}
-
             <div className="computer-detail">
               <div className="selection-panel">
-              <div className="selection-heading"><div><h2>{selectedRows.length ? `${selectedRows.length} ${selectedRows.length === 1 ? "estação selecionada" : "estações selecionadas"}` : "Selecione uma estação"}</h2><p>{selectedRows.length ? "Aplique um perfil ou use o terminal para enviar comandos." : "Use as caixas de seleção da lista para escolher os destinos."}</p></div><ArrowRight size={18} /></div>
+              <div className="selection-heading"><div><h2>{selectedRows.length ? `${selectedRows.length} ${selectedRows.length === 1 ? "estação selecionada" : "estações selecionadas"}` : "Selecione uma estação"}</h2><p>{selectedRows.length ? "Aplique um perfil de exibição ou ajuste nome e setor." : "Use as caixas de seleção da lista para escolher os destinos."}</p></div><ArrowRight size={18} /></div>
               <div className="grid shrink-0 gap-2 sm:grid-cols-2">
                 <label className="min-w-0 text-sm text-slate-400">
                   Nome
@@ -2060,356 +1659,9 @@ export default function App() {
                 </button>
               </div>
               </div>
-            <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-visible rounded-2xl border border-slate-800 bg-slate-950 shadow-card">
-              <div className="relative z-20 flex shrink-0 flex-col gap-3 border-b border-slate-800 px-3 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4">
-                <div className="flex min-w-0 items-center gap-2">
-                  <TerminalSquare size={16} className="shrink-0 text-sky-400" />
-                  <div className="min-w-0">
-                    <h2 className="font-semibold">Terminal remoto</h2>
-                    <p className="text-xs text-slate-400">{selectedRows.length} {selectedRows.length === 1 ? "destino selecionado" : "destinos selecionados"}</p>
-                  </div>
-                </div>
-                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                  <div className="flex rounded-lg bg-slate-900 p-1">
-                    <button type="button" className={`rounded-md px-3 py-1 text-sm ${shell === "bat" ? "bg-slate-800 text-white" : "text-slate-400"}`} onClick={() => { setShell("bat"); chooseLibrary(0); }}>CMD</button>
-                    <button type="button" className={`rounded-md px-3 py-1 text-sm ${shell === "ps1" ? "bg-slate-800 text-white" : "text-slate-400"}`} onClick={() => { setShell("ps1"); chooseLibrary(0); }}>PowerShell</button>
-                  </div>
-                  <LibraryCombobox commands={commands} value={libraryId} onChange={chooseLibrary} />
-                </div>
-              </div>
-              <pre ref={logEl} className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-sm text-emerald-300">{log}</pre>
-              <form
-                className="flex max-h-[48%] shrink-0 flex-col gap-2 overflow-y-auto border-t border-slate-800 bg-slate-900 p-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void sendTerminal(false).catch((ex) => setError(errText(ex)));
-                }}
-              >
-                {savedGroups.length ? (
-                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2 py-2">
-                    <span className="text-[11px] uppercase tracking-wide text-slate-500">Salvas</span>
-                    {savedGroups.map((group) => (
-                      <span key={group.name} className="inline-flex items-center gap-1 rounded-full bg-slate-800 pl-2 text-[11px] text-slate-200">
-                        <span className="font-mono">{`{{${group.name}}}`}</span>
-                        <span className="text-slate-400">{group.options.length}</span>
-                        <button
-                          type="button"
-                          className="rounded-full p-1 text-slate-400 hover:bg-slate-700 hover:text-rose-300"
-                          title={`Limpar {{${group.name}}}`}
-                          onClick={() => clearCapturedVar(group.name)}
-                        >
-                          <X size={12} />
-                        </button>
-                      </span>
-                    ))}
-                    <button type="button" className="ml-auto text-[11px] text-slate-400 hover:text-rose-300" onClick={clearAllCapturedVars}>
-                      Limpar listas
-                    </button>
-                  </div>
-                ) : null}
-                {libraryVarNames.length ? (
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {libraryVarNames.map((name) => {
-                      const current = libraryVars[name] ?? "";
-                      const selectedInLists = savedGroups.some((group) => group.options.some((item) => item.value === current));
-                      return (
-                        <label key={name} className="text-xs text-slate-400">
-                          {name}
-                          {savedGroups.length ? (
-                            <select
-                              aria-label={`Valores salvos para ${name}`}
-                              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100"
-                              value={selectedInLists ? current : ""}
-                              onChange={(e) => setLibraryVars((prev) => ({ ...prev, [name]: e.target.value }))}
-                            >
-                              <option value="">Escolher valor salvo…</option>
-                              {savedGroups.map((group) => (
-                                <optgroup key={group.name} label={`{{${group.name}}} · ${group.sourceName}`}>
-                                  {group.options.map((item) => (
-                                    <option key={`${group.name}:${item.value}:${item.label}`} value={item.value}>
-                                      {item.label}
-                                    </option>
-                                  ))}
-                                </optgroup>
-                              ))}
-                            </select>
-                          ) : (
-                            <span className="mt-1 block text-[11px] text-slate-500">Sem listas ainda. Rode um comando que grava variáveis.</span>
-                          )}
-                          <input
-                            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-sm text-slate-100"
-                            value={libraryVars[name] ?? ""}
-                            onChange={(e) => setLibraryVars((prev) => ({ ...prev, [name]: e.target.value }))}
-                            placeholder={`{{${name}}}`}
-                            autoComplete="off"
-                          />
-                        </label>
-                      );
-                    })}
-                  </div>
-                ) : null}
-                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-                  <button type="button" className="shrink-0 font-mono text-emerald-400" onClick={noteTerminalMarkerClick}>{shell === "ps1" ? "PS>" : "C:\\>"}</button>
-                  {libraryVarNames.length ? (
-                    <span className="min-w-0 flex-1 truncate font-mono text-sm text-slate-300" title={libraryCmd?.name}>
-                      {libraryCmd?.name}
-                    </span>
-                  ) : (
-                    <input
-                      value={prompt}
-                      onChange={(e) => {
-                        setPrompt(e.target.value);
-                        if (libraryId) chooseLibrary(0);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "ArrowUp") {
-                          e.preventDefault();
-                          if (!typed.current.length) return;
-                          typedIndex.current = Math.max(0, typedIndex.current < 0 ? typed.current.length - 1 : typedIndex.current - 1);
-                          setPrompt(typed.current[typedIndex.current] ?? "");
-                        }
-                        if (e.key === "ArrowDown") {
-                          e.preventDefault();
-                          typedIndex.current = Math.min(typed.current.length, typedIndex.current + 1);
-                          setPrompt(typed.current[typedIndex.current] ?? "");
-                        }
-                      }}
-                            aria-label="Comando do terminal"
-                            className="flex-1 bg-transparent font-mono text-sm outline-none"
-                      placeholder={libraryCmd ? `Enviar: ${libraryCmd.name}` : "ipconfig /all"}
-                    />
-                  )}
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-400">
-                      Grupo
-                      <select
-                        className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
-                        value={sendGroupId}
-                        onChange={(e) => {
-                          const id = Number(e.target.value);
-                          setSendGroupId(id);
-                          const group = stationGroups.find((item) => item.id === id);
-                          if (group) selectGroupMembers(group, true);
-                        }}
-                      >
-                        <option value={0}>—</option>
-                        {stationGroups.map((group) => (
-                          <option key={group.id} value={group.id}>{group.name}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <button
-                      type="button"
-                      className="rounded-lg bg-slate-800 px-3 py-2 text-sm disabled:opacity-60"
-                      disabled={!sendGroupId}
-                      onClick={() => void sendTerminal(false, sendGroupId ? [sendGroupId] : []).catch((ex) => setError(errText(ex)))}
-                    >
-                      Enviar ao grupo
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded-lg bg-slate-800 px-3 py-2 text-sm"
-                      onClick={() => void sendTerminal(true).catch((ex) => setError(errText(ex)))}
-                    >
-                      Todos online
-                    </button>
-                    <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-sky-400 px-3 py-2 text-sm font-semibold text-slate-950">
-                      <Send size={14} /> Enviar
-                    </button>
-                  </div>
-                </div>
-              </form>
-            </section>
             </div>
           </section>
           </>
-        ) : null}
-
-        {view === "library" ? (
-          <section className="library-workspace">
-            <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80">
-              <div className="shrink-0 space-y-3 p-3 sm:p-4">
-                <input className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="Buscar scripts" value={search} onChange={(e) => setSearch(e.target.value)} />
-                <button className="w-full rounded-lg bg-slate-800 px-3 py-2 text-sm" onClick={() => setDraft({ id: 0, name: "", kind: "bat", content: "", timeoutSec: 60 })}>
-                  Novo script
-                </button>
-              </div>
-              <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-3 sm:px-4 sm:pb-4">
-                <div className="grid min-w-0 gap-2">
-                  {filteredCommands.map((cmd) => (
-                    <button key={cmd.id} onClick={() => setDraft(cmd)} className={`min-w-0 overflow-hidden rounded-xl border px-3 py-3 text-left ${draft.id === cmd.id ? "border-sky-400 bg-slate-950" : "border-slate-800 bg-slate-950/60"}`}>
-                      <div className="flex min-w-0 items-start justify-between gap-2">
-                        <span className="min-w-0 flex-1 break-words font-semibold">{cmd.name}</span>
-                        <span className="flex max-w-[46%] shrink-0 flex-wrap items-center justify-end gap-1">
-                          {readCaptureVar(cmd.content) ? (
-                            <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-emerald-300">GRAVA</span>
-                          ) : null}
-                          {extractCommandVars(cmd.content).length ? (
-                            <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-sky-300">VARS</span>
-                          ) : null}
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${cmd.kind === "ps1" ? "bg-sky-400 text-slate-950" : "bg-amber-400 text-slate-950"}`}>
-                            {cmd.kind === "ps1" ? "PS1" : "BAT"}
-                          </span>
-                        </span>
-                      </div>
-                      <p className="mt-1 overflow-hidden text-ellipsis whitespace-nowrap text-xs text-slate-400">{stripCaptureLine(cmd.content) || "vazio"}</p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80">
-              <div className="max-h-[42%] shrink-0 space-y-3 overflow-y-auto p-3 sm:p-4">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="min-w-0 text-sm text-slate-400">Nome
-                    <input className="mt-1 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100" value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} />
-                  </label>
-                  <label className="min-w-0 text-sm text-slate-400">Timeout
-                    <input type="number" className="mt-1 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100" value={draft.timeoutSec} onChange={(e) => setDraft((d) => ({ ...d, timeoutSec: Number(e.target.value) }))} />
-                  </label>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button className={`rounded-lg px-3 py-1.5 text-sm ${draft.kind === "bat" ? "bg-amber-400 text-slate-950" : "bg-slate-800"}`} onClick={() => setDraft((d) => ({ ...d, kind: "bat", content: writeCaptureVar(d.content, "bat", readCaptureVar(d.content)) }))}>CMD</button>
-                  <button className={`rounded-lg px-3 py-1.5 text-sm ${draft.kind === "ps1" ? "bg-sky-400 text-slate-950" : "bg-slate-800"}`} onClick={() => setDraft((d) => ({ ...d, kind: "ps1", content: writeCaptureVar(d.content, "ps1", readCaptureVar(d.content)) }))}>PowerShell</button>
-                </div>
-                <label className="block text-sm text-slate-400">
-                  Gravar da resposta a variável
-                  <input
-                    className="mt-1 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-slate-100"
-                    value={draftCapture}
-                    onChange={(e) => setDraft((d) => ({ ...d, content: writeCaptureVar(d.content, d.kind, e.target.value) }))}
-                    placeholder="janela_id"
-                  />
-                  <span className="mt-1 block text-xs text-slate-500">
-                    Se preencher, a saída deste comando entra na lista de <span className="font-mono">{"{{variavel}}"}</span> e permanece até você limpar.
-                  </span>
-                </label>
-              </div>
-              <div className="min-h-0 min-w-0 flex-1">
-                <textarea
-                  className="block h-full min-h-0 w-full min-w-0 resize-none overflow-auto border-y border-slate-700 bg-slate-950 p-3 font-mono text-sm"
-                  value={stripCaptureLine(draft.content)}
-                  onChange={(e) => setDraft((d) => ({ ...d, content: writeCaptureVar(e.target.value, d.kind, readCaptureVar(d.content)) }))}
-                  placeholder={'ping {{host}} -n {{count}}'}
-                />
-              </div>
-              <div className="shrink-0 space-y-2 border-t border-slate-800 bg-slate-900/90 p-3 sm:p-4">
-                <p className="text-xs text-slate-500">
-                  Use <span className="font-mono text-slate-300">{"{{variavel}}"}</span> no script. Ao executar, o terminal pede esses campos.
-                </p>
-                {draftVarNames.length ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {draftVarNames.map((name) => (
-                      <span key={name} className="rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-sky-300">
-                        {`{{${name}}}`}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-                <div className="flex flex-wrap gap-2">
-                  <label className="rounded-lg bg-slate-800 px-3 py-2 text-sm">
-                    Importar arquivo
-                    <input type="file" accept=".bat,.ps1" className="hidden" onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      const content = await file.text();
-                      const kind = file.name.toLowerCase().endsWith(".ps1") ? "ps1" : "bat";
-                      setDraft({ id: 0, name: file.name.replace(/\.(bat|ps1)$/i, ""), kind, content, timeoutSec: 60 });
-                    }} />
-                  </label>
-                  <button className="rounded-lg bg-sky-400 px-3 py-2 text-sm font-semibold text-slate-950" onClick={() => void saveCommand().catch((ex) => setError(errText(ex)))}>Salvar</button>
-                  <button className="rounded-lg bg-slate-800 px-3 py-2 text-sm" onClick={() => {
-                    setShell(draft.kind === "ps1" ? "ps1" : "bat");
-                    if (draft.id > 0) {
-                      chooseLibrary(draft.id);
-                      setPrompt("");
-                    } else {
-                      chooseLibrary(0);
-                      setPrompt(draft.content);
-                    }
-                    setView("computers");
-                  }}>Usar no terminal</button>
-                  {draft.id > 0 ? (
-                    <button className="rounded-lg bg-rose-900 px-3 py-2 text-sm" onClick={() => void api.deleteCommand(draft.id).then(loadAll)}>Excluir</button>
-                  ) : null}
-                  {draft.id > 0 ? (
-                    <button className="rounded-lg bg-slate-800 px-3 py-2 text-sm" onClick={() => {
-                      if (draftVarNames.length) {
-                        chooseLibrary(draft.id);
-                        setView("computers");
-                        setStatus("Preencha as variáveis no terminal para enviar.");
-                        return;
-                      }
-                      void api.runCommand(draft.id, selectedRows.map((r) => ({ hostName: r.hostName, windowsUser: r.windowsUser })), false).then(async (r) => {
-                        setStatus(`${r.queued} job(s)`);
-                        burstUntil.current = Date.now() + 120_000;
-                        setLog((prev) => `${prev}${shell === "ps1" || draft.kind === "ps1" ? "PS>" : "C:\\>"} ${draft.content.trim()}\naguardando resposta (${r.queued})…\n`);
-                        setView("computers");
-                        const list = await api.jobs();
-                        applyJobs(list.jobs ?? []);
-                      }).catch((ex) => setError(errText(ex)));
-                    }}>Enviar selecionados</button>
-                  ) : null}
-                  {draft.id > 0 && sendGroupId ? (
-                    <button className="rounded-lg bg-slate-800 px-3 py-2 text-sm" onClick={() => {
-                      if (draftVarNames.length) {
-                        chooseLibrary(draft.id);
-                        setView("computers");
-                        setStatus("Preencha as variáveis no terminal para enviar ao grupo.");
-                        return;
-                      }
-                      void api.runCommand(draft.id, [], false, {}, [sendGroupId]).then(async (r) => {
-                        setStatus(`${r.queued} job(s) no grupo`);
-                        burstUntil.current = Date.now() + 120_000;
-                        setLog((prev) => `${prev}${shell === "ps1" || draft.kind === "ps1" ? "PS>" : "C:\\>"} ${draft.content.trim()}\naguardando resposta (${r.queued})…\n`);
-                        setView("computers");
-                        const list = await api.jobs();
-                        applyJobs(list.jobs ?? []);
-                      }).catch((ex) => setError(errText(ex)));
-                    }}>Enviar ao grupo</button>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-          </section>
-        ) : null}
-
-        {view === "history" ? (
-          <section className="history-workspace">
-            <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80">
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-3 py-3">
-                <h2 className="font-semibold">Histórico</h2>
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1 rounded-lg bg-rose-900 px-3 py-1.5 text-sm text-slate-100 disabled:opacity-50"
-                  disabled={!jobs.length}
-                  onClick={() => {
-                    if (!window.confirm("Limpar todo o histórico de comandos?")) return;
-                    void api.clearJobs().then(() => {
-                      applyJobs([]);
-                      setJobId(null);
-                      setStatus("Histórico limpo.");
-                    }).catch((ex) => setError(errText(ex)));
-                  }}
-                >
-                  <Trash2 size={14} /> Limpar
-                </button>
-              </div>
-              <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-3">
-                {jobs.length === 0 ? (
-                  <p className="px-1 py-6 text-center text-sm text-slate-400">Nenhum comando.</p>
-                ) : jobs.map((job) => (
-                  <button key={job.id} onClick={() => setJobId(job.id)} className={`mb-2 w-full min-w-0 overflow-hidden rounded-xl px-3 py-2 text-left ${activeJob?.id === job.id ? "bg-slate-800" : ""}`}>
-                    <div className="break-words font-medium">{isDesktopJob(job) ? desktopJobLabel(job) : job.name}</div>
-                    <div className="truncate text-xs text-slate-400">{job.hostName} · {job.status}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <pre className="min-h-0 min-w-0 overflow-auto whitespace-pre-wrap break-words rounded-2xl border border-slate-800 bg-slate-950 p-4 font-mono text-sm text-emerald-300">
-              {activeJob ? `${isDesktopJob(activeJob) ? `${desktopJobLabel(activeJob)} · ${activeJob.status}\nConsulte o painel Ações do client em Computadores. A captura pode ser atualizada pelo botão Print de tela.` : activeJob.stdout || ""}${activeJob.stderr ? `\nSTDERR:\n${activeJob.stderr}` : ""}` : "Sem saída."}
-            </pre>
-          </section>
         ) : null}
 
         {view === "settings" ? (
@@ -2435,10 +1687,7 @@ export default function App() {
                       <Field label="Nome" value={localCfg.nome ?? ""} onChange={(v) => patchLocal({ ...localCfg, nome: v })} />
                     </div>
                     <Field label="Senha (se o IP exigir)" value={localCfg.password ?? ""} onChange={(v) => patchLocal({ ...localCfg, password: v })} password />
-                    <label className="flex items-center gap-2 text-sm">
-                      <input type="checkbox" checked={!!localCfg.sslVerify} onChange={(e) => patchLocal({ ...localCfg, sslVerify: e.target.checked })} />
-                      Verificar certificado SSL
-                    </label>
+                    <p className="text-xs text-slate-400">A API precisa usar HTTPS; o certificado é sempre verificado.</p>
                   </div>
                 </div>
               ) : null}
@@ -2489,14 +1738,7 @@ export default function App() {
 
               {!userAjustes && settingsSection === "connection" ? (
                 <div className="min-w-0 space-y-4">
-                  <div className="settings-card">
-                    <h2 className="text-lg font-bold">Intervalo de comandos</h2>
-                    <p className="mt-1 text-sm text-slate-400">Frequência de consulta de comandos em todos os computadores.</p>
-                    <div className="mt-3 flex min-w-0 flex-wrap gap-2">
-                      <label className="flex items-center gap-3 text-sm"><input aria-label="Intervalo de comandos em segundos" type="number" min={1} max={120} className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" value={pollSec} onChange={(e) => setPollSec(Number(e.target.value))} />segundos</label>
-                      <button disabled={!Number.isInteger(pollSec) || pollSec < 1 || pollSec > 120} className="rounded-lg bg-sky-400 px-3 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50" onClick={() => void api.saveSettings(pollSec).then(() => setStatus(`Intervalo de comandos atualizado para ${pollSec} segundos.`)).catch((ex) => setError(errText(ex)))}>Aplicar intervalo</button>
-                    </div>
-                  </div>
+                  <DevicesPanel onStatus={setStatus} onError={setError} />
                 </div>
               ) : null}
 

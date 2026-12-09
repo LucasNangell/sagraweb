@@ -5,14 +5,6 @@ import react from "@vitejs/plugin-react";
 import { readFileSync } from "node:fs";
 
 const appVersion = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version as string;
-const mockScreenshot = readFileSync(new URL("./tests/fixtures/desktop-preview.jpg", import.meta.url)).toString("base64");
-const MOCK_MONITORS = [{ id: "DISPLAY1", name: "Monitor 1", primary: true }, { id: "DISPLAY2", name: "Monitor 2", primary: false }];
-const MOCK_WINDOWS = [
-  { handle: "108201", processId: 5472, processStart: "639000000000000000", title: "SAGRA - Painel de produção", processName: "chrome", state: "maximized", fullscreen: false, monitorId: "DISPLAY1" },
-  { handle: "108202", processId: 24032, processStart: "639000000000000001", title: "Manual de produção - Word", processName: "WINWORD", state: "normal", fullscreen: false, monitorId: "DISPLAY2" },
-  { handle: "108203", processId: 32848, processStart: "639000000000000002", title: "Notas da estação", processName: "ApplicationFrameHost", state: "minimized", fullscreen: false, monitorId: "DISPLAY1" },
-];
-
 const MOCK_BOARD = {
   sector: "SEFOC",
   columnCount: 4,
@@ -26,36 +18,6 @@ const MOCK_BOARD = {
   ],
 };
 
-const MOCK_WINDOW_TABLE = `   Id ProcessName           MainWindowTitle
-   -- -----------           ---------------
-32848 ApplicationFrameHost  Notas Autoadesivas
- 5472 chrome                Administração do letreiro - Google Chrome
-52344 Cursor                Windows taskbar widget - SagraWeb (Workspace) - Cursor
- 4592 SAGRA-Letreiro        SAGRA Letreiro
-24032 WINWORD               Manual-Desktop-Widgets-3.7.2.docx  -  Modo de Compatibilidade - Word`;
-
-const MOCK_COMMANDS = [
-  { id: 1, name: "Reiniciar spooler", kind: "bat", content: "net stop spooler", timeoutSec: 60 },
-  { id: 2, name: "Listar janelas", kind: "ps1", content: "# letreiro-capture: janela_id\nGet-Process | Where-Object { $_.MainWindowTitle } | Select-Object Id, ProcessName, MainWindowTitle | Format-Table -AutoSize", timeoutSec: 60 },
-  { id: 3, name: "Ping host", kind: "bat", content: "ping {{host}} -n {{count}}", timeoutSec: 60 },
-  { id: 4, name: "Ativar janela", kind: "ps1", content: "$wshell = New-Object -ComObject wscript.shell; if ($wshell.AppActivate({{janela_id}})) { Start-Sleep -Milliseconds 500; $wshell.SendKeys('{F5}') } else { Write-Warning \"Não foi possível ativar a janela do processo {{janela_id}}.\" }", timeoutSec: 60 },
-  { id: 5, name: "Alterar monitor", kind: "ps1", content: `Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-public class Win32Api {
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
-}
-"@
-$proc = Get-Process -Id {{janela_id}} -ErrorAction Stop
-$hWnd = $proc.MainWindowHandle
-$telas = [System.Windows.Forms.Screen]::AllScreens
-$alvo = $telas[{{monitor_id}}]
-[Win32Api]::ShowWindow($hWnd, 1) | Out-Null
-[Win32Api]::SetWindowPos($hWnd, [IntPtr]::Zero, $alvo.Bounds.X, $alvo.Bounds.Y, $alvo.Bounds.Width, $alvo.Bounds.Height, 0x0040) | Out-Null
-"Janela {{janela_id}} movida para o monitor {{monitor_id}}."`, timeoutSec: 60 },
-];
-
 function sendJson(res: ServerResponse, data: unknown) {
   res.statusCode = 200;
   res.setHeader("Content-Type", "application/json");
@@ -67,12 +29,9 @@ function localPreviewMock(): Connect.NextHandleFunction {
     apiBaseUrl: "https://cgrafsysvm.redecamara.camara.gov.br/sagra/api",
     ponto: "654321",
     nome: "usr_sefoc",
-    sslVerify: false,
     board: MOCK_BOARD,
     window: { width: 720, speedPxPerSec: 40, opacity: 0.95, transparentBg: false, notificationsEnabled: false, notificationWidth: 320, notificationHeight: 96, notificationAnimation: "fx-iris", tickerHtml: true, tickerCardModel: "fx-02-shimmer" },
   };
-  const jobs: Record<string, unknown>[] = [];
-  const desktopWindows: Record<string, typeof MOCK_WINDOWS> = {};
   const remoteByTarget: Record<string, unknown> = {
     "PC-DEV\nusr_sefoc": { ...config },
   };
@@ -83,19 +42,36 @@ function localPreviewMock(): Connect.NextHandleFunction {
   ];
   let nextProfileId = 1;
   let nextGroupId = 2;
-  let jobId = 1;
+  const devices = [
+    { id: 1, hostName: "PC-SALA", windowsUser: "ana", status: "pendente", version: "3.0.0", createdAt: new Date().toISOString(), createdIp: "10.0.0.21", lastSeen: null, lastIp: "" },
+    { id: 2, hostName: "PC-DEV", windowsUser: "usr_sefoc", status: "aprovado", version: "3.0.0", createdAt: new Date().toISOString(), createdIp: "10.0.0.10", lastSeen: new Date().toISOString(), lastIp: "10.0.0.10" },
+  ];
   return (req: IncomingMessage, res: ServerResponse, next: Connect.NextFunction) => {
-    const url = (req.url ?? "").split("?")[0];
-    if (url === "/local/me") return sendJson(res, { isAdmin: process.env.LETREIRO_MOCK_ADMIN === "1" });
-    if (url === "/api/letreiro/screenshot-capability") {
-      if (process.env.LETREIRO_MOCK_LEGACY_CAPTURE === "1") {
-        res.statusCode = 200;
-        res.setHeader("Content-Type", "text/html");
-        res.end("<!doctype html><html><body>SAGRA Web</body></html>");
-        return;
-      }
-      return sendJson(res, { highQuality: true });
+    let url = (req.url ?? "").split("?")[0];
+    // Aliases POST de gravação, como na API real.
+    const alias = req.method === "POST" ? url.match(/^(\/api\/letreiro\/(?:config|instances|groups\/\d+|sounds\/[A-Za-z0-9_-]+))\/(update|delete)$/) : null;
+    if (alias) {
+      url = alias[1];
+      req.method = alias[2] === "delete" ? "DELETE" : "PUT";
     }
+    const decision = url.match(/^\/api\/letreiro\/dispositivos\/(aprovar|revogar)$/);
+    if (decision && req.method === "POST") {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+      req.on("end", () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { ids?: number[] };
+        let updated = 0;
+        for (const row of devices) {
+          if (!(body.ids ?? []).includes(row.id)) continue;
+          if (decision[1] === "aprovar" && row.status === "pendente") { row.status = "aprovado"; updated++; }
+          if (decision[1] === "revogar" && row.status !== "revogado") { row.status = "revogado"; updated++; }
+        }
+        sendJson(res, { status: "ok", updated });
+      });
+      return;
+    }
+    if (url === "/api/letreiro/dispositivos") return sendJson(res, { devices, approvalMode: "manual", legacyLogin: true });
+    if (url === "/local/me") return sendJson(res, { isAdmin: process.env.LETREIRO_MOCK_ADMIN === "1" });
     if (url === "/local/config" && req.method === "PUT") {
       const chunks: Buffer[] = [];
       req.on("data", chunk => chunks.push(Buffer.from(chunk)));
@@ -277,113 +253,6 @@ function localPreviewMock(): Connect.NextHandleFunction {
         return sendJson(res, { status: "ok" });
       }
     }
-    if (url === "/api/letreiro/commands") {
-      return sendJson(res, { commands: MOCK_COMMANDS });
-    }
-    const runMatch = url.match(/^\/api\/letreiro\/commands\/(\d+)\/run$/);
-    if (runMatch) {
-      const command = MOCK_COMMANDS.find((item) => item.id === Number(runMatch[1]));
-      const chunks: Buffer[] = [];
-      req.on("data", chunk => chunks.push(Buffer.from(chunk)));
-      req.on("end", () => {
-        const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as {
-          targets?: { hostName: string; windowsUser: string }[];
-          groupIds?: number[];
-        };
-        const fromGroups = (body.groupIds ?? []).flatMap((id) => stationGroups.find((group) => group.id === id)?.members ?? []);
-        const targets = [...(body.targets ?? []), ...fromGroups];
-        const unique = new Map(targets.map((row) => [`${row.hostName}\n${row.windowsUser}`, row]));
-        const resolved = [...unique.values()];
-        if (!resolved.length) resolved.push({ hostName: "PC-DEV", windowsUser: "usr_sefoc" });
-        for (const target of resolved) {
-          jobs.unshift({
-            id: jobId++,
-            name: command?.name ?? "biblioteca",
-            kind: command?.kind ?? "bat",
-            ...target,
-            status: "ok",
-            exitCode: 0,
-            stdout: command?.name === "Listar janelas" ? MOCK_WINDOW_TABLE : "Script da biblioteca executado.",
-            stderr: "",
-            createdAt: new Date().toISOString(),
-          });
-        }
-        sendJson(res, { queued: resolved.length });
-      });
-      return;
-    }
-    if (url === "/api/letreiro/jobs/run") {
-      const chunks: Buffer[] = [];
-      req.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
-      req.on("end", () => {
-        let stdout = "Resposta de teste do letreiro.";
-        let name = "terminal";
-        let kind = "bat";
-        try {
-          const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as {
-            content?: string;
-            name?: string;
-            kind?: string;
-            targets?: { hostName: string; windowsUser: string }[];
-          };
-          if (body.content) stdout = `Executado: ${body.content}`;
-          if (body.name) name = body.name;
-          if (body.kind) kind = body.kind;
-          if (name.startsWith("sagra-desktop/")) {
-            const target = body.targets?.[0] ?? { hostName: "PC-DEV", windowsUser: "usr_sefoc" };
-            const key = `${target.hostName}\n${target.windowsUser}`;
-            const windows = desktopWindows[key] ??= structuredClone(MOCK_WINDOWS);
-            if (name.startsWith("sagra-desktop/windows/")) stdout = JSON.stringify({ type: "windows", windows, monitors: MOCK_MONITORS, capturedAt: new Date().toISOString(), truncated: false });
-            else if (name.startsWith("sagra-desktop/screenshot")) stdout = name.startsWith("sagra-desktop/screenshot-hq/") && process.env.LETREIRO_MOCK_TRUNCATED_CAPTURE === "1"
-              ? '{"type":"screenshot","image":"' + "A".repeat(65500) + '\n…[truncado]'
-              : JSON.stringify({ type: "screenshot", mime: "image/jpeg", image: mockScreenshot, width: 1280, height: 720, originalWidth: 1920, originalHeight: 1080, capturedAt: new Date().toISOString() });
-            else {
-              const move = body.content?.match(/::Move\(\[long\](\d+), \[int\]\d+, \[long\]\d+, '([\w.\\-]+)'\)/);
-              const moved = windows.find(item => item.handle === move?.[1]);
-              if (moved && move && MOCK_MONITORS.some(m => m.id === move[2])) moved.monitorId = move[2];
-              const action = body.content?.match(/::Act\(\[long\](\d+), \[int\]\d+, \[long\]\d+, '(\w+)'\)/);
-              const row = windows.find(item => item.handle === action?.[1]);
-              if (row && action) {
-                if (action[2] === "close") windows.splice(windows.indexOf(row), 1);
-                if (action[2] === "minimize") row.state = "minimized";
-                if (action[2] === "maximize") row.state = "maximized";
-                if (action[2] === "fullscreen") row.fullscreen = !row.fullscreen;
-              }
-              stdout = JSON.stringify({ type: "action", message: "Ação aplicada na estação simulada." });
-            }
-            jobs.unshift({ id: jobId++, name, kind, ...target, status: "ok", exitCode: 0, stdout, stderr: "", createdAt: new Date().toISOString() });
-            sendJson(res, { queued: 1 });
-            return;
-          }
-        } catch {
-          /* keep defaults */
-        }
-        jobs.unshift({
-          id: jobId++,
-          name,
-          kind,
-          hostName: "PC-DEV",
-          windowsUser: "usr_sefoc",
-          status: "ok",
-          exitCode: 0,
-          stdout,
-          stderr: "",
-          createdAt: new Date().toISOString(),
-        });
-        sendJson(res, { queued: 1 });
-      });
-      return;
-    }
-    const screenshotMatch = url.match(/^\/api\/letreiro\/jobs\/(\d+)\/result$/);
-    if (screenshotMatch) return sendJson(res, { stdout: jobs.find(job => job.id === Number(screenshotMatch[1]))?.stdout ?? "" });
-    if (url === "/api/letreiro/jobs") {
-      if (req.method === "DELETE") {
-        jobs.length = 0;
-        return sendJson(res, { status: "ok" });
-      }
-      return sendJson(res, { jobs });
-    }
-    if (url === "/api/letreiro/settings") return sendJson(res, { commandPollIntervalSec: 10 });
     if (url === "/api/letreiro/config") {
       if (req.method === "PUT") {
         const chunks: Buffer[] = [];

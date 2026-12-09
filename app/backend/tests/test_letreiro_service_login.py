@@ -7,7 +7,6 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from routers import auth_routes, ip_admin_routes
-from routers.letreiro_routes import ADMIN_SAM
 from routers.api import AccessControlMiddleware
 from security.api_auth import APIAccessMiddleware
 from security.letreiro_service import (
@@ -81,6 +80,11 @@ def letreiro(monkeypatch, session_secret):
     def admin_instances():
         return {"ok": True}
 
+    @app.get("/api/letreiro/config")
+    def widget_config(request: Request):
+        device = getattr(request.state, "letreiro_device", None)
+        return {"device": device.host_name if device else None}
+
     def make_client(ip=CLIENT_IP):
         return TestClient(
             app, client=(ip, 50000), base_url="https://intranet.example", follow_redirects=False,
@@ -120,7 +124,7 @@ def test_widget_preserva_heartbeat_e_rejeita_administracao(letreiro):
 
 def test_administracao_exige_sessao_da_conta_humana_do_administrador(letreiro, monkeypatch):
     client, _, _ = letreiro
-    admin_ponto = int(ADMIN_SAM.removeprefix("p_"))
+    admin_ponto = 918713
     monkeypatch.setattr(
         "services.user_registered_ips_service.user_ip_is_registered", lambda *_: True,
     )
@@ -201,3 +205,95 @@ def test_pontos_de_servico_configuraveis(monkeypatch):
 )
 def test_escopo_de_rotas_do_letreiro(path, method, expected):
     assert is_letreiro_api_route(path, method) is expected
+
+
+def test_cabecalho_de_usuario_windows_nao_concede_administracao(letreiro):
+    client, _, _ = letreiro
+    assert client.post("/api/auth/session", json={"ponto": SERVICE_PONTO}, headers=LETREIRO_UA).status_code == 200
+    spoof = {**LETREIRO_UA, "X-Letreiro-Windows-User": r"REDECAMARA\P_918713"}
+    assert client.get("/api/letreiro/instances", headers=spoof).status_code == 403
+    assert client.get("/api/letreiro/config", headers=LETREIRO_UA).status_code == 200
+
+
+def test_rotas_do_widget_exigem_sessao_ou_token(letreiro):
+    client, _, _ = letreiro
+    assert client.get("/api/letreiro/config").status_code == 403
+    assert client.post("/api/letreiro/heartbeat").status_code == 403
+
+
+def test_login_legado_pode_ser_desligado(letreiro, monkeypatch):
+    client, _, _ = letreiro
+    monkeypatch.setenv("SAGRA_LETREIRO_LEGACY_LOGIN", "0")
+    res = client.post("/api/auth/session", json={"ponto": SERVICE_PONTO}, headers=LETREIRO_UA)
+    assert res.status_code == 401
+
+
+def test_administradores_configuraveis(monkeypatch):
+    from security.letreiro_service import is_letreiro_admin_ponto
+
+    monkeypatch.delenv("SAGRA_LETREIRO_ADMIN_PONTOS", raising=False)
+    assert is_letreiro_admin_ponto(918713)
+    assert not is_letreiro_admin_ponto(SERVICE_PONTO)
+    monkeypatch.setenv("SAGRA_LETREIRO_ADMIN_PONTOS", "p_1234; 5678")
+    assert is_letreiro_admin_ponto(1234) and is_letreiro_admin_ponto(5678)
+    assert not is_letreiro_admin_ponto(918713)
+
+
+@pytest.fixture
+def devices(monkeypatch):
+    from security import letreiro_devices
+    from security.letreiro_devices import LetreiroDevice, hash_token
+
+    letreiro_devices.clear_cache()
+    store = {
+        hash_token("a" * 64): LetreiroDevice(1, "PC-OK", r"DOM\ana", "aprovado"),
+        hash_token("p" * 64): LetreiroDevice(2, "PC-NOVO", r"DOM\bob", "pendente"),
+        hash_token("r" * 64): LetreiroDevice(3, "PC-VELHO", r"DOM\eva", "revogado"),
+    }
+
+    def query(sql, params=()):
+        if "FROM tabLetreiroDispositivo" in sql:
+            device = store.get(params[0])
+            if device is None:
+                return []
+            return [{"Id": device.id, "HostName": device.host_name, "WindowsUser": device.windows_user,
+                     "Status": device.status}]
+        if "UPDATE tabLetreiroDispositivo" in sql:
+            return None
+        raise AssertionError(sql)
+
+    import database
+
+    monkeypatch.setattr(database.db, "execute_query", query)
+    yield
+    letreiro_devices.clear_cache()
+
+
+def test_token_aprovado_le_fila_e_config_sem_login(letreiro, devices):
+    _, _, make_client = letreiro
+    client = make_client()
+    headers = {"X-Letreiro-Device-Token": "a" * 64}
+    assert client.get("/api/os/search", headers=headers).json() == {"painel": True}
+    assert client.get("/api/letreiro/config", headers=headers).json() == {"device": "PC-OK"}
+    assert client.get("/api/letreiro/instances", headers=headers).status_code == 403
+    assert client.get("/api/protected", headers=headers).status_code == 403
+    assert client.post("/api/os/search", headers=headers).status_code == 403
+
+
+def test_token_pendente_revogado_ou_desconhecido_e_recusado(letreiro, devices):
+    _, _, make_client = letreiro
+    client = make_client()
+    pending = client.get("/api/os/search", headers={"X-Letreiro-Device-Token": "p" * 64})
+    assert pending.status_code == 401
+    assert pending.json()["code"] == "letreiro_dispositivo_pendente"
+    for token in ("r" * 64, "x" * 64, "curto"):
+        res = client.get("/api/os/search", headers={"X-Letreiro-Device-Token": token})
+        assert res.status_code == 401
+        assert res.json()["code"] == "letreiro_dispositivo_invalido"
+
+
+def test_token_nao_vale_fora_da_rede_interna(letreiro, devices):
+    _, _, make_client = letreiro
+    client = make_client("8.8.8.8")
+    res = client.get("/api/os/search", headers={"X-Letreiro-Device-Token": "a" * 64})
+    assert res.status_code == 403

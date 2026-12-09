@@ -7,11 +7,30 @@ public class AdminHostTests
     {
         Assert.True(AdminHost.TryMapProxyPath("/api/letreiro/instances", out var mapped));
         Assert.Equal("/letreiro/instances", mapped);
-        Assert.True(AdminHost.TryMapProxyPath("/api/letreiro/jobs/run?x=1", out mapped));
-        Assert.Equal("/letreiro/jobs/run?x=1", mapped);
+        Assert.True(AdminHost.TryMapProxyPath("/api/letreiro/config?x=1", out mapped));
+        Assert.Equal("/letreiro/config?x=1", mapped);
         Assert.False(AdminHost.TryMapProxyPath("/api/os/search", out _));
         Assert.False(AdminHost.TryMapProxyPath("/api/letreiro-extra", out _));
         Assert.False(AdminHost.TryMapProxyPath("/index.html", out _));
+    }
+
+    [Theory]
+    [InlineData("/api/letreiro/jobs/run")]
+    [InlineData("/api/letreiro/jobs")]
+    [InlineData("/letreiro/commands/3/run")]
+    [InlineData("/api/letreiro/screenshot-capability")]
+    [InlineData("/api/letreiro/settings?x=1")]
+    public void ProxyRefusesRemovedRemoteControlRoutes(string path)
+    {
+        Assert.True(LetreiroApiClient.IsRemovedAdminRoute(path));
+    }
+
+    [Fact]
+    public void ProxyKeepsDisplayAdminRoutes()
+    {
+        Assert.False(LetreiroApiClient.IsRemovedAdminRoute("/api/letreiro/config"));
+        Assert.False(LetreiroApiClient.IsRemovedAdminRoute("/api/letreiro/dispositivos"));
+        Assert.False(LetreiroApiClient.IsRemovedAdminRoute("/api/letreiro/groups/2/update"));
     }
 
     [Fact]

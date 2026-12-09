@@ -13,44 +13,82 @@ public sealed class LetreiroApiException : Exception
 
 public sealed class LetreiroApiClient : IDisposable
 {
+    public const string DeviceTokenHeader = "X-Letreiro-Device-Token";
+    public const string DeviceInvalidCode = "letreiro_dispositivo_invalido";
+    public const string DevicePendingCode = "letreiro_dispositivo_pendente";
+
     readonly HttpClient _http;
     readonly CookieContainer _cookies = new();
     string _baseUrl;
-    bool _sslVerify;
+    string? _deviceToken;
 
     public bool LoggedIn { get; private set; }
 
-    public LetreiroApiClient(string baseUrl, bool sslVerify = false, TimeSpan? timeout = null)
+    /// <summary>Usando o token aprovado do dispositivo (sem sessão por cookie).</summary>
+    public bool UsingDeviceToken => _deviceToken is not null;
+
+    public bool Authenticated => LoggedIn || UsingDeviceToken;
+
+    /// <summary>Disparado quando a API recusa o token do dispositivo (pendente/revogado).</summary>
+    public event Action? DeviceTokenRejected;
+
+    // O certificado do servidor é sempre validado pela cadeia do Windows (AC da Câmara).
+    // Não existe opção para ignorar erros de TLS.
+    public LetreiroApiClient(string baseUrl, TimeSpan? timeout = null)
     {
-        _baseUrl = (baseUrl ?? "").TrimEnd('/');
-        _sslVerify = sslVerify;
+        _baseUrl = ConfigStore.NormalizeApiBaseUrl(baseUrl);
         var handler = new HttpClientHandler
         {
             CookieContainer = _cookies,
             UseCookies = true,
         };
-        if (!sslVerify)
-            handler.ServerCertificateCustomValidationCallback = static (_, _, _, _) => true;
         _http = new HttpClient(handler) { Timeout = timeout ?? TimeSpan.FromSeconds(20) };
         _http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
-        _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "SAGRA-Letreiro/2.0");
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "SAGRA-Letreiro/3.0");
     }
 
-    public void Configure(string baseUrl, bool sslVerify)
+    public string BaseUrl => _baseUrl;
+
+    public void Configure(string baseUrl)
     {
-        var next = (baseUrl ?? "").TrimEnd('/');
-        if (next != _baseUrl || sslVerify != _sslVerify) LoggedIn = false;
+        var next = ConfigStore.NormalizeApiBaseUrl(baseUrl);
+        if (next != _baseUrl)
+        {
+            LoggedIn = false;
+            _deviceToken = null;
+        }
         _baseUrl = next;
-        _sslVerify = sslVerify;
+    }
+
+    public void UseDeviceToken(string? token)
+    {
+        _deviceToken = string.IsNullOrWhiteSpace(token) ? null : token.Trim();
     }
 
     string Url(string path) => _baseUrl + (path.StartsWith('/') ? path : "/" + path);
 
+    void AddAuth(HttpRequestMessage req)
+    {
+        if (_deviceToken is not null)
+            req.Headers.TryAddWithoutValidation(DeviceTokenHeader, _deviceToken);
+    }
+
+    void OnUnauthorized(int code, string? text)
+    {
+        LoggedIn = false;
+        if (_deviceToken is null || code != 401) return;
+        var apiCode = ExtractCode(text);
+        if (apiCode is DeviceInvalidCode or DevicePendingCode)
+        {
+            _deviceToken = null;
+            DeviceTokenRejected?.Invoke();
+        }
+    }
+
     async Task<JsonElement> RequestAsync(HttpMethod method, string path, object? body = null, CancellationToken ct = default)
     {
         using var req = new HttpRequestMessage(method, Url(path));
-        if (path.StartsWith("/letreiro/", StringComparison.OrdinalIgnoreCase))
-            req.Headers.TryAddWithoutValidation("X-Letreiro-Windows-User", LetreiroAdmin.CurrentWindowsUser());
+        AddAuth(req);
         if (body is not null) req.Content = JsonContent.Create(body);
         HttpResponseMessage response;
         try
@@ -66,7 +104,7 @@ public sealed class LetreiroApiClient : IDisposable
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (code is 401 or 403)
         {
-            LoggedIn = false;
+            OnUnauthorized(code, text);
             throw new LetreiroApiException(ExtractDetail(text) ?? "Sessão ausente ou inválida.", code);
         }
         if (code >= 400)
@@ -85,6 +123,19 @@ public sealed class LetreiroApiClient : IDisposable
 
     public readonly record struct ForwardedResponse(int StatusCode, string ContentType, byte[] Body);
 
+    const string LegacyAdminUserHeader = "X-Letreiro-Windows-User";
+
+    /// <summary>Comandos remotos, capturas de tela e ajustes de execução foram removidos do produto.</summary>
+    public static bool IsRemovedAdminRoute(string path)
+    {
+        var p = (path ?? "").Split('?')[0].TrimEnd('/').ToLowerInvariant();
+        if (p.StartsWith("/api/", StringComparison.Ordinal)) p = p[4..];
+        return p.StartsWith("/letreiro/jobs", StringComparison.Ordinal)
+            || p.StartsWith("/letreiro/commands", StringComparison.Ordinal)
+            || p.StartsWith("/letreiro/screenshot", StringComparison.Ordinal)
+            || p.StartsWith("/letreiro/settings", StringComparison.Ordinal);
+    }
+
     public async Task<ForwardedResponse> ForwardAsync(
         HttpMethod method,
         string pathAndQuery,
@@ -95,7 +146,7 @@ public sealed class LetreiroApiClient : IDisposable
         var path = pathAndQuery ?? "";
         if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase))
             path = path[4..];
-        if (!path.StartsWith("/letreiro", StringComparison.OrdinalIgnoreCase))
+        if (!path.StartsWith("/letreiro", StringComparison.OrdinalIgnoreCase) || IsRemovedAdminRoute(path))
         {
             return new ForwardedResponse(
                 404,
@@ -104,7 +155,11 @@ public sealed class LetreiroApiClient : IDisposable
         }
 
         using var req = new HttpRequestMessage(method, Url(path));
-        req.Headers.TryAddWithoutValidation("X-Letreiro-Windows-User", LetreiroAdmin.CurrentWindowsUser());
+        AddAuth(req);
+        // Compatibilidade com servidores até 1.166, que também conferiam este cabeçalho nas rotas
+        // de administração. O servidor atual ignora o cabeçalho e decide pela sessão do SAGRA.
+        if (!UsingDeviceToken)
+            req.Headers.TryAddWithoutValidation(LegacyAdminUserHeader, Environment.UserDomainName + "\\" + Environment.UserName);
         if (body is { Length: > 0 })
         {
             req.Content = new ByteArrayContent(body);
@@ -129,7 +184,7 @@ public sealed class LetreiroApiClient : IDisposable
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
             var type = response.Content.Headers.ContentType?.ToString() ?? "application/json; charset=utf-8";
             var code = (int)response.StatusCode;
-            if (code is 401 or 403) LoggedIn = false;
+            if (code is 401 or 403) OnUnauthorized(code, Encoding.UTF8.GetString(bytes));
             return new ForwardedResponse(code, type, bytes);
         }
     }
@@ -145,6 +200,58 @@ public sealed class LetreiroApiClient : IDisposable
         if (!string.IsNullOrEmpty(password)) body["password"] = password;
         await RequestAsync(HttpMethod.Post, "/auth/session", body, ct).ConfigureAwait(false);
         LoggedIn = true;
+    }
+
+    public readonly record struct DeviceRegistration(int Id, string Token, string Status);
+
+    /// <summary>Pede um token para esta instalação. Null quando a API ainda não tem a rota.</summary>
+    public async Task<DeviceRegistration?> RegisterDeviceAsync(
+        string host, string windowsUser, string version, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, Url("/letreiro/dispositivos/registro"))
+        {
+            Content = JsonContent.Create(new { hostName = host, windowsUser, version }),
+        };
+        var (code, text) = await SendRawAsync(req, ct).ConfigureAwait(false);
+        // 404/405: API sem a rota. 401/403: API anterior (rota fora da lista pública) ou fora da rede interna.
+        if (code is 401 or 403 or 404 or 405) return null;
+        if (code >= 400) throw new LetreiroApiException($"Registro do dispositivo: HTTP {code}: {ExtractDetail(text)}", code);
+        using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text);
+        var token = GetString(doc.RootElement, "token") ?? "";
+        if (token.Length < 32) throw new LetreiroApiException("Registro do dispositivo: resposta sem token.");
+        return new DeviceRegistration(GetInt(doc.RootElement, "id"), token, GetString(doc.RootElement, "status") ?? "");
+    }
+
+    /// <summary>Situação do token (aprovado/pendente/revogado/desconhecido). Null quando a API não tem a rota.</summary>
+    public async Task<string?> FetchDeviceStatusAsync(string token, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, Url("/letreiro/dispositivos/status"));
+        req.Headers.TryAddWithoutValidation(DeviceTokenHeader, token);
+        var (code, text) = await SendRawAsync(req, ct).ConfigureAwait(false);
+        if (code is 404 or 405) return null;
+        if (code >= 400) throw new LetreiroApiException($"Situação do dispositivo: HTTP {code}: {ExtractDetail(text)}", code);
+        using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text);
+        return GetString(doc.RootElement, "status") ?? "desconhecido";
+    }
+
+    async Task<(int Code, string Text)> SendRawAsync(HttpRequestMessage req, CancellationToken ct)
+    {
+        HttpResponseMessage response;
+        try
+        {
+            response = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            throw new LetreiroApiException($"Falha de rede: {ex.Message}");
+        }
+        using (response)
+        {
+            var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            // HTML (proxy/SPA) no lugar da API antiga também conta como rota inexistente.
+            if (text.TrimStart().StartsWith('<')) return (404, "");
+            return ((int)response.StatusCode, text);
+        }
     }
 
     public async Task<List<string>> FetchSetoresAsync(CancellationToken ct = default)
@@ -352,6 +459,23 @@ public sealed class LetreiroApiClient : IDisposable
         return text.Length > 300 ? text[..300] : text;
     }
 
+    static string? ExtractCode(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String
+                ? code.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     static string? GetString(JsonElement row, string name) =>
         row.TryGetProperty(name, out var el) && el.ValueKind != JsonValueKind.Null ? el.ToString() : null;
 
@@ -412,215 +536,6 @@ public sealed class LetreiroApiClient : IDisposable
         return null;
     }
 
-    public async Task<List<LetreiroInstance>> FetchLetreiroInstancesAsync(CancellationToken ct = default)
-    {
-        var row = await RequestAsync(HttpMethod.Get, "/letreiro/instances", ct: ct).ConfigureAwait(false);
-        var list = new List<LetreiroInstance>();
-        if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("instances", out var items)
-            || items.ValueKind != JsonValueKind.Array)
-            return list;
-        foreach (var item in items.EnumerateArray())
-        {
-            if (item.ValueKind != JsonValueKind.Object) continue;
-            DateTime? seen = null;
-            if (item.TryGetProperty("lastSeen", out var last) && last.ValueKind == JsonValueKind.String
-                && DateTime.TryParse(last.GetString(), out var parsed))
-                seen = parsed;
-            list.Add(new LetreiroInstance
-            {
-                HostName = GetString(item, "hostName") ?? "",
-                WindowsUser = GetString(item, "windowsUser") ?? "",
-                Nome = GetString(item, "nome") ?? "",
-                Setor = GetString(item, "setor") ?? "",
-                Version = GetString(item, "version") ?? "",
-                Ponto = GetString(item, "ponto") ?? "",
-                LastSeen = seen,
-                Online = item.TryGetProperty("online", out var on) && on.ValueKind == JsonValueKind.True,
-                HasConfig = item.TryGetProperty("hasConfig", out var hc) && hc.ValueKind == JsonValueKind.True,
-            });
-        }
-        return list;
-    }
-
-    public async Task PutLetreiroConfigAsync(
-        AppConfig payload,
-        string? hostName,
-        string? targetUser,
-        bool applyToAll,
-        CancellationToken ct = default)
-    {
-        await RequestAsync(HttpMethod.Put, "/letreiro/config", new
-        {
-            windowsUser = LetreiroAdmin.CurrentWindowsUser(),
-            hostName,
-            targetUser,
-            applyToAll,
-            payload = ConfigStore.ForRemote(payload),
-        }, ct).ConfigureAwait(false);
-    }
-
-    public async Task PutLetreiroInstanceProfileAsync(
-        string hostName,
-        string targetUser,
-        string nome,
-        string setor,
-        CancellationToken ct = default)
-    {
-        await RequestAsync(HttpMethod.Put, "/letreiro/instances", new
-        {
-            windowsUser = LetreiroAdmin.CurrentWindowsUser(),
-            hostName,
-            targetUser,
-            nome,
-            setor,
-        }, ct).ConfigureAwait(false);
-    }
-
-    public async Task<List<LetreiroCommand>> FetchLetreiroCommandsAsync(CancellationToken ct = default)
-    {
-        var row = await RequestAsync(HttpMethod.Get, "/letreiro/commands", ct: ct).ConfigureAwait(false);
-        var list = new List<LetreiroCommand>();
-        if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("commands", out var items)
-            || items.ValueKind != JsonValueKind.Array)
-            return list;
-        foreach (var item in items.EnumerateArray())
-        {
-            var cmd = MapCommand(item);
-            if (cmd is not null) list.Add(cmd);
-        }
-        return list;
-    }
-
-    public async Task<int> CreateLetreiroCommandAsync(LetreiroCommand command, CancellationToken ct = default)
-    {
-        var row = await RequestAsync(HttpMethod.Post, "/letreiro/commands", new
-        {
-            windowsUser = LetreiroAdmin.CurrentWindowsUser(),
-            name = command.Name,
-            kind = command.Kind,
-            content = command.Content,
-            timeoutSec = command.TimeoutSec,
-        }, ct).ConfigureAwait(false);
-        return GetInt(row, "id");
-    }
-
-    public async Task UpdateLetreiroCommandAsync(LetreiroCommand command, CancellationToken ct = default)
-    {
-        await RequestAsync(HttpMethod.Put, $"/letreiro/commands/{command.Id}", new
-        {
-            windowsUser = LetreiroAdmin.CurrentWindowsUser(),
-            name = command.Name,
-            kind = command.Kind,
-            content = command.Content,
-            timeoutSec = command.TimeoutSec,
-        }, ct).ConfigureAwait(false);
-    }
-
-    public async Task DeleteLetreiroCommandAsync(int commandId, CancellationToken ct = default)
-    {
-        var qs = Query(("windowsUser", LetreiroAdmin.CurrentWindowsUser()));
-        await RequestAsync(HttpMethod.Delete, $"/letreiro/commands/{commandId}?{qs}", ct: ct).ConfigureAwait(false);
-    }
-
-    public async Task<int> RunLetreiroCommandAsync(
-        int commandId,
-        IEnumerable<LetreiroJobTarget> targets,
-        bool allOnline,
-        CancellationToken ct = default)
-    {
-        var row = await RequestAsync(HttpMethod.Post, $"/letreiro/commands/{commandId}/run", new
-        {
-            windowsUser = LetreiroAdmin.CurrentWindowsUser(),
-            allOnline,
-            targets = targets.Select(t => new { hostName = t.HostName, windowsUser = t.WindowsUser }).ToList(),
-        }, ct).ConfigureAwait(false);
-        return GetInt(row, "queued");
-    }
-
-    public async Task<int> RunLetreiroAdhocAsync(
-        string kind,
-        string content,
-        string name,
-        IEnumerable<LetreiroJobTarget> targets,
-        bool allOnline,
-        int timeoutSec = 60,
-        CancellationToken ct = default)
-    {
-        var row = await RequestAsync(HttpMethod.Post, "/letreiro/jobs/run", new
-        {
-            windowsUser = LetreiroAdmin.CurrentWindowsUser(),
-            allOnline,
-            name,
-            kind,
-            content,
-            timeoutSec,
-            targets = targets.Select(t => new { hostName = t.HostName, windowsUser = t.WindowsUser }).ToList(),
-        }, ct).ConfigureAwait(false);
-        return GetInt(row, "queued");
-    }
-
-    public async Task<int> FetchLetreiroCommandPollIntervalAsync(CancellationToken ct = default)
-    {
-        var row = await RequestAsync(HttpMethod.Get, "/letreiro/settings", ct: ct).ConfigureAwait(false);
-        return LetreiroCommandPoll.Clamp(GetInt(row, "commandPollIntervalSec"));
-    }
-
-    public async Task PutLetreiroCommandPollIntervalAsync(int seconds, CancellationToken ct = default)
-    {
-        await RequestAsync(HttpMethod.Put, "/letreiro/settings", new
-        {
-            windowsUser = LetreiroAdmin.CurrentWindowsUser(),
-            commandPollIntervalSec = LetreiroCommandPoll.Clamp(seconds),
-        }, ct).ConfigureAwait(false);
-    }
-
-    public async Task<(LetreiroJob? Job, int PollIntervalSec)> FetchPendingLetreiroJobAsync(
-        string host, string windowsUser, CancellationToken ct = default)
-    {
-        var qs = Query(("host", host), ("user", windowsUser));
-        var row = await RequestAsync(HttpMethod.Get, "/letreiro/jobs/pending?" + qs, ct: ct).ConfigureAwait(false);
-        var interval = LetreiroCommandPoll.DefaultSec;
-        if (row.ValueKind == JsonValueKind.Object)
-            interval = LetreiroCommandPoll.Clamp(GetInt(row, "pollIntervalSec"));
-        if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("job", out var job)
-            || job.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined or JsonValueKind.False)
-            return (null, interval);
-        return (MapJob(job, includeContent: true), interval);
-    }
-
-    public async Task PostLetreiroJobResultAsync(
-        int jobId,
-        string host,
-        string windowsUser,
-        RemoteScriptOutcome outcome,
-        CancellationToken ct = default)
-    {
-        await RequestAsync(HttpMethod.Post, $"/letreiro/jobs/{jobId}/result", new
-        {
-            hostName = host,
-            windowsUser,
-            exitCode = outcome.ExitCode,
-            stdout = outcome.Stdout,
-            stderr = outcome.Stderr,
-            timedOut = outcome.TimedOut,
-        }, ct).ConfigureAwait(false);
-    }
-
-    public async Task<List<LetreiroJob>> FetchLetreiroJobsAsync(CancellationToken ct = default)
-    {
-        var row = await RequestAsync(HttpMethod.Get, "/letreiro/jobs", ct: ct).ConfigureAwait(false);
-        var list = new List<LetreiroJob>();
-        if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("jobs", out var items)
-            || items.ValueKind != JsonValueKind.Array)
-            return list;
-        foreach (var item in items.EnumerateArray())
-        {
-            var job = MapJob(item, includeContent: false);
-            if (job is not null) list.Add(job);
-        }
-        return list;
-    }
-
     public readonly record struct SoundCatalogItem(string Id, string Name, string OriginalName, long Size);
 
     public async Task<List<SoundCatalogItem>> ListSoundsAsync(CancellationToken ct = default)
@@ -648,7 +563,7 @@ public sealed class LetreiroApiClient : IDisposable
         var id = ArrivalSound.Clamp(soundId);
         if (!ArrivalSound.IsPlayableId(id)) return null;
         using var req = new HttpRequestMessage(HttpMethod.Get, Url($"/letreiro/sounds/{id}"));
-        req.Headers.TryAddWithoutValidation("X-Letreiro-Windows-User", LetreiroAdmin.CurrentWindowsUser());
+        AddAuth(req);
         HttpResponseMessage response;
         try
         {
@@ -670,59 +585,6 @@ public sealed class LetreiroApiClient : IDisposable
             return 0;
         if (el.TryGetInt64(out var n)) return n;
         return long.TryParse(el.ToString(), out var parsed) ? parsed : 0;
-    }
-
-    static LetreiroCommand? MapCommand(JsonElement item)
-    {
-        if (item.ValueKind != JsonValueKind.Object) return null;
-        return new LetreiroCommand
-        {
-            Id = GetInt(item, "id"),
-            Name = GetString(item, "name") ?? "",
-            Kind = GetString(item, "kind") ?? "bat",
-            Content = GetString(item, "content") ?? "",
-            TimeoutSec = GetInt(item, "timeoutSec") > 0 ? GetInt(item, "timeoutSec") : 60,
-        };
-    }
-
-    static LetreiroJob? MapJob(JsonElement item, bool includeContent)
-    {
-        if (item.ValueKind != JsonValueKind.Object) return null;
-        return new LetreiroJob
-        {
-            Id = GetInt(item, "id"),
-            CommandId = GetNullableInt(item, "commandId"),
-            Name = GetString(item, "name") ?? "",
-            Kind = GetString(item, "kind") ?? "",
-            Content = includeContent ? GetString(item, "content") ?? "" : "",
-            TimeoutSec = GetInt(item, "timeoutSec") > 0 ? GetInt(item, "timeoutSec") : 60,
-            HostName = GetString(item, "hostName") ?? "",
-            WindowsUser = GetString(item, "windowsUser") ?? "",
-            Status = GetString(item, "status") ?? "",
-            ExitCode = GetNullableInt(item, "exitCode"),
-            Stdout = GetString(item, "stdout") ?? "",
-            Stderr = GetString(item, "stderr") ?? "",
-            CreatedAt = GetDate(item, "createdAt"),
-            StartedAt = GetDate(item, "startedAt"),
-            FinishedAt = GetDate(item, "finishedAt"),
-        };
-    }
-
-    static int? GetNullableInt(JsonElement row, string name)
-    {
-        if (!row.TryGetProperty(name, out var el) || el.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-            return null;
-        if (el.TryGetInt32(out var n)) return n;
-        return int.TryParse(el.ToString(), out var parsed) ? parsed : null;
-    }
-
-    static DateTime? GetDate(JsonElement row, string name)
-    {
-        if (!row.TryGetProperty(name, out var el) || el.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-            return null;
-        if (el.ValueKind == JsonValueKind.String && DateTime.TryParse(el.GetString(), out var parsed))
-            return parsed;
-        return DateTime.TryParse(el.ToString(), out var fallback) ? fallback : null;
     }
 
     public void Dispose() => _http.Dispose();

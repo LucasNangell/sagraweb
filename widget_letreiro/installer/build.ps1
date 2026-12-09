@@ -43,19 +43,11 @@ $adminWeb = Join-Path $root 'admin-web'
 $adminDist = Join-Path $adminWeb 'dist'
 Push-Location $adminWeb
 try {
-    $pnpm = Get-Command pnpm -ErrorAction SilentlyContinue
-    if ($pnpm) {
-        pnpm install
-        if ($LASTEXITCODE -ne 0) { throw 'pnpm install do admin-web falhou.' }
-        pnpm build
-        if ($LASTEXITCODE -ne 0) { throw 'pnpm build do admin-web falhou.' }
-    }
-    else {
-        npm install
-        if ($LASTEXITCODE -ne 0) { throw 'npm install do admin-web falhou.' }
-        npm run build
-        if ($LASTEXITCODE -ne 0) { throw 'npm run build do admin-web falhou.' }
-    }
+    # admin-web fica fora do workspace pnpm e usa o próprio package-lock.
+    npm ci --no-audit --no-fund
+    if ($LASTEXITCODE -ne 0) { throw 'npm ci do admin-web falhou.' }
+    npm run build
+    if ($LASTEXITCODE -ne 0) { throw 'npm run build do admin-web falhou.' }
 }
 finally {
     Pop-Location
@@ -70,4 +62,10 @@ Copy-Item $adminDist $adminDest -Recurse
 & $iscc "/DAppVersion=$version" "/DPublishDir=$publishDir" $iss
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup falhou.' }
 
-Write-Host "Instalador: $(Join-Path $root "artifacts\SAGRA-Letreiro-Setup-$version.exe")"
+$setup = Join-Path $root "artifacts\SAGRA-Letreiro-Setup-$version.exe"
+# Assina o instalador; os letreiros 3.x só executam setups com assinatura válida.
+& (Join-Path $PSScriptRoot 'update-signing.ps1') -Sign $setup
+if (-not (Test-Path "$setup.sig")) { throw 'Assinatura do instalador não foi gerada.' }
+
+Write-Host "Instalador: $setup"
+Write-Host "Assinatura: $setup.sig"

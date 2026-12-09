@@ -52,4 +52,17 @@ public static class OsFolderPath
             return false;
         return true;
     }
+
+    /// <summary>
+    /// Só abre no Explorer um caminho absoluto de pasta, sem aspas nem caracteres de controle.
+    /// Impede que um caminho de arquivo (ex.: .exe) vindo da API seja executado.
+    /// </summary>
+    public static bool IsSafeFolder(string? path, Func<string, bool>? directoryExists = null)
+    {
+        if (!IsUsable(path)) return false;
+        var p = path!.Trim();
+        if (p.IndexOfAny(['"', '\0', '\r', '\n', '|', '<', '>', '*', '?']) >= 0) return false;
+        if (!Path.IsPathFullyQualified(p)) return false;
+        return (directoryExists ?? Directory.Exists)(p);
+    }
 }

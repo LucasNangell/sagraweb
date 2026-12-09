@@ -66,6 +66,7 @@ def send_cliente_activation_email(
             subject=subject,
             html_body=html_body,
             from_mailbox=from_mailbox,
+            envio_context={"tipo": "ativacao_cliente"},
         )
         logger.info(
             "E-mail de ativação (cliente) enviado para %s link=%s",

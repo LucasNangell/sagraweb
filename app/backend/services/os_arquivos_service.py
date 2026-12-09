@@ -180,6 +180,7 @@ def send_client_arquivos_email(*, to_email: str, os_id: int, ano: int, token: st
         subject=subject,
         html_body=html_body,
         from_mailbox=from_mailbox,
+        envio_context={"tipo": "os_arquivos_link", "nro_os": os_id, "ano_os": ano},
     )
     logger.info("E-mail de arquivos OS enviado para %s (OS %s/%s)", to_email, os_id, ano)
 

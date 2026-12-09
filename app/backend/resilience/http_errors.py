@@ -36,6 +36,32 @@ def service_unavailable(context: str, exc: BaseException | None = None, **extra)
     )
 
 
+def ews_send_http_exception(exc: Exception) -> HTTPException:
+    """Mapeia falha no envio de e-mail para resposta com motivo legível.
+
+    - recusa do Exchange (destinatário inválido, sem permissão...) → 422
+    - Exchange indisponível → 503
+    - erro inesperado → 500 (detalhe só no log)
+
+    Evita 502: o cliente web e o proxy tratam 502 como queda do servidor.
+    """
+    from services.ews_service import (
+        EWSOperationError,
+        EWSUnavailableError,
+        describe_send_exception,
+    )
+
+    if isinstance(exc, HTTPException):
+        return exc
+    detail = describe_send_exception(exc)
+    if isinstance(exc, EWSOperationError) and not isinstance(exc, EWSUnavailableError):
+        return HTTPException(status_code=422, detail=detail)
+    if isinstance(exc, EWSUnavailableError):
+        return HTTPException(status_code=503, detail=detail, headers={"Retry-After": "5"})
+    log_internal_error("ews_send", exc)
+    return HTTPException(status_code=500, detail=detail)
+
+
 def ews_http_exception(exc: Exception) -> HTTPException:
     """Mapeia falhas EWS para resposta segura ao cliente."""
     from services.ews_service import EWSUnavailableError

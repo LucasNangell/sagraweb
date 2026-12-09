@@ -118,6 +118,7 @@ def send_activation_email(
             html_body=html_body,
             from_mailbox=from_mailbox,
             require_delivery_confirmation=strict,
+            envio_context={"tipo": "ativacao"},
         )
         logger.info("E-mail de ativação enviado")
     except Exception as exc:

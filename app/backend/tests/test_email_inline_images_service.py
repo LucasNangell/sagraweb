@@ -295,7 +295,10 @@ class TestSendEmailEmbedsImages:
         def fake_post(envelope: str):
             captured["envelope"] = envelope
             return etree.fromstring(
-                b'<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body/></soap:Envelope>'
+                b'<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>'
+                b'<CreateItemResponseMessage ResponseClass="Success" '
+                b'xmlns="http://schemas.microsoft.com/exchange/services/2006/messages"/>'
+                b'</soap:Body></soap:Envelope>'
             )
 
         service._post = fake_post  # type: ignore[method-assign]

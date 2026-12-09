@@ -14,6 +14,9 @@ os.environ.setdefault(
 )
 os.environ.setdefault("SAGRA_RATE_LIMIT_ENABLED", "true")
 os.environ.setdefault("MYSQL_ONLY", "true")
+# Registro de envios de e-mail (tabEmailEnvios) desligado nos testes; os
+# testes específicos religam com banco simulado.
+os.environ.setdefault("EMAIL_ENVIO_LOG_ENABLED", "false")
 
 
 @pytest.fixture

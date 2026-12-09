@@ -1268,18 +1268,27 @@ def send_email(
     """
     try:
         service, _cfg = _resolve_ews_for_ponto(str(session.ponto))
-        service.send_email(
+        envio_uid = service.send_email(
             to=request.to,
             subject=request.subject,
-            html_body=request.html
+            html_body=request.html,
+            envio_context={"tipo": "manual", "ponto": session.ponto},
         )
-        
+
         logger.info(f"Email sent successfully to {request.to}")
-        return {"success": True, "message": "E-mail enviado com sucesso"}
-        
+        return {
+            "success": True,
+            "message": "E-mail enviado com sucesso",
+            "envio_id": envio_uid,
+        }
+
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Send Email Error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        from resilience.http_errors import ews_send_http_exception
+
+        raise ews_send_http_exception(e) from e
 
 
 @router.get("/os/{ano}/{os}/proof-files")
@@ -1961,7 +1970,7 @@ def _send_pt_email_impl(request: EmailPTRequest, session: SessionData):
                 fallback_reason = str(e_folder)
                 logger.warning("Erro ao tentar localizar pasta de saída: %s", e_folder)
 
-            service.send_email(
+            envio_uid = service.send_email(
                 to=request.to,
                 subject=assunto,
                 html_body=email_html,
@@ -1972,14 +1981,22 @@ def _send_pt_email_impl(request: EmailPTRequest, session: SessionData):
                     if email_type == "apogee"
                     else (pt_inline_images or None)
                 ) or None,
-                save_to_folder_id=save_to_folder_id
+                save_to_folder_id=save_to_folder_id,
+                envio_context={
+                    "tipo": email_type,
+                    "ponto": request.ponto or session.ponto,
+                    "nro_os": request.os,
+                    "ano_os": request.ano,
+                },
             )
-            
+
             logger.info(f"Email ({email_type}) sent successfully to {request.to} for OS {request.os}/{request.ano}")
-            
+
         except Exception as e_send:
             logger.error(f"EWS Send Error: {e_send}")
-            raise RuntimeError(f"Falha no envio EWS: {e_send}")
+            from resilience.http_errors import ews_send_http_exception
+
+            raise ews_send_http_exception(e_send) from e_send
         
         # 4. Registrar andamento (somente se solicitado explicitamente)
         if request.register_andamento:
@@ -2044,6 +2061,7 @@ def _send_pt_email_impl(request: EmailPTRequest, session: SessionData):
         result_payload = {
             "success": True,
             "message": message,
+            "envio_id": envio_uid,
             "subject": assunto,
             "attachments": attachment_names,
             "proof_file": proof_file_basename or None,

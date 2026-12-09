@@ -107,6 +107,12 @@ def send_gravacao_notification_email(
             subject=subject,
             html_body=html_body,
             from_mailbox=_activation_from_mailbox() or None,
+            envio_context={
+                "tipo": f"gravacao_{event}",
+                "ponto": operador_ponto,
+                "nro_os": os_id,
+                "ano_os": ano,
+            },
         )
         logger.info(
             "Notificação de gravação %s da OS %s/%s enviada para %s",

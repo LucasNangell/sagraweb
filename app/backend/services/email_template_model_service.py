@@ -1000,5 +1000,11 @@ def send_model_test_email(model_id: int, to_email: str, *, updated_by_ponto: Opt
         model["variante"],
         to_email,
     )
-    service.send_email(to=[to_email], subject=subject, html_body=html, from_mailbox=from_mailbox)
+    service.send_email(
+        to=[to_email],
+        subject=subject,
+        html_body=html,
+        from_mailbox=from_mailbox,
+        envio_context={"tipo": "teste_modelo", "ponto": updated_by_ponto},
+    )
     return {"to": to_email, "subject": subject, "from_mailbox": from_mailbox or ""}

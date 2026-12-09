@@ -61,6 +61,7 @@ def send_password_reset_email(
             html_body=html_body,
             from_mailbox=from_mailbox or None,
             require_delivery_confirmation=strict,
+            envio_context={"tipo": "recuperacao_senha"},
         )
         logger.info("E-mail de recuperação de senha enviado")
     except Exception as exc:

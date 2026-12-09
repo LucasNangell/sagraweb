@@ -1107,6 +1107,7 @@ def send_template_test_email(
         subject=subject_out,
         html_body=html_out,
         from_mailbox=from_mailbox,
+        envio_context={"tipo": "teste_template"},
     )
     return {
         "to": to_clean,

@@ -6,8 +6,9 @@ import hashlib
 import logging
 import os
 import re
+import uuid
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import requests
 from requests_negotiate_sspi import HttpNegotiateAuth
@@ -31,6 +32,112 @@ class EWSOperationError(RuntimeError):
         self.response_code = response_code
         self.message_text = message
         super().__init__(f"{operation}: {response_code} {message}".strip())
+
+    @property
+    def user_message(self) -> str:
+        return describe_ews_response_code(self.response_code)
+
+
+class EWSSoapFaultError(EWSUnavailableError, EWSOperationError):
+    """SOAP Fault (HTTP 500) com ResponseCode do EWS.
+
+    Continua sendo EWSUnavailableError para quem já tratava HTTP 500 assim,
+    mas expõe o código para a tradução de erros e o registro do envio.
+    """
+
+    def __str__(self) -> str:
+        return "Exchange retornou erro. Tente novamente em instantes."
+
+
+# Códigos EWS de rejeição síncrona mais comuns no envio, em linguagem de usuário.
+_EWS_SEND_ERROR_MESSAGES: Dict[str, str] = {
+    "ErrorInvalidRecipients": "Um ou mais destinatários são inválidos. Confira os endereços de e-mail.",
+    "ErrorInvalidSmtpAddress": "Endereço de e-mail inválido. Confira os destinatários.",
+    "ErrorInvalidEmailAddress": "Endereço de e-mail inválido. Confira os destinatários.",
+    "ErrorNameResolutionNoResults": "Destinatário não encontrado no catálogo de endereços.",
+    "ErrorNameResolutionMultipleResults": "Destinatário ambíguo no catálogo de endereços; informe o e-mail completo.",
+    "ErrorSendAsDenied": "A conta do sistema não tem permissão para enviar por esta caixa de saída.",
+    "ErrorAccessDenied": "Acesso negado pelo Exchange à caixa de envio.",
+    "ErrorNonExistentMailbox": "A caixa de envio configurada não existe no Exchange.",
+    "ErrorMessageSizeExceeded": "O e-mail excede o tamanho máximo permitido (reduza os anexos).",
+    "ErrorQuotaExceeded": "A caixa de envio está cheia (cota do Exchange excedida).",
+    "ErrorMailboxStoreUnavailable": "A caixa de envio está temporariamente indisponível no Exchange.",
+    "ErrorServerBusy": "O Exchange está ocupado. Tente novamente em instantes.",
+    "ErrorSchemaValidation": "O Exchange rejeitou o formato da mensagem.",
+    "ErrorMessageSubmissionBlocked": "O Exchange bloqueou o envio desta mensagem.",
+    "ErrorSubmissionQuotaExceeded": "Limite de envios do Exchange atingido. Tente mais tarde.",
+}
+
+
+def describe_ews_response_code(code: Optional[str]) -> str:
+    clean = str(code or "").strip()
+    if clean in _EWS_SEND_ERROR_MESSAGES:
+        return _EWS_SEND_ERROR_MESSAGES[clean]
+    if clean:
+        return f"O Exchange recusou o envio ({clean})."
+    return "O Exchange recusou o envio."
+
+
+def describe_send_exception(exc: BaseException) -> str:
+    """Mensagem segura para o usuário a partir de uma falha de envio."""
+    if isinstance(exc, EWSOperationError):
+        return exc.user_message
+    if isinstance(exc, EWSUnavailableError):
+        return str(exc)
+    return "Falha ao enviar o e-mail pelo Exchange."
+
+
+# Cabeçalho de internet que identifica o envio no SAGRA. Os avisos de não
+# entrega (NDR) costumam devolver os cabeçalhos originais, o que permite
+# correlacionar a falha com o registro em tabEmailEnvios.
+TRACKING_HEADER_NAME = "X-Sagra-Envio-Id"
+
+# Erros que indicam rejeição da requisição antes do envio por causa do
+# cabeçalho estendido — é seguro reenviar sem ele.
+_TRACKING_HEADER_REJECTION_CODES = frozenset(
+    {
+        "ErrorSchemaValidation",
+        "ErrorInvalidExtendedProperty",
+        "ErrorInvalidExtendedPropertyValue",
+        "ErrorInvalidPropertySet",
+        "ErrorInvalidPropertyRequest",
+    }
+)
+
+_tracking_header_supported: Optional[bool] = None
+
+
+def _tracking_header_enabled() -> bool:
+    if _tracking_header_supported is False:
+        return False
+    raw = os.getenv("EMAIL_TRACKING_HEADER_ENABLED", "true").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def _disable_tracking_header() -> None:
+    global _tracking_header_supported
+    _tracking_header_supported = False
+
+
+def _soap_fault_code(content: bytes) -> Tuple[str, str]:
+    """Extrai ResponseCode/mensagem de um SOAP Fault do EWS (HTTP 500)."""
+    try:
+        root = etree.fromstring(content)
+    except Exception:
+        return "", ""
+    code = ""
+    text = ""
+    for el in root.iter():
+        if not isinstance(el.tag, str):
+            continue
+        local = etree.QName(el).localname
+        if local == "ResponseCode" and not code:
+            code = (el.text or "").strip()
+        elif local == "faultstring" and not text:
+            text = (el.text or "").strip()
+        elif local == "Message" and not text:
+            text = (el.text or "").strip()
+    return code, text
 
 
 def _ensure_dotenv_loaded() -> None:
@@ -164,6 +271,10 @@ class EWSService:
         except requests.HTTPError as exc:
             status = exc.response.status_code if exc.response is not None else "?"
             logger.error("EWS HTTP %s: %s", status, self.ews_url)
+            if exc.response is not None and status == 500:
+                fault_code, fault_text = _soap_fault_code(exc.response.content or b"")
+                if fault_code:
+                    raise EWSSoapFaultError("SOAP", fault_code, fault_text) from exc
             raise EWSUnavailableError(
                 "Exchange retornou erro. Tente novamente em instantes."
             ) from exc
@@ -613,10 +724,18 @@ class EWSService:
         inline_images: Optional[List[Tuple[str, bytes, str, str]]] = None,
         save_to_folder_id: Optional[str] = None,
         embed_images: bool = True,
-        require_delivery_confirmation: bool = False,
-    ) -> None:
+        require_delivery_confirmation: bool = True,
+        envio_context: Optional[Mapping[str, Any]] = None,
+    ) -> str:
         """
-        Envia email via EWS.
+        Envia email via EWS e retorna o identificador do envio (EnvioUid).
+
+        A resposta do Exchange é sempre validada: ResponseClass diferente de
+        Success/Warning lança EWSOperationError (destinatário inválido, sem
+        permissão de envio, tamanho excedido...). ``require_delivery_confirmation``
+        é mantido apenas por compatibilidade.
+
+        - envio_context: metadados para tabEmailEnvios (tipo, ponto, nro_os, ano_os).
         - from_mailbox: se tiver permissão de "enviar como" / "enviar em nome de", tente setar.
         - attachments: lista de (filename, bytes)
         - inline_images: lista de (filename, bytes, content_id, mime_type) para cid: no HTML
@@ -706,7 +825,17 @@ class EWSService:
   </m:SavedItemFolderId>
 """
 
-        body = f"""
+        envio_uid = uuid.uuid4().hex
+
+        def build_envelope(with_tracking_header: bool) -> str:
+            tracking_xml = ""
+            if with_tracking_header:
+                tracking_xml = f"""
+      <t:ExtendedProperty>
+        <t:ExtendedFieldURI DistinguishedPropertySetId="InternetHeaders" PropertyName="{TRACKING_HEADER_NAME}" PropertyType="String"/>
+        <t:Value>{envio_uid}</t:Value>
+      </t:ExtendedProperty>"""
+            body = f"""
 <m:CreateItem MessageDisposition="SendAndSaveCopy">
   {saved_folder_xml}
   <m:Items>
@@ -717,15 +846,65 @@ class EWSService:
       </t:ToRecipients>
       <t:Subject>{_xml_escape(subject)}</t:Subject>
       <t:Body BodyType="HTML">{_xml_escape(html_body)}</t:Body>
-      {att_xml}
+      {att_xml}{tracking_xml}
     </t:Message>
   </m:Items>
 </m:CreateItem>
 """
-        envelope = self._soap_envelope(body)
+            return self._soap_envelope(body)
+
+        from services import email_envio_log_service as envio_log
+
+        envio_log.register_envio(
+            envio_uid=envio_uid,
+            from_mailbox=from_mailbox,
+            to=to,
+            subject=subject,
+            context=envio_context,
+        )
+
+        use_header = _tracking_header_enabled()
+        try:
+            try:
+                self._send_create_item(build_envelope(use_header))
+            except EWSOperationError as exc:
+                if not use_header or exc.response_code not in _TRACKING_HEADER_REJECTION_CODES:
+                    raise
+                # Rejeição antes do envio por causa do cabeçalho: reenvia sem ele
+                # e desliga o cabeçalho até o próximo restart.
+                _disable_tracking_header()
+                logger.warning(
+                    "Exchange recusou o cabeçalho %s (%s); enviando sem rastreio.",
+                    TRACKING_HEADER_NAME,
+                    exc.response_code,
+                )
+                use_header = False
+                self._send_create_item(build_envelope(False))
+        except Exception as exc:
+            code = getattr(exc, "response_code", None) or type(exc).__name__
+            envio_log.mark_falha(envio_uid, code=code, motivo=describe_send_exception(exc))
+            raise
+
+        envio_log.mark_enviado(envio_uid, tracking_header=use_header)
+        return envio_uid
+
+    def _send_create_item(self, envelope: str) -> None:
         root = self._post(envelope)
-        if require_delivery_confirmation:
-            self._raise_for_response_class(root, "CreateItem")
+        msg = None
+        for el in root.iter():
+            if isinstance(el.tag, str) and el.get("ResponseClass") is not None:
+                msg = el
+                break
+        if msg is None:
+            raise EWSOperationError("CreateItem", "SemResposta", "ResponseMessage ausente")
+        response_class = msg.get("ResponseClass")
+        if response_class == "Warning":
+            logger.warning(
+                "EWS CreateItem com aviso: %s",
+                (msg.findtext("./m:ResponseCode", namespaces=self._ns()) or "").strip(),
+            )
+            return
+        self._raise_for_response_class(root, "CreateItem")
 
 
     @classmethod

@@ -298,9 +298,19 @@ def dispatch_pendencia_email(
             attachments=attachments_tuples,
             inline_images=pt_inline_images or None,
             save_to_folder_id=save_to_folder_id,
+            envio_context={
+                "tipo": email_type,
+                "ponto": ponto,
+                "nro_os": os_id,
+                "ano_os": ano,
+            },
         )
     except Exception as exc:
-        raise PendenciaDispatchError(f"Falha no envio EWS: {exc}") from exc
+        from services.ews_service import describe_send_exception
+
+        raise PendenciaDispatchError(
+            f"Falha no envio EWS: {describe_send_exception(exc)}"
+        ) from exc
 
     andamento_result = None
     if register_andamento:

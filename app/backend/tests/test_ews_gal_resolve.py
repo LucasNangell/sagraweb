@@ -158,7 +158,10 @@ class TestSendEmailSavedItemFolder:
             captured["envelope"] = envelope
             return etree.fromstring(
                 b"""<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-                  <soap:Body/>
+                  <soap:Body>
+                    <CreateItemResponseMessage ResponseClass="Success"
+                      xmlns="http://schemas.microsoft.com/exchange/services/2006/messages"/>
+                  </soap:Body>
                 </soap:Envelope>"""
             )
 
@@ -186,7 +189,10 @@ class TestSendEmailSavedItemFolder:
             captured["envelope"] = envelope
             return etree.fromstring(
                 b"""<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-                  <soap:Body/>
+                  <soap:Body>
+                    <CreateItemResponseMessage ResponseClass="Success"
+                      xmlns="http://schemas.microsoft.com/exchange/services/2006/messages"/>
+                  </soap:Body>
                 </soap:Envelope>"""
             )
 

@@ -195,7 +195,7 @@ export function PapelariaCartaoSvgPanel({ osId, osAno }: Props) {
             aria-selected={mobilePanel === id}
             onClick={() => setMobilePanel(id)}
             className={cn(
-              "flex-1 rounded-md px-2 py-1.5 text-[0.7rem] font-semibold transition-colors",
+              "flex-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors",
               mobilePanel === id
                 ? "bg-secondary-blue text-white"
                 : "text-neutral-600 hover:bg-slate-50",
@@ -213,10 +213,10 @@ export function PapelariaCartaoSvgPanel({ osId, osAno }: Props) {
         )}
       >
         <div className="border-b border-sagra-border bg-slate-50/80 px-3 py-2">
-          <h2 className="text-xs font-bold text-secondary-blue">
+          <h2 className="text-sm font-bold text-secondary-blue">
             Cartão de visita (SVG)
           </h2>
-          <p className="text-[10px] text-neutral-500">
+          <p className="text-xs text-neutral-500">
             Modelos em <strong>Modelos/</strong> — preenchimento automático pela OS
           </p>
         </div>
@@ -315,7 +315,7 @@ export function PapelariaCartaoSvgPanel({ osId, osAno }: Props) {
         )}
       >
         <div className="flex items-center justify-between border-b border-sagra-border bg-white px-3 py-2">
-          <h2 className="text-xs font-bold text-secondary-blue">Pré-visualização</h2>
+          <h2 className="text-sm font-bold text-secondary-blue">Pré-visualização</h2>
           <button
             type="button"
             className="rounded p-1 text-neutral-500 hover:bg-neutral-100"
@@ -341,7 +341,7 @@ export function PapelariaCartaoSvgPanel({ osId, osAno }: Props) {
         </div>
 
         {preview.kind === "svg" && preview.warnings.length > 0 && (
-          <div className="shrink-0 border-t border-amber-200 bg-amber-50 px-3 py-2 text-[10px] text-amber-900">
+          <div className="shrink-0 border-t border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
             {preview.warnings.slice(0, 3).map((w) => (
               <div key={w}>{w}</div>
             ))}

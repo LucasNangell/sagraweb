@@ -137,7 +137,7 @@ export function PapelariaImposicaoVarianteDialog({
               <h2 id="imposicao-dialog-title" className="text-sm font-bold text-slate-900">
                 {passoJuntada ? `Imposição ${escolhida === "offset" ? "Offset" : "Digital"} — juntar OSs?` : "Imposição Offset ou Digital?"}
               </h2>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 {passoJuntada
                   ? "Escolha as OSs que entram na mesma folha, ou gere só esta."
                   : "A folha, as posições e as marcas vêm de Configurações → Papelaria → Imposição."}
@@ -185,22 +185,22 @@ export function PapelariaImposicaoVarianteDialog({
                       {gerando ? <Loader2 className="size-4 animate-spin" /> : <Printer className="size-4 text-secondary-blue" />}
                       {v.label}
                     </span>
-                    <span className="text-[11px] text-slate-500">{v.descricao}</span>
+                    <span className="text-xs text-slate-500">{v.descricao}</span>
                     {info?.disponivel ? (
                       <>
-                        {info.resumo ? <span className="text-[11px] font-medium text-slate-700">{info.resumo}</span> : null}
-                        <span className="text-[10px] text-slate-400">
+                        {info.resumo ? <span className="text-xs font-medium text-slate-700">{info.resumo}</span> : null}
+                        <span className="text-xs text-slate-400">
                           PDF em {info.destino_pdf === "offset" ? "Offset" : "Digital"}
                           {info.fonte === "configuracao_antiga" ? " · configuração antiga" : ""}
                         </span>
                         {info.pasta_pdf ? (
-                          <span className="break-all text-[10px] text-slate-500">
+                          <span className="break-all text-xs text-slate-500">
                             Mover para {info.pasta_pdf}
                           </span>
                         ) : null}
                         {info.aviso ? (
                           <span
-                            className="text-[11px] font-medium text-amber-700"
+                            className="text-xs font-medium text-amber-700"
                             data-testid={`imposicao-variante-${v.id}-aviso`}
                           >
                             {info.aviso}
@@ -208,7 +208,7 @@ export function PapelariaImposicaoVarianteDialog({
                         ) : null}
                       </>
                     ) : (
-                      <span className="flex items-center gap-1 text-[11px] text-amber-700">
+                      <span className="flex items-center gap-1 text-xs text-amber-700">
                         <Settings2 className="size-3" />
                         {info?.erros?.[0] ?? "Não configurado."}
                       </span>
@@ -219,7 +219,7 @@ export function PapelariaImposicaoVarianteDialog({
             </div>
           ) : (
             <div className="flex flex-col gap-3">
-              <p className="text-[11px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 Andamento: {juntada?.situacao || "—"} · até {maxOs} OS{maxOs === 1 ? "" : "s"} por folha.
               </p>
               <ul className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-1">
@@ -262,7 +262,7 @@ export function PapelariaImposicaoVarianteDialog({
               </ul>
               <p
                 className={cn(
-                  "min-h-4 text-[11px]",
+                  "min-h-4 text-xs",
                   previa && !previa.ok ? "text-amber-700" : "text-slate-600",
                 )}
                 aria-live="polite"

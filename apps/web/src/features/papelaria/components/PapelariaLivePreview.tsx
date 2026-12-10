@@ -272,7 +272,7 @@ function PapelariaLivePreviewFaceCanvas({
 
               <br />
 
-              <span className="text-[10px] opacity-80">
+              <span className="text-xs opacity-80">
 
                 {usesTokenFetch
                   ? "A equipe gráfica configurará o fundo na nova prova."

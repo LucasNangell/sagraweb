@@ -139,8 +139,8 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
       aria-label="Andamentos da SP"
       data-testid={testId}
     >
-      <div className="shrink-0 border-b border-sagra-border bg-slate-50/80 px-3 py-1.5">
-        <h3 className="text-xs font-bold tracking-wide text-secondary-blue">
+      <div className="shrink-0 border-b border-sagra-border bg-slate-50/80 px-3 py-2">
+        <h3 className="text-sm font-bold text-secondary-blue">
           Andamentos
         </h3>
       </div>
@@ -165,7 +165,7 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
             ) : null}
             <table
               className={cn(
-                "w-full min-w-0 table-fixed border-collapse text-xs",
+                "w-full min-w-0 table-fixed border-collapse text-[13px]",
                 editing && "pointer-events-none opacity-60",
               )}
             >

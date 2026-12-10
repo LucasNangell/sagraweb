@@ -221,7 +221,7 @@ export function PapelariaImposicaoOsModal({
         <header className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
           <div>
             <h2 className="text-sm font-bold text-slate-900">Imposição (JDF)</h2>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-xs text-slate-500">
               Escolha Digital ou Offset. Os valores vêm do produto/modelo e
               podem ser ajustados só para esta geração.
             </p>
@@ -284,12 +284,12 @@ export function PapelariaImposicaoOsModal({
                   <h3 className="text-xs font-bold text-slate-800">
                     Juntada (pré-impresso)
                   </h3>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
+                  <p className="mt-0.5 text-xs text-slate-500">
                     Andamento: {juntada?.situacao || "—"}. Âncora tiragem{" "}
                     {ancoraTiragem || "—"}. Máx. {maxSlots} slot(s) na folha.
                   </p>
                   {candidatas.length === 0 ? (
-                    <p className="mt-2 text-[11px] text-slate-500">
+                    <p className="mt-2 text-xs text-slate-500">
                       Nenhuma OS compatível no mesmo status.
                     </p>
                   ) : (
@@ -326,7 +326,7 @@ export function PapelariaImposicaoOsModal({
                   {slotsPreview ? (
                     <p
                       className={cn(
-                        "mt-2 text-[11px]",
+                        "mt-2 text-xs",
                         slotsPreview.ok ? "text-slate-600" : "text-amber-700",
                       )}
                     >

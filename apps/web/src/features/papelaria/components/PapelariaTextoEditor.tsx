@@ -474,7 +474,7 @@ export function PapelariaTextoEditor({
           />
         </div>
       )}
-      <p className="mt-1.5 text-[10px] leading-snug text-neutral-500">
+      <p className="mt-1.5 text-xs leading-snug text-neutral-500">
         {modoPartido
           ? "Esc cancela · Aplicar confirma o modelo, o tamanho e a posição da logo."
           : modoRedeExtra
@@ -487,7 +487,7 @@ export function PapelariaTextoEditor({
             <button
               type="button"
               data-testid="papelaria-extra-remover-modal"
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 text-[11px] font-semibold text-red-700 hover:bg-red-50"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 text-xs font-semibold text-red-700 hover:bg-red-50"
               onClick={onRestaurar}
               title="Remove este campo extra da prévia"
             >
@@ -497,7 +497,7 @@ export function PapelariaTextoEditor({
           ) : (
             <button
               type="button"
-              className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold text-amber-700 hover:bg-amber-50 hover:text-amber-900"
+              className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-50 hover:text-amber-900"
               onClick={onRestaurar}
             >
               <RotateCcw className="size-3" aria-hidden />
@@ -510,14 +510,14 @@ export function PapelariaTextoEditor({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            className="inline-flex h-7 items-center rounded-md border border-sagra-border bg-white px-2.5 text-[11px] font-semibold text-neutral-600 hover:bg-slate-50"
+            className="inline-flex h-7 items-center rounded-md border border-sagra-border bg-white px-2.5 text-xs font-semibold text-neutral-600 hover:bg-slate-50"
             onClick={onCancelar}
           >
             Cancelar
           </button>
           <button
             type="button"
-            className="inline-flex h-7 items-center rounded-md bg-secondary-blue px-2.5 text-[11px] font-semibold text-white hover:bg-secondary-blue/90"
+            className="inline-flex h-7 items-center rounded-md bg-secondary-blue px-2.5 text-xs font-semibold text-white hover:bg-secondary-blue/90"
             onClick={aplicar}
             title="Shift+Enter ou Ctrl+Enter"
           >

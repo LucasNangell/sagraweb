@@ -2261,7 +2261,7 @@ export function PapelariaCorelPanel({
           }}
         />
         {ctx.warnings.length > 0 && (
-          <ul className="mt-2 space-y-1 text-[11px] text-amber-700">
+          <ul className="mt-2 space-y-1 text-xs text-amber-700">
             {ctx.warnings.map((w) => (
               <li key={w} className="flex items-start gap-1">
                 <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden />
@@ -2272,7 +2272,7 @@ export function PapelariaCorelPanel({
         )}
         {provaTravada ? (
           <p
-            className="mt-2 flex items-center gap-1.5 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-800"
+            className="mt-2 flex items-center gap-1.5 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800"
             data-testid="papelaria-prova-travada"
           >
             <Lock className="size-3 shrink-0" aria-hidden />
@@ -2300,7 +2300,7 @@ export function PapelariaCorelPanel({
             aria-selected={mobilePanel === id}
             onClick={() => setMobilePanel(id)}
             className={cn(
-              "flex-1 rounded-md px-2 py-1.5 text-[0.7rem] font-semibold transition-colors",
+              "flex-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors",
               mobilePanel === id
                 ? "bg-secondary-blue text-white"
                 : "text-neutral-600 hover:bg-slate-50",
@@ -2324,7 +2324,7 @@ export function PapelariaCorelPanel({
                   data-testid="papelaria-observacoes-os"
                 >
                   <div className="border-b border-sagra-border bg-slate-50/80 px-3 py-2">
-                    <h2 className="text-xs font-bold text-secondary-blue">Observações</h2>
+                    <h2 className="text-sm font-bold text-secondary-blue">Observações</h2>
                   </div>
                   <div className="p-2">
                     <div
@@ -2351,7 +2351,7 @@ export function PapelariaCorelPanel({
                 </div>
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                   <div className="border-b border-sagra-border bg-slate-50/80 px-3 py-2">
-                    <h2 className="text-xs font-bold text-secondary-blue">
+                    <h2 className="text-sm font-bold text-secondary-blue">
                       Informações do cliente
                     </h2>
                   </div>
@@ -2367,7 +2367,7 @@ export function PapelariaCorelPanel({
                         {/* Sem o formulário, o erro de «Criar prova» precisa aparecer aqui. */}
                         {formError ? (
                           <p
-                            className="mx-2 rounded border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] text-sagra-danger"
+                            className="mx-2 rounded border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-sagra-danger"
                             role="alert"
                             data-testid="papelaria-repeticao-erro"
                           >
@@ -2410,10 +2410,10 @@ export function PapelariaCorelPanel({
                           }
                         />
                         {formError ? (
-                          <p className="mt-2 text-[11px] text-sagra-danger">{formError}</p>
+                          <p className="mt-2 text-xs text-sagra-danger">{formError}</p>
                         ) : null}
                         {corelEditMode ? (
-                          <p className="mt-3 text-[10px] leading-relaxed text-neutral-600">
+                          <p className="mt-3 text-xs leading-relaxed text-neutral-600">
                             Após editar no CorelDRAW e exportar o PDF de prova na pasta Sefoc,
                             use Finalizar no cabeçalho da SP para montar a visualização e aprovar.
                           </p>
@@ -2433,7 +2433,7 @@ export function PapelariaCorelPanel({
           )}
         >
           <div className="border-b border-sagra-border bg-slate-50/80 px-3 py-2">
-            <h2 className="text-xs font-bold text-secondary-blue">
+            <h2 className="text-sm font-bold text-secondary-blue">
               Informações do cliente
             </h2>
           </div>
@@ -2471,10 +2471,10 @@ export function PapelariaCorelPanel({
                     }
                   />
                   {formError ? (
-                    <p className="mt-2 text-[11px] text-sagra-danger">{formError}</p>
+                    <p className="mt-2 text-xs text-sagra-danger">{formError}</p>
                   ) : null}
                   {corelEditMode ? (
-                    <p className="mt-3 text-[10px] leading-relaxed text-neutral-600">
+                    <p className="mt-3 text-xs leading-relaxed text-neutral-600">
                       Após editar no CorelDRAW e exportar o PDF de prova na pasta Sefoc,
                       use Finalizar no cabeçalho da SP para montar a visualização e aprovar.
                     </p>
@@ -2485,7 +2485,7 @@ export function PapelariaCorelPanel({
 
             {selectedModelId !== null ? (
               <div className="mt-2 min-w-0 shrink-0">
-                <label className="mb-0.5 block text-[11px] font-medium text-neutral-700">
+                <label className="mb-0.5 block text-xs font-medium text-neutral-700">
                   Observações
                 </label>
                 <div
@@ -2602,8 +2602,8 @@ export function PapelariaCorelPanel({
             ladoEsquerdo={provaTravada ? null : (
               <>
                 <div className="shrink-0 border-b border-sagra-border bg-slate-50/80 px-3 py-2">
-                  <h3 className="text-xs font-bold text-secondary-blue">Modelos disponíveis</h3>
-                  <p className="text-[10px] text-neutral-500">
+                  <h3 className="text-sm font-bold text-secondary-blue">Modelos disponíveis</h3>
+                  <p className="text-xs text-neutral-500">
                     {resumoListaModelos(modelos, facesComposicao, composicao)}
                   </p>
                 </div>
@@ -2796,7 +2796,7 @@ function CamposProdutoAviso({
 }) {
   return (
     <div
-      className="mb-2 flex items-start justify-between gap-2 rounded border border-amber-200 bg-amber-50/70 px-2 py-1.5 text-[10px] text-amber-900"
+      className="mb-2 flex items-start justify-between gap-2 rounded border border-amber-200 bg-amber-50/70 px-2 py-1.5 text-xs text-amber-900"
       data-testid="papelaria-campos-produto-aviso"
     >
       <span>

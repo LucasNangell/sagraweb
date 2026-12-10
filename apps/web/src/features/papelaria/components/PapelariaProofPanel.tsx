@@ -509,10 +509,10 @@ export function PapelariaProofPanel({
     <section className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-sagra-border bg-neutral-50 shadow-sm max-md:overflow-visible md:overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-sagra-border bg-white px-3 py-2">
         <div className="min-w-0">
-          <h2 className="text-xs font-bold text-secondary-blue">
+          <h2 className="text-sm font-bold text-secondary-blue">
             Visualização
           </h2>
-          <p className="text-[10px] text-neutral-500">{subtitle}</p>
+          <p className="text-xs text-neutral-500">{subtitle}</p>
         </div>
         <PapelariaViewModeToggle
           value={viewMode}
@@ -545,7 +545,7 @@ export function PapelariaProofPanel({
               Aguardando processamento pelo Apogee
             </p>
             <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-              <p className="inline-flex items-center rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-semibold text-violet-900">
+              <p className="inline-flex items-center rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-semibold text-violet-900">
                 Imposição
               </p>
               <button
@@ -571,16 +571,16 @@ export function PapelariaProofPanel({
               O JDF foi enviado. Verificando Sefoc/Digital até surgir o PDF de
               imposição…
             </p>
-            <p className="mt-2 font-mono text-[10px] text-neutral-400">
+            <p className="mt-2 font-mono text-xs text-neutral-400">
               Job #{activeJob.id}
             </p>
             {resendJdfMessage ? (
-              <p className="mt-2 text-[11px] font-medium text-emerald-700">
+              <p className="mt-2 text-xs font-medium text-emerald-700">
                 {resendJdfMessage}
               </p>
             ) : null}
             {resendJdfError ? (
-              <p className="mt-2 max-w-sm text-[11px] font-medium text-red-700">
+              <p className="mt-2 max-w-sm text-xs font-medium text-red-700">
                 {resendJdfError}
               </p>
             ) : null}
@@ -598,7 +598,7 @@ export function PapelariaProofPanel({
               )}
             >
               <header className="flex shrink-0 items-center justify-between border-b border-sagra-border px-3 py-2">
-                <h3 className="text-[11px] font-bold uppercase tracking-wide text-neutral-600">
+                <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-600">
                   PDF Imposição
                   <span className="ml-2 font-normal normal-case tracking-normal text-neutral-400">
                     {showingFolderImposicao && folderImposicaoLabel
@@ -610,7 +610,7 @@ export function PapelariaProofPanel({
                   href={imposicaoPdfViewerSrc || imposicaoPdfUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[10px] font-medium text-secondary-blue hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-secondary-blue hover:underline"
                 >
                   <ExternalLink className="size-3" aria-hidden />
                   Abrir PDF
@@ -660,7 +660,7 @@ export function PapelariaProofPanel({
             </p>
             <p
               className={cn(
-                "mt-2 inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                "mt-2 inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold",
                 generationPhase === "processing"
                   ? "bg-amber-100 text-amber-900"
                   : "bg-sky-100 text-sky-900",
@@ -676,7 +676,7 @@ export function PapelariaProofPanel({
             {activeJob &&
             (generationPhase === "pending" ||
               generationPhase === "processing") ? (
-              <p className="mt-2 font-mono text-[10px] text-neutral-400">
+              <p className="mt-2 font-mono text-xs text-neutral-400">
                 Job #{activeJob.id}
                 {activeJob.ordem_fila != null && activeJob.ordem_fila > 0
                   ? ` · fila ${activeJob.ordem_fila}`
@@ -713,7 +713,7 @@ export function PapelariaProofPanel({
             <p className="text-sm font-medium text-red-800">
               {generationCopy.title}
             </p>
-            <p className="mt-2 inline-flex items-center rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-semibold text-red-900">
+            <p className="mt-2 inline-flex items-center rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-900">
               Erro
             </p>
             <p className="mt-3 max-w-md text-xs text-red-700/90">
@@ -745,7 +745,7 @@ export function PapelariaProofPanel({
               )}
             </div>
             {activeJob.erro?.trim() ? (
-              <details className="mx-auto mt-3 max-w-md text-left text-[11px] text-neutral-600">
+              <details className="mx-auto mt-3 max-w-md text-left text-xs text-neutral-600">
                 <summary className="cursor-pointer text-center text-neutral-500">
                   Detalhe técnico
                 </summary>
@@ -757,7 +757,7 @@ export function PapelariaProofPanel({
                 </p>
               </details>
             ) : null}
-            <p className="mt-2 font-mono text-[10px] text-neutral-400">
+            <p className="mt-2 font-mono text-xs text-neutral-400">
               Job #{activeJob.id}
             </p>
           </div>
@@ -770,7 +770,7 @@ export function PapelariaProofPanel({
               {generationCopy.title}
             </p>
             <p className="mt-2 text-xs text-neutral-500">{generationCopy.detail}</p>
-            <p className="mt-2 font-mono text-[10px] text-neutral-400">
+            <p className="mt-2 font-mono text-xs text-neutral-400">
               Job #{activeJob.id}
             </p>
           </div>
@@ -786,7 +786,7 @@ export function PapelariaProofPanel({
               Arquivos na pasta Sefoc da SP (sem revisão de prova PDF).
             </p>
             {activeJob.artefatos && activeJob.artefatos.length > 0 ? (
-              <ul className="mt-3 space-y-1 text-left font-mono text-[11px] text-neutral-600">
+              <ul className="mt-3 space-y-1 text-left font-mono text-xs text-neutral-600">
                 {activeJob.artefatos.map((name) => (
                   <li key={name}>{name}</li>
                 ))}
@@ -799,10 +799,10 @@ export function PapelariaProofPanel({
           {needsProvaReview && activeJob ? (
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2">
               <div className="min-w-0">
-                <p className="text-[11px] font-medium text-amber-900">
+                <p className="text-xs font-medium text-amber-900">
                   {displayedProvaLabel ?? "Prova"} gerada — aguardando sua aprovação
                 </p>
-                <p className="text-[11px] text-amber-800">
+                <p className="text-xs text-amber-800">
                   Aprovar registra a aprovação e cria a pendência de e-mail em SEFOC.
                 </p>
               </div>
@@ -843,7 +843,7 @@ export function PapelariaProofPanel({
             </div>
           ) : null}
           {provaReviewMessage ? (
-            <p role="status" className="shrink-0 border-b border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-[11px] text-emerald-800">
+            <p role="status" className="shrink-0 border-b border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-xs text-emerald-800">
               {provaReviewMessage}
             </p>
           ) : null}
@@ -864,11 +864,11 @@ export function PapelariaProofPanel({
           >
             <header className="flex shrink-0 items-center justify-between gap-2 border-b border-sagra-border px-3 py-2">
               <div className="min-w-0">
-                <h3 className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-neutral-600">
+                <h3 className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wide text-neutral-600">
                   PDF
                   {displayedProvaLabel ? (
                     <span
-                      className="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-sky-900"
+                      className="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold normal-case tracking-normal text-sky-900"
                       data-testid="papelaria-prova-version-badge"
                     >
                       {displayedProvaLabel}
@@ -881,7 +881,7 @@ export function PapelariaProofPanel({
                   {displayedProvaLabel ? (
                     <span
                       className={cn(
-                        "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal",
+                        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold normal-case tracking-normal",
                         provaAprovada
                           ? "bg-emerald-100 text-emerald-800"
                           : "bg-amber-100 text-amber-900",
@@ -895,7 +895,7 @@ export function PapelariaProofPanel({
                 </h3>
                 {displayedProvaFile ? (
                   <p
-                    className="mt-0.5 truncate text-[10px] font-normal normal-case tracking-normal text-neutral-500"
+                    className="mt-0.5 truncate text-xs font-normal normal-case tracking-normal text-neutral-500"
                     title={displayedProvaFile}
                     data-testid="papelaria-prova-file-label"
                   >
@@ -907,7 +907,7 @@ export function PapelariaProofPanel({
                 href={provaPdfViewerSrc || provaPdfUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-secondary-blue hover:underline"
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-secondary-blue hover:underline"
               >
                 <ExternalLink className="size-3" aria-hidden />
                 Abrir PDF
@@ -937,7 +937,7 @@ export function PapelariaProofPanel({
           {showPdf && exibirMockup3d ? (
           <article className="flex min-h-[min(45vh,320px)] flex-col overflow-hidden rounded-lg border border-sagra-border bg-white shadow-sm sm:min-h-[280px]">
             <header className="border-b border-sagra-border px-3 py-2">
-              <h3 className="text-[11px] font-bold uppercase tracking-wide text-neutral-600">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-600">
                 Mockup 3D
               </h3>
             </header>
@@ -964,7 +964,7 @@ export function PapelariaProofPanel({
                     }
                   />
                   {mockupResolved.isInvalid && (
-                    <p className="absolute bottom-2 left-2 right-2 rounded bg-amber-50 px-2 py-1 text-center text-[10px] text-amber-800">
+                    <p className="absolute bottom-2 left-2 right-2 rounded bg-amber-50 px-2 py-1 text-center text-xs text-amber-800">
                       Configuração de mockup inválida. Usando visualização
                       genérica.
                     </p>
@@ -1031,10 +1031,10 @@ export function PapelariaProofPanel({
           ) : hasLivePreview && runtimePreviewConfig ? (
             <article className="flex min-h-[min(45vh,400px)] flex-1 flex-col overflow-hidden rounded-lg border border-sagra-border bg-white shadow-sm sm:min-h-[280px]">
               <header className="border-b border-sagra-border px-3 py-2">
-                <h3 className="text-[11px] font-bold uppercase tracking-wide text-neutral-600">
+                <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-600">
                   Prévia em tempo real
                 </h3>
-                <p className="text-[10px] text-neutral-500">
+                <p className="text-xs text-neutral-500">
                   Arraste os campos adicionados para as posições permitidas.
                 </p>
               </header>
@@ -1094,7 +1094,7 @@ export function PapelariaProofPanel({
               </p>
               {previa && Object.keys(previa).length > 0 ? (
                 <div className="max-h-full w-full max-w-lg overflow-y-auto space-y-2 text-left">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
                     Prévia textual dos dados
                   </p>
                   {Object.entries(previa).map(([campo, texto]) => (
@@ -1102,7 +1102,7 @@ export function PapelariaProofPanel({
                       key={campo}
                       className="rounded border border-sagra-border bg-white p-3 shadow-sm"
                     >
-                      <p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-secondary-blue">
+                      <p className="mb-1 text-xs font-bold uppercase tracking-wide text-secondary-blue">
                         {campo}
                       </p>
                       <pre className="whitespace-pre-wrap font-sans text-xs text-neutral-800">

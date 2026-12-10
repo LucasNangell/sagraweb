@@ -109,7 +109,7 @@ export function PapelariaPage() {
             aria-selected={mobilePane === id}
             onClick={() => setMobilePane(id)}
             className={cn(
-              "flex-1 rounded-md px-2 py-1.5 text-[0.7rem] font-semibold transition-colors",
+              "flex-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors",
               mobilePane === id
                 ? "bg-secondary-blue text-white"
                 : "text-neutral-600 hover:bg-slate-50",

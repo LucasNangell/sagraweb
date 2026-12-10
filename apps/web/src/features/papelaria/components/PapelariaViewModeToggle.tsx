@@ -50,7 +50,7 @@ export function PapelariaViewModeToggle({ value, onChange, ocultar = [], classNa
           data-testid={`papelaria-view-mode-${id}`}
           onClick={() => onChange(id)}
           className={cn(
-            "relative z-10 min-w-[4.5rem] rounded-full px-3 py-1 text-[11px] font-semibold transition-colors",
+            "relative z-10 min-w-[4.5rem] rounded-full px-3 py-1 text-xs font-semibold transition-colors",
             value === id
               ? "text-secondary-blue"
               : "text-neutral-500 hover:text-neutral-700",

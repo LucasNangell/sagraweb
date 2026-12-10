@@ -753,10 +753,10 @@ export function PapelariaPdfLivePreview({
     >
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-sagra-border px-3 py-2">
         <div className="min-w-0">
-          <h3 className="text-[11px] font-bold uppercase tracking-wide text-neutral-600">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-600">
             Prévia em tempo real
           </h3>
-          <p className="text-[10px] text-neutral-500">
+          <p className="text-xs text-neutral-500">
             {todasRegioes.length ? (
               <span className="inline-flex items-center gap-1">
                 <Pencil className="size-2.5" aria-hidden />
@@ -781,7 +781,7 @@ export function PapelariaPdfLivePreview({
             >
               <ZoomOut className="size-3.5" aria-hidden />
             </button>
-            <span className="min-w-[2.75rem] text-center text-[10px] font-semibold tabular-nums text-neutral-700">
+            <span className="min-w-[2.75rem] text-center text-xs font-semibold tabular-nums text-neutral-700">
               {zoomLabel}
             </span>
             <button
@@ -795,7 +795,7 @@ export function PapelariaPdfLivePreview({
             </button>
             <button
               type="button"
-              className="ml-0.5 inline-flex items-center gap-1 rounded px-1.5 py-1 text-[10px] font-medium text-neutral-600 hover:bg-white hover:text-secondary-blue"
+              className="ml-0.5 inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs font-medium text-neutral-600 hover:bg-white hover:text-secondary-blue"
               aria-label="Ajustar à área"
               title="Ajustar à área"
               onClick={() => setZoom(1)}
@@ -806,7 +806,7 @@ export function PapelariaPdfLivePreview({
           </div>
           <span
             className={cn(
-              "inline-flex items-center gap-1 text-[10px] text-neutral-500 transition-opacity",
+              "inline-flex items-center gap-1 text-xs text-neutral-500 transition-opacity",
               atualizando ? "opacity-100" : "opacity-0",
             )}
             aria-live="polite"
@@ -848,7 +848,7 @@ export function PapelariaPdfLivePreview({
                   )}
                   data-testid={`papelaria-previa-pagina-${i}`}
                 >
-                  <h4 className="w-full text-center text-[11px] font-semibold text-slate-600">
+                  <h4 className="w-full text-center text-xs font-semibold text-slate-600">
                     {titulo}
                   </h4>
                   <div className="relative inline-block">
@@ -1353,13 +1353,13 @@ export function PapelariaPdfLivePreview({
       </div>
 
       {query.isError && paginas.length ? (
-        <p className="flex items-start gap-1.5 border-t border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-900">
+        <p className="flex items-start gap-1.5 border-t border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
           <AlertTriangle className="mt-px size-3 shrink-0" aria-hidden />
           {(query.error as Error)?.message || "Não foi possível atualizar a prévia."} Mostrando a última versão.
         </p>
       ) : null}
       {(query.isError ? [] : (exibida?.avisos ?? [])).map((aviso, i) => (
-        <p key={i} className="border-t border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-900">
+        <p key={i} className="border-t border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
           {aviso}
         </p>
       ))}
@@ -1555,7 +1555,7 @@ export function PapelariaPdfLivePreview({
                 setTextoYMm(v);
               }}
             />
-            <label className="mt-3 block text-[11px] font-medium text-neutral-700">
+            <label className="mt-3 block text-xs font-medium text-neutral-700">
               Texto
               <textarea
                 ref={textoCampoRef}
@@ -1626,7 +1626,7 @@ function BalaoAlteradoCliente({ estiloArea }: { estiloArea: CSSProperties }) {
         className="pointer-events-none absolute z-[7] -translate-y-full pb-1 transition-opacity peer-hover:opacity-0 peer-focus-visible:opacity-0"
         style={{ left: estiloArea.left, top: estiloArea.top }}
       >
-        <span className="relative block whitespace-nowrap rounded bg-amber-500 px-1.5 py-0.5 text-[9px] font-semibold leading-tight text-white shadow-sm">
+        <span className="relative block whitespace-nowrap rounded bg-amber-500 px-1.5 py-0.5 text-xs font-semibold leading-tight text-white shadow-sm">
           Esse campo foi alterado pelo cliente
           <span
             aria-hidden

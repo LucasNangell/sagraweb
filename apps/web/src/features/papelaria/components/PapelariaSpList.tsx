@@ -143,8 +143,8 @@ export function PapelariaSpList({
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-sagra-border bg-slate-50/80 px-3 py-2">
         <div className="min-w-0">
-          <h2 className="text-xs font-bold text-secondary-blue">SPs — SEFOC</h2>
-          <p className="truncate text-[10px] text-neutral-500">
+          <h2 className="text-sm font-bold text-secondary-blue">SPs — SEFOC</h2>
+          <p className="truncate text-xs text-neutral-500">
             {carregandoSituacoes || searchQuery.isLoading
                 ? "Carregando…"
                 : situacoes.length === 0
@@ -234,7 +234,7 @@ export function PapelariaSpList({
           <div
             role="listbox"
             aria-label="SPs no SEFOC"
-            className="text-xs"
+            className="text-[13px] leading-snug"
             onKeyDown={(e) => {
               // ↑/↓ movem o foco entre as SPs; Enter/Espaço abre a SP focada.
               if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -335,7 +335,7 @@ export function PapelariaSpList({
                 >
                   Situações da lista
                 </h3>
-                <p className="mt-1 text-[11px] text-neutral-500">
+                <p className="mt-1 text-xs text-neutral-500">
                   {usandoPadrao
                     ? `Padrão: SPs no setor SEFOC em qualquer andamento, exceto ${PAPELARIA_SP_SITUACOES_EXCLUIDAS_PADRAO.join(", ")}.`
                     : "Escolha pessoal: SPs no setor SEFOC cujo andamento atual esteja entre as situações marcadas."}

@@ -33,7 +33,7 @@ function Leitura({ texto, tom }: { texto: string; tom: "corel" | "form" }) {
   return (
     <p
       className={cn(
-        "whitespace-pre-line rounded px-2 py-1 font-mono text-[11px] leading-snug",
+        "whitespace-pre-line rounded px-2 py-1 font-mono text-xs leading-snug",
         tom === "corel" ? "bg-amber-50 text-slate-800" : "bg-emerald-50 text-slate-800",
       )}
     >
@@ -197,7 +197,7 @@ export function PapelariaCorelDadosModal({
                         normalizarTextoCorel(oc.novo);
                       return (
                         <div key={chave} className="rounded bg-slate-50 p-2">
-                          <p className="mb-1 text-[11px] font-semibold text-slate-700">
+                          <p className="mb-1 text-xs font-semibold text-slate-700">
                             {oc.rotulo}
                             {igual ? (
                               <span className="ml-1 font-normal text-emerald-700">
@@ -208,12 +208,12 @@ export function PapelariaCorelDadosModal({
                           <div className="grid gap-2 sm:grid-cols-2">
                             <div>
                               <div className="mb-0.5 flex items-center justify-between">
-                                <span className="text-[10px] font-bold uppercase text-amber-800">
+                                <span className="text-xs font-bold uppercase text-amber-800">
                                   No Corel (original)
                                 </span>
                                 <button
                                   type="button"
-                                  className="text-[10px] text-secondary-blue hover:underline"
+                                  className="text-xs text-secondary-blue hover:underline"
                                   onClick={() => definir(chave, oc.original)}
                                 >
                                   usar
@@ -223,12 +223,12 @@ export function PapelariaCorelDadosModal({
                             </div>
                             <div>
                               <div className="mb-0.5 flex items-center justify-between">
-                                <span className="text-[10px] font-bold uppercase text-emerald-800">
+                                <span className="text-xs font-bold uppercase text-emerald-800">
                                   Formulário (cliente)
                                 </span>
                                 <button
                                   type="button"
-                                  className="text-[10px] text-secondary-blue hover:underline"
+                                  className="text-xs text-secondary-blue hover:underline"
                                   onClick={() => definir(chave, oc.novo)}
                                 >
                                   usar
@@ -238,11 +238,11 @@ export function PapelariaCorelDadosModal({
                             </div>
                           </div>
                           <label className="mt-2 block">
-                            <span className="mb-0.5 block text-[10px] font-bold uppercase text-slate-600">
+                            <span className="mb-0.5 block text-xs font-bold uppercase text-slate-600">
                               Texto na prova
                             </span>
                             <textarea
-                              className="w-full rounded border border-sagra-border px-2 py-1 font-mono text-[11px]"
+                              className="w-full rounded border border-sagra-border px-2 py-1 font-mono text-xs"
                               rows={Math.max(2, Math.min(8, valor.split("\n").length))}
                               value={valor}
                               disabled={dif.editavel === false}

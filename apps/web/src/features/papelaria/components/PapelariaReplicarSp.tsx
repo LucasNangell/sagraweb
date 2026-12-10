@@ -32,7 +32,7 @@ export function PapelariaReplicarSp({
   if (repeticao.propria) {
     return (
       <div className="mt-2 space-y-1.5" data-testid="papelaria-prova-antiga">
-        <p className="text-[10px] leading-snug text-neutral-600">
+        <p className="text-xs leading-snug text-neutral-600">
           Prova no padrão antigo (A4)
           {base?.arquivo_origem || repeticao.prova_antiga ? (
             <>
@@ -46,7 +46,7 @@ export function PapelariaReplicarSp({
         </p>
         <button
           type="button"
-          className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-secondary-blue px-2.5 py-1.5 text-[11px] font-semibold text-secondary-blue hover:bg-secondary-blue/5 disabled:opacity-55"
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-secondary-blue px-2.5 py-1.5 text-xs font-semibold text-secondary-blue hover:bg-secondary-blue/5 disabled:opacity-55"
           onClick={() => onReplicar(null)}
           disabled={pending}
           title="Monta de novo a prévia editável a partir da última prova da OS (Frente/Verso das molduras)"
@@ -60,11 +60,11 @@ export function PapelariaReplicarSp({
           {base ? "Remontar da prova anterior" : "Montar prévia da prova anterior"}
         </button>
         {(base?.avisos ?? []).map((a) => (
-          <p key={a} className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] text-amber-900">
+          <p key={a} className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900">
             {a}
           </p>
         ))}
-        {erro ? <p className="text-[11px] text-sagra-danger">{erro}</p> : null}
+        {erro ? <p className="text-xs text-sagra-danger">{erro}</p> : null}
       </div>
     );
   }
@@ -84,7 +84,7 @@ export function PapelariaReplicarSp({
   return (
     <div className="mt-2 space-y-1.5" data-testid="papelaria-repeticao">
       {!temOrigem ? (
-        <div className="flex items-center gap-1 text-[11px] text-neutral-600">
+        <div className="flex items-center gap-1 text-xs text-neutral-600">
           <span>Repetição da OS</span>
           <input
             aria-label="Número da OS repetida"
@@ -105,7 +105,7 @@ export function PapelariaReplicarSp({
       ) : null}
       <button
         type="button"
-        className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-secondary-blue bg-secondary-blue px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm hover:bg-secondary-blue/90 disabled:opacity-55"
+        className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-secondary-blue bg-secondary-blue px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-secondary-blue/90 disabled:opacity-55"
         onClick={replicar}
         disabled={pending || (!temOrigem && !nro)}
         title="Monta a base da nova prova a partir da última prova da OS repetida (Frente/Verso das molduras)"
@@ -121,18 +121,18 @@ export function PapelariaReplicarSp({
         {base ? "Replicar de novo" : `Replicar SP${temOrigem ? ` ${rotulo}` : ""}`}
       </button>
       {base ? (
-        <p className="text-[10px] leading-snug text-neutral-500" data-testid="papelaria-repeticao-base">
+        <p className="text-xs leading-snug text-neutral-500" data-testid="papelaria-repeticao-base">
           Base montada de <span className="font-medium">{base.arquivo_origem ?? `SP ${rotulo}`}</span>
           {base.faces?.length ? ` (${base.faces.map((f) => f.face).join(" e ")})` : ""}. Edite os textos
           direto na prévia.
         </p>
       ) : null}
       {(base?.avisos ?? []).map((a) => (
-        <p key={a} className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] text-amber-900">
+        <p key={a} className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900">
           {a}
         </p>
       ))}
-      {erro ? <p className="text-[11px] text-sagra-danger">{erro}</p> : null}
+      {erro ? <p className="text-xs text-sagra-danger">{erro}</p> : null}
     </div>
   );
 }

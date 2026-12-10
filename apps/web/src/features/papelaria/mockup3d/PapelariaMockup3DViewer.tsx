@@ -128,7 +128,7 @@ export function PapelariaMockup3DViewer({
         <div className="pm3d-placeholder">
           <ImageOff className="size-8 opacity-40" aria-hidden />
           <p>Nenhuma arte disponível para o mockup 3D.</p>
-          <p className="text-[10px]">Exporte PNG/JPG da arte aberta para visualização realista.</p>
+          <p className="text-xs">Exporte PNG/JPG da arte aberta para visualização realista.</p>
         </div>
       </div>
     );
@@ -139,7 +139,7 @@ export function PapelariaMockup3DViewer({
   return (
     <div className={cn("pm3d-root", className)}>
       {presetNome && (
-        <p className="text-[10px] font-medium text-neutral-500">
+        <p className="text-xs font-medium text-neutral-500">
           Mockup 3D — {presetNome}
           {usingPlaceholder && (
             <span className="ml-1 text-amber-600">(arte demonstração)</span>

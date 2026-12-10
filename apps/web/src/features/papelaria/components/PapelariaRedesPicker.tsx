@@ -102,10 +102,10 @@ export function PapelariaRedesPicker({
   return (
     <div className="mb-3 rounded-lg border border-sagra-border bg-white p-2.5" data-testid="papelaria-redes-picker">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-[11px] font-bold text-secondary-blue">
+        <p className="flex items-center gap-1.5 text-xs font-bold text-secondary-blue">
           <Share2 className="size-3.5" aria-hidden /> Redes sociais
         </p>
-        <span className={cn("text-[10px]", cheio ? "font-semibold text-amber-700" : "text-neutral-500")}>
+        <span className={cn("text-xs", cheio ? "font-semibold text-amber-700" : "text-neutral-500")}>
           {marcadas} de até {bloco.max}
         </span>
       </div>
@@ -118,7 +118,7 @@ export function PapelariaRedesPicker({
               role="radio"
               aria-checked={estiloAtual === e.id}
               className={cn(
-                "rounded-full border px-2 py-0.5 text-[10px] font-semibold transition",
+                "rounded-full border px-2 py-0.5 text-xs font-semibold transition",
                 estiloAtual === e.id
                   ? "border-secondary-blue bg-secondary-blue text-white"
                   : "border-sagra-border text-neutral-600 hover:border-secondary-blue/50",
@@ -164,7 +164,7 @@ export function PapelariaRedesPicker({
               ) : (
                 <span className="size-5 shrink-0 rounded bg-slate-100" aria-hidden />
               )}
-              <span className={cn("w-20 shrink-0 truncate text-[11px] font-medium", semLogo ? "text-neutral-400" : "text-neutral-700")}>
+              <span className={cn("w-20 shrink-0 truncate text-xs font-medium", semLogo ? "text-neutral-400" : "text-neutral-700")}>
                 {rede.nome}
               </span>
               <input
@@ -201,7 +201,7 @@ export function PapelariaRedesPicker({
           );
         })}
       </ul>
-      <p className="mt-1.5 text-[10px] text-neutral-500">
+      <p className="mt-1.5 text-xs text-neutral-500">
         Só as redes marcadas e preenchidas entram na prova, nesta ordem; o bloco se reorganiza sozinho.
       </p>
     </div>

@@ -97,7 +97,7 @@ export function PapelariaRedeExtraEditor({
     <div className={cn("space-y-2", className)} data-testid="papelaria-rede-extra-editor">
       {pills.length > 1 ? (
         <div>
-          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">
             Logo
           </p>
           <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Estilo dos logos">
@@ -107,7 +107,7 @@ export function PapelariaRedeExtraEditor({
               aria-checked={estilo == null}
               data-testid="papelaria-rede-extra-estilo-herdar"
               className={cn(
-                "rounded-full border px-2 py-0.5 text-[10px] font-semibold transition",
+                "rounded-full border px-2 py-0.5 text-xs font-semibold transition",
                 estilo == null
                   ? "border-secondary-blue bg-secondary-blue text-white"
                   : "border-sagra-border text-neutral-600 hover:border-secondary-blue/50",
@@ -131,7 +131,7 @@ export function PapelariaRedeExtraEditor({
                   title={ok ? e.rotulo : "Sem logo neste estilo para alguma rede escolhida"}
                   data-testid={`papelaria-rede-extra-estilo-${e.id}`}
                   className={cn(
-                    "rounded-full border px-2 py-0.5 text-[10px] font-semibold transition",
+                    "rounded-full border px-2 py-0.5 text-xs font-semibold transition",
                     estilo === e.id
                       ? "border-secondary-blue bg-secondary-blue text-white"
                       : "border-sagra-border text-neutral-600 hover:border-secondary-blue/50",
@@ -196,7 +196,7 @@ export function PapelariaRedeExtraEditor({
         type="button"
         data-testid="papelaria-rede-extra-add"
         disabled={!podeAdd || !catalogoFallback.some((c) => !usadas.has(c.chave))}
-        className="inline-flex h-7 items-center gap-1 rounded-md border border-dashed border-sagra-border px-2 text-[11px] font-semibold text-secondary-blue hover:bg-secondary-blue/5 disabled:opacity-40"
+        className="inline-flex h-7 items-center gap-1 rounded-md border border-dashed border-sagra-border px-2 text-xs font-semibold text-secondary-blue hover:bg-secondary-blue/5 disabled:opacity-40"
         onClick={addLinha}
       >
         <Plus className="size-3.5" aria-hidden />

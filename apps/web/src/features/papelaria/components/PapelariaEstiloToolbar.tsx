@@ -34,7 +34,7 @@ export type PapelariaEstiloToolbarProps = {
 const campoCls =
   "h-7 rounded-md border border-sagra-border bg-white px-1.5 text-xs text-neutral-800 outline-none focus:border-secondary-blue focus:ring-1 focus:ring-secondary-blue/30";
 
-const rotuloCls = "text-[10px] font-semibold uppercase tracking-wide text-neutral-500";
+const rotuloCls = "text-xs font-semibold uppercase tracking-wide text-neutral-500";
 
 /** Controles de tipografia/alinhamento compartilhados (criar extra e editar campo). */
 export function PapelariaEstiloToolbar({
@@ -77,7 +77,7 @@ export function PapelariaEstiloToolbar({
           className={cn(campoCls, "w-14 tabular-nums")}
           onChange={(e) => onTamanhoPt(Number(e.target.value) || 11)}
         />
-        <span className="text-[10px] text-neutral-400">pt</span>
+        <span className="text-xs text-neutral-400">pt</span>
       </label>
       ) : null}
 
@@ -104,7 +104,7 @@ export function PapelariaEstiloToolbar({
               onIconePt(Number.isFinite(n) ? Math.max(4, Math.min(72, n)) : null);
             }}
           />
-          <span className="text-[10px] text-neutral-400">pt</span>
+          <span className="text-xs text-neutral-400">pt</span>
         </label>
       ) : null}
 
@@ -148,7 +148,7 @@ export function PapelariaEstiloToolbar({
               className={cn(campoCls, "w-16 tabular-nums")}
               onChange={(e) => onXMm?.(Number(e.target.value) || 0)}
             />
-            <span className="text-[10px] text-neutral-400">mm</span>
+            <span className="text-xs text-neutral-400">mm</span>
           </label>
           <label className="inline-flex h-7 items-center gap-1.5">
             <span className={rotuloCls}>Y</span>
@@ -160,7 +160,7 @@ export function PapelariaEstiloToolbar({
               className={cn(campoCls, "w-16 tabular-nums")}
               onChange={(e) => onYMm?.(Number(e.target.value) || 0)}
             />
-            <span className="text-[10px] text-neutral-400">mm</span>
+            <span className="text-xs text-neutral-400">mm</span>
           </label>
         </>
       ) : null}

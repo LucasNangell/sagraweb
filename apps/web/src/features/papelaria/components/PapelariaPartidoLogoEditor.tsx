@@ -55,7 +55,7 @@ export function PapelariaPartidoLogoEditor({
     <div className={cn("space-y-2", className)} data-testid="papelaria-partido-logo-editor">
       {partido ? (
         <>
-          <p className="text-[11px] text-neutral-600">
+          <p className="text-xs text-neutral-600">
             Partido do solicitante: <strong>{partido.sigla}</strong>
             {partido.nome ? <span className="text-neutral-400"> · {partido.nome}</span> : null}
           </p>
@@ -71,7 +71,7 @@ export function PapelariaPartidoLogoEditor({
                   title={l.padrao ? `${l.rotulo} (padrão)` : l.rotulo}
                   data-testid={`papelaria-partido-logo-${l.id}`}
                   className={cn(
-                    "relative flex w-[4.5rem] flex-col items-center gap-0.5 rounded-md border p-1 text-[9px] text-neutral-600",
+                    "relative flex w-[4.5rem] flex-col items-center gap-0.5 rounded-md border p-1 text-xs text-neutral-600",
                     ativo === l.id
                       ? "border-secondary-blue bg-secondary-blue/5 ring-1 ring-secondary-blue"
                       : "border-sagra-border bg-white hover:border-secondary-blue/60",
@@ -87,18 +87,18 @@ export function PapelariaPartidoLogoEditor({
               ))}
             </div>
           ) : (
-            <p className="text-[11px] text-amber-700">
+            <p className="text-xs text-amber-700">
               {partido.sigla} não tem logo cadastrada (Configurações › Redes sociais).
             </p>
           )}
         </>
       ) : (
-        <p className="text-[11px] text-amber-700">
+        <p className="text-xs text-amber-700">
           Informe no campo Partido um partido cadastrado em Configurações › Redes sociais.
         </p>
       )}
       <label className="inline-flex h-7 items-center gap-1.5">
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Altura</span>
+        <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Altura</span>
         <input
           type="number"
           min={ALTURA_MIN_MM}
@@ -113,7 +113,7 @@ export function PapelariaPartidoLogoEditor({
             if (Number.isFinite(mm) && mm > 0) onAlturaPt(limitarAlturaLogoPt(mmParaPt(mm)));
           }}
         />
-        <span className="text-[10px] text-neutral-400">mm</span>
+        <span className="text-xs text-neutral-400">mm</span>
       </label>
     </div>
   );

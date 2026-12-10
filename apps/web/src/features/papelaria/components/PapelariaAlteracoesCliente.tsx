@@ -156,7 +156,7 @@ export function PapelariaAlteracoesCliente({
             Alterações solicitadas pelo cliente
             {pendente && alteracao.versao ? ` — prova ${alteracao.versao}` : ""}
           </span>
-          <span className="block text-[10px] font-normal text-amber-800">
+          <span className="block text-xs font-normal text-amber-800">
             {pendente ? "Pedido em aberto. " : ""}
             {total ? `${total} ${total === 1 ? "alteração mantida" : "alterações mantidas"} até a aprovação` : ""}
           </span>

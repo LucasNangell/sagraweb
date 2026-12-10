@@ -43,7 +43,7 @@ function CardModelo({
 function Secao({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
     <section aria-label={titulo} className="space-y-1.5">
-      <h3 className="px-0.5 text-[10px] font-bold uppercase tracking-wide text-neutral-500">{titulo}</h3>
+      <h3 className="px-0.5 text-xs font-bold uppercase tracking-wide text-neutral-500">{titulo}</h3>
       {children}
     </section>
   );

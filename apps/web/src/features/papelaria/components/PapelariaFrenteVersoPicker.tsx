@@ -181,7 +181,7 @@ export function PapelariaFrenteVersoPicker({
 
   const select = (face: "frente" | "verso", opcoes: PapelariaFaceFonte[]) => (
     <label className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
+      <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
         {face === "frente" ? "Frente" : "Verso"}
       </span>
       <select
@@ -213,13 +213,13 @@ export function PapelariaFrenteVersoPicker({
       data-testid="papelaria-frente-verso-picker"
     >
       <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-[11px] font-bold text-secondary-blue">
+        <p className="flex items-center gap-1.5 text-xs font-bold text-secondary-blue">
           <Layers className="size-3.5" aria-hidden /> Frente e verso
         </p>
         {temPadrao && !ehPadrao ? (
           <button
             type="button"
-            className="inline-flex items-center gap-1 text-[10px] font-medium text-neutral-500 hover:text-secondary-blue"
+            className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-secondary-blue"
             onClick={() =>
               onChange({
                 frente: padrao.frente ?? value.frente,

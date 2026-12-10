@@ -56,10 +56,10 @@ export function PapelariaProofDynamicFields({
 
   return (
     <div className="shrink-0 rounded border border-slate-200 bg-slate-50/80 p-2">
-      <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-600">
+      <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600">
         Campos opcionais na prova
       </p>
-      <p className="mt-0.5 text-[10px] text-neutral-500">
+      <p className="mt-0.5 text-xs text-neutral-500">
         Adicione campos pré-configurados e arraste na prévia para posicionar.
       </p>
       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -70,7 +70,7 @@ export function PapelariaProofDynamicFields({
             <button
               key={id}
               type="button"
-              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-xs hover:bg-slate-50 disabled:opacity-50"
               disabled={isActive}
               onClick={() => addField(tpl)}
               title={
@@ -95,7 +95,7 @@ export function PapelariaProofDynamicFields({
             return (
               <li
                 key={f.templateId}
-                className="flex flex-wrap items-center gap-2 rounded border border-slate-200 bg-white px-2 py-1 text-[10px]"
+                className="flex flex-wrap items-center gap-2 rounded border border-slate-200 bg-white px-2 py-1 text-xs"
               >
                 <span>
                   <strong>{tpl?.label ?? f.templateId}</strong>

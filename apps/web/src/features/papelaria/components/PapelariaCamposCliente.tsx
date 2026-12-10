@@ -84,7 +84,7 @@ export function PapelariaCamposCliente({
   return (
     <div className="space-y-2" data-testid="papelaria-campos-cliente">
       {totalAlterados > 0 ? (
-        <div className="flex items-center justify-between gap-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] text-amber-900">
+        <div className="flex items-center justify-between gap-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900">
           <span className="flex min-w-0 items-center gap-1 font-semibold">
             <MessageSquareWarning className="size-3 shrink-0" aria-hidden />
             {totalAlterados === 1
@@ -118,15 +118,15 @@ export function PapelariaCamposCliente({
               aria-expanded={aberto}
               onClick={() => setFechados((prev) => ({ ...prev, [grupo.id]: aberto }))}
             >
-              <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-secondary-blue">
+              <span className="min-w-0 flex-1 truncate text-xs font-semibold text-secondary-blue">
                 {grupo.titulo}
               </span>
               {alteradosNoGrupo > 0 ? (
-                <span className="shrink-0 rounded-full bg-amber-100 px-1.5 text-[9px] font-semibold text-amber-800">
+                <span className="shrink-0 rounded-full bg-amber-100 px-1.5 text-xs font-semibold text-amber-800">
                   {alteradosNoGrupo} {alteradosNoGrupo === 1 ? "alterado" : "alterados"}
                 </span>
               ) : null}
-              <span className="shrink-0 text-[10px] text-neutral-400">{grupo.campos.length}</span>
+              <span className="shrink-0 text-xs text-neutral-400">{grupo.campos.length}</span>
               <ChevronDown
                 className={cn("size-3 shrink-0 text-neutral-500 transition-transform", aberto && "rotate-180")}
                 aria-hidden
@@ -190,7 +190,7 @@ function CampoCliente({
         <label
           title={label}
           className={cn(
-            "min-w-0 flex-1 truncate text-[11px] font-medium text-neutral-700",
+            "min-w-0 flex-1 truncate text-xs font-medium text-neutral-700",
             isExcluded && "text-neutral-400 line-through",
           )}
         >
@@ -236,7 +236,7 @@ function CampoCliente({
         />
       )}
       {alteracao && !isExcluded ? (
-        <div className="mt-0.5 space-y-0.5 text-[10px] leading-snug text-amber-900/90">
+        <div className="mt-0.5 space-y-0.5 text-xs leading-snug text-amber-900/90">
           <span
             className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-px font-semibold text-amber-800"
             title={`Valor original: ${valorOuTraco(alteracao.antes)}`}

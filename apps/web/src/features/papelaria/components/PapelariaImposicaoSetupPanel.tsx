@@ -319,7 +319,7 @@ export function PapelariaImposicaoSetupPanel({
         })}
         {maquina ? (
           <span
-            className="self-center text-[11px] text-slate-500"
+            className="self-center text-xs text-slate-500"
             data-testid="imposicao-setup-maquina"
           >
             Máquina da SP: <strong className="text-slate-700">{maquina}</strong>
@@ -340,16 +340,16 @@ export function PapelariaImposicaoSetupPanel({
       ) : null}
 
       {variante && opcoes.variantes[variante]?.resumo ? (
-        <p className="text-[11px] text-slate-500">{opcoes.variantes[variante]?.resumo}</p>
+        <p className="text-xs text-slate-500">{opcoes.variantes[variante]?.resumo}</p>
       ) : null}
 
       {soPrevia ? (
-        <p className="text-[11px] text-slate-500">
+        <p className="text-xs text-slate-500">
           Prévia da grade Digital · {capacidade} slot{capacidade === 1 ? "" : "s"} · sem juntada
         </p>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[11px] text-slate-500">
+          <p className="text-xs text-slate-500">
             Grade {cols}×{rows} · {capacidade} slot{capacidade === 1 ? "" : "s"}
             {juntada?.situacao ? ` · ${juntada.situacao}` : ""}
           </p>
@@ -389,7 +389,7 @@ export function PapelariaImposicaoSetupPanel({
                 className={cellClass}
                 data-testid={`imposicao-setup-slot-${index}`}
               >
-                <span className="text-[10px] uppercase tracking-wide text-slate-400">
+                <span className="text-xs uppercase tracking-wide text-slate-400">
                   Slot {index + 1}
                 </span>
                 <span className="text-sm font-bold">{padNro(ancora.nro)}</span>
@@ -405,7 +405,7 @@ export function PapelariaImposicaoSetupPanel({
               className={cellClass}
               data-testid={`imposicao-setup-slot-${index}`}
             >
-              <span className="text-[10px] uppercase tracking-wide text-slate-400">
+              <span className="text-xs uppercase tracking-wide text-slate-400">
                 Slot {index + 1}
               </span>
               <span className="text-sm font-bold">
@@ -421,7 +421,7 @@ export function PapelariaImposicaoSetupPanel({
           className="rounded-lg border border-slate-200 bg-white p-2"
           data-testid="imposicao-setup-seletor"
         >
-          <p className="mb-1 px-1 text-[11px] font-semibold text-slate-600">
+          <p className="mb-1 px-1 text-xs font-semibold text-slate-600">
             SP no slot {cellFocus + 1}
           </p>
           <ul className="max-h-40 space-y-0.5 overflow-y-auto">
@@ -466,7 +466,7 @@ export function PapelariaImposicaoSetupPanel({
       {!soPrevia ? (
         <p
           className={cn(
-            "min-h-4 text-[11px]",
+            "min-h-4 text-xs",
             previa && !previa.ok ? "text-amber-700" : "text-slate-600",
           )}
           aria-live="polite"

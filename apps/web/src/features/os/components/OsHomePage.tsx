@@ -798,7 +798,7 @@ export function OsHomePage() {
         >
           <div
             className={cn(
-              "flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-sagra-border border-t-4 border-t-secondary-blue bg-white shadow-sm",
+              "flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-sagra-border bg-white shadow-sm",
               mobileView === "history" && "hidden lg:flex",
             )}
           >
@@ -814,7 +814,7 @@ export function OsHomePage() {
           </div>
           <div
             className={cn(
-              "flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-sagra-border border-t-4 border-t-secondary-blue bg-white shadow-sm",
+              "flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-sagra-border bg-white shadow-sm",
               mobileView === "details" && "hidden lg:flex",
             )}
           >

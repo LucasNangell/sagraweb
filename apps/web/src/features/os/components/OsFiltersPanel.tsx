@@ -32,6 +32,7 @@ import {
   nrOsPatchFromValues,
   parseNrOsInput,
 } from "../nrOsFilter";
+import { getActiveFilterValueSummary } from "../filterStatus";
 import { hasOsHomeAdvancedFilters } from "../osSearchUtils";
 import { useOsFiltersStore } from "../osFiltersStore";
 import { formatProcessoMask } from "../processoMask";
@@ -120,6 +121,7 @@ export function OsFiltersPanel({
   }, [yearsQuery.data?.data]);
 
   const anosAsStrings = (filters.anos ?? []).map(String);
+  const activeSummary = getActiveFilterValueSummary(filters).join(" · ");
 
   const defaultSavedFilter = useMemo(
     () => savedFilters.find((f) => f.is_default) ?? null,
@@ -132,13 +134,24 @@ export function OsFiltersPanel({
   return (
     <section className="@container/os-filters relative z-30 shrink-0 overflow-visible rounded-lg border border-sagra-border border-t-4 border-t-secondary-blue bg-white shadow-sm">
       <div className="flex items-center justify-between gap-2 border-b border-sagra-border px-3 py-2 md:hidden">
-        <h2 className="min-w-0 flex-1 text-sm font-semibold text-secondary-blue">
-          {titleStatus}
-        </h2>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-semibold text-secondary-blue">
+            {titleStatus}
+          </h2>
+          {!mobileExpanded && activeSummary ? (
+            <p
+              className="truncate text-xs text-neutral-600"
+              title={activeSummary}
+              data-testid="os-filters-mobile-summary"
+            >
+              {activeSummary}
+            </p>
+          ) : null}
+        </div>
         <button
           type="button"
           onClick={() => setMobileExpanded((v) => !v)}
-          className="inline-flex shrink-0 items-center gap-1 rounded border border-sagra-border px-2 py-1 text-xs font-medium text-neutral-600"
+          className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded border border-sagra-border px-3 text-xs font-medium text-neutral-600"
           aria-expanded={mobileExpanded}
           data-testid={homeTestIds.osFiltersExpand}
         >
@@ -599,32 +612,36 @@ export function OsFiltersPanel({
         <button
           type="button"
           onClick={() => setAdvancedOpen((open) => !open)}
-          className="flex h-6 w-full items-center justify-center gap-1 border-t border-sagra-border bg-slate-50/80 text-[0.7rem] font-medium text-neutral-500 hover:bg-slate-100"
+          className="flex h-8 w-full items-center justify-center gap-1 border-t border-sagra-border bg-slate-50/80 text-xs font-medium text-neutral-600 hover:bg-slate-100"
           aria-expanded={advancedOpen}
-          aria-label={
-            advancedOpen
-              ? "Recolher filtros avançados"
-              : "Expandir filtros avançados"
-          }
           data-testid={homeTestIds.osFiltersAdvancedToggle}
         >
+          <span>{advancedOpen ? "Menos filtros" : "Mais filtros"}</span>
+          {hasAdvanced ? (
+            <span
+              className="font-semibold text-emerald-700"
+              data-testid="os-filters-advanced-active"
+            >
+              (em uso)
+            </span>
+          ) : null}
           {advancedOpen ? (
-            <ChevronUp className="size-4" />
+            <ChevronUp className="size-4" aria-hidden />
           ) : (
-            <>
-              <span>Mais filtros</span>
-              {hasAdvanced ? (
-                <span
-                  className="text-primary-green"
-                  data-testid="os-filters-advanced-active"
-                >
-                  (em uso)
-                </span>
-              ) : null}
-              <ChevronDown className="size-4" />
-            </>
+            <ChevronDown className="size-4" aria-hidden />
           )}
         </button>
+        {/* Celular: o painel aberto cobre a lista; um botão claro volta aos resultados. */}
+        <div className="p-3 pt-2 md:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileExpanded(false)}
+            className="sagra-btn sagra-btn--search min-h-11 w-full justify-center"
+            data-testid="os-filters-mobile-apply"
+          >
+            Ver resultados
+          </button>
+        </div>
       </div>
     </section>
   );
@@ -706,16 +723,17 @@ function FilterField({
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col items-stretch gap-1 @min-[56rem]/os-filters:flex-row @min-[56rem]/os-filters:items-center @min-[56rem]/os-filters:gap-2",
+        "flex min-w-0 flex-col items-stretch gap-1 @min-[76rem]/os-filters:flex-row @min-[76rem]/os-filters:items-center @min-[76rem]/os-filters:gap-2",
         className,
       )}
     >
       <label
         className={cn(
-          "text-xs font-semibold text-neutral-600 @min-[56rem]/os-filters:shrink-0 @min-[56rem]/os-filters:whitespace-nowrap @min-[56rem]/os-filters:text-right",
-          labelWidth === "os" && "@min-[56rem]/os-filters:w-[4.75rem]",
-          labelWidth === "pair" && "@min-[56rem]/os-filters:w-[5.25rem]",
-          labelWidth === "advanced" && "@min-[56rem]/os-filters:w-[8.75rem]",
+          // Mesmo ponto de troca dos grupos (60rem em os-groups ≈ 76rem do painel): rótulo acima ou ao lado igual nos dois blocos.
+          "text-xs font-semibold text-neutral-600 @min-[76rem]/os-filters:shrink-0 @min-[76rem]/os-filters:whitespace-nowrap @min-[76rem]/os-filters:text-right",
+          labelWidth === "os" && "@min-[76rem]/os-filters:w-[4.75rem]",
+          labelWidth === "pair" && "@min-[76rem]/os-filters:w-[5.25rem]",
+          labelWidth === "advanced" && "@min-[76rem]/os-filters:w-[6.5rem]",
         )}
       >
         {label}:

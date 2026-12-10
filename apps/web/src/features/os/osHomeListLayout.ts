@@ -7,7 +7,8 @@ export function osHomeListPaneClassName(
   mobileView: OsHomeMobileView,
 ): string {
   return cn(
-    "min-h-[min(50vh,360px)] flex-none md:min-h-[clamp(160px,32vh,360px)] md:flex-[5] md:overflow-hidden lg:min-h-[180px]",
+    // A lista é o objeto principal: ~60% da altura e no mínimo ~8 linhas quando a tela comporta.
+    "min-h-[min(50vh,360px)] flex-none md:min-h-[clamp(160px,32vh,360px)] md:flex-[3] md:overflow-hidden lg:min-h-[clamp(180px,40vh,300px)]",
     listExpanded && "lg:min-h-0 lg:flex-1",
     mobileView !== "list" ? "hidden lg:block" : "block",
   );
@@ -31,11 +32,11 @@ export function osHomeDetailsPaneClassName(
   if (mobileView === "list") {
     return cn(
       base,
-      "hidden lg:grid lg:min-h-[220px] lg:overflow-hidden md:min-h-[clamp(200px,38vh,420px)] md:flex-[4]",
+      "hidden lg:grid lg:min-h-[220px] lg:overflow-hidden md:min-h-[clamp(200px,38vh,420px)] md:flex-[2]",
     );
   }
   return cn(
     base,
-    "min-h-0 flex-1 overflow-hidden md:flex-none md:min-h-[clamp(200px,38vh,420px)] md:flex-[4] lg:min-h-[220px] lg:overflow-hidden",
+    "min-h-0 flex-1 overflow-hidden md:flex-none md:min-h-[clamp(200px,38vh,420px)] md:flex-[2] lg:min-h-[220px] lg:overflow-hidden",
   );
 }

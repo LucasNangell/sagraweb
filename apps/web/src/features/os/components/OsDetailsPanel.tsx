@@ -144,136 +144,158 @@ export function OsDetailsPanel({
           )}
         >
           <div className="flex min-w-0 flex-col gap-1.5 @min-[24rem]/os-details:col-span-2 @min-[48rem]/os-details:col-span-3">
-            <div
-              className={cn(
-                "grid grid-cols-2 items-end gap-1.5",
-                "@min-[36rem]/os-details:grid-cols-[minmax(0,2.2fr)_minmax(3.25rem,0.55fr)_minmax(3.25rem,0.55fr)_minmax(3.25rem,0.55fr)_auto]",
-              )}
-            >
-              <Field label="Máquina" className="col-span-2 @min-[36rem]/os-details:col-span-1">
-                <ReadonlyInput value={maquina} testId={homeTestIds.osDetails("maquina")} />
-              </Field>
-              <Field label="Tiragem">
-                <ReadonlyInput value={data.Tiragem} testId={homeTestIds.osDetails("tiragem")} />
-              </Field>
-              <Field label="Páginas">
-                <ReadonlyInput value={paginas} testId={homeTestIds.osDetails("paginas")} />
-              </Field>
-              <Field label="Modelos">
-                <ReadonlyInput value={data.ModelosArq} testId={homeTestIds.osDetails("modelos")} />
-              </Field>
-              <div className="flex items-end gap-1.5 pb-1">
-                <input
-                  type="checkbox"
-                  checked={toCheck(data.FrenteVerso)}
-                  readOnly
-                  tabIndex={-1}
-                  aria-readonly="true"
-                  aria-label="Frente/Verso"
-                  data-testid={homeTestIds.osDetails("frente-verso")}
-                  onChange={() => {}}
-                  className="pointer-events-none size-3.5 shrink-0 accent-primary-green"
-                />
-                <label className="whitespace-nowrap leading-tight text-neutral-600">
-                  Frente/Verso
+            <Group title="Produção">
+              <div
+                className={cn(
+                  "grid grid-cols-2 items-end gap-1.5",
+                  "@min-[36rem]/os-details:grid-cols-[minmax(0,2.2fr)_minmax(3.25rem,0.55fr)_minmax(3.25rem,0.55fr)_minmax(3.25rem,0.55fr)_auto]",
+                )}
+              >
+                <Field label="Máquina" value={maquina} className="col-span-2 @min-[36rem]/os-details:col-span-1">
+                  <ReadonlyInput value={maquina} testId={homeTestIds.osDetails("maquina")} />
+                </Field>
+                <Field label="Tiragem" value={data.Tiragem}>
+                  <ReadonlyInput value={data.Tiragem} testId={homeTestIds.osDetails("tiragem")} />
+                </Field>
+                <Field label="Páginas" value={paginas}>
+                  <ReadonlyInput value={paginas} testId={homeTestIds.osDetails("paginas")} />
+                </Field>
+                <Field label="Modelos" value={data.ModelosArq}>
+                  <ReadonlyInput value={data.ModelosArq} testId={homeTestIds.osDetails("modelos")} />
+                </Field>
+                <label className="flex items-end gap-1.5 pb-1 leading-tight text-neutral-600">
+                  <input
+                    type="checkbox"
+                    checked={toCheck(data.FrenteVerso)}
+                    readOnly
+                    tabIndex={-1}
+                    aria-readonly="true"
+                    data-testid={homeTestIds.osDetails("frente-verso")}
+                    onChange={() => {}}
+                    className="pointer-events-none size-3.5 shrink-0 accent-primary-green"
+                  />
+                  <span className="whitespace-nowrap">Frente/Verso</span>
                 </label>
               </div>
-            </div>
+            </Group>
 
-            <div
-              className={cn(
-                "grid grid-cols-2 gap-1.5 @min-[36rem]/os-details:grid-cols-4",
-              )}
-            >
-              <Field label="Formato">
-                <ReadonlyInput value={data.FormatoLink} testId={homeTestIds.osDetails("formato")} />
-              </Field>
-              <Field label="Prioridade">
-                <ReadonlyInput value={data.EntregPrazoLink} testId={homeTestIds.osDetails("prioridade")} />
-              </Field>
-              <Field label="Data de entrega">
-                <ReadonlyInput
-                  value={formatDateBr(data.EntregData)}
-                  testId={homeTestIds.osDetails("data")}
-                />
-              </Field>
-              <Field label="Turno">
-                <ReadonlyInput
-                  value={data.EntregPeriodo}
-                  testId={homeTestIds.osDetails("turno")}
-                />
-              </Field>
-            </div>
+            <Group title="Formato e entrega">
+              <div className="grid grid-cols-2 gap-1.5 @min-[36rem]/os-details:grid-cols-4">
+                <Field label="Formato" value={data.FormatoLink}>
+                  <ReadonlyInput value={data.FormatoLink} testId={homeTestIds.osDetails("formato")} />
+                </Field>
+                <Field label="Prioridade" value={data.EntregPrazoLink}>
+                  <ReadonlyInput value={data.EntregPrazoLink} testId={homeTestIds.osDetails("prioridade")} />
+                </Field>
+                <Field label="Data de entrega" value={formatDateBr(data.EntregData)}>
+                  <ReadonlyInput
+                    value={formatDateBr(data.EntregData)}
+                    testId={homeTestIds.osDetails("data")}
+                  />
+                </Field>
+                <Field label="Turno" value={data.EntregPeriodo}>
+                  <ReadonlyInput
+                    value={data.EntregPeriodo}
+                    testId={homeTestIds.osDetails("turno")}
+                  />
+                </Field>
+              </div>
+            </Group>
           </div>
 
           <Field
             label="Contato"
+            value={data.ContatoTrab}
             fill
-            className={cn(
-              "min-h-[5.5rem] h-full @min-[24rem]/os-details:col-span-2 @min-[48rem]/os-details:col-span-1",
-            )}
+            className="min-h-[5.5rem] h-full @min-[24rem]/os-details:col-span-2 @min-[48rem]/os-details:col-span-1"
           >
             <ReadonlyTextarea value={data.ContatoTrab} fill testId={homeTestIds.osDetails("contato")} />
           </Field>
 
-          <Field
-            label="Papel"
-            fill
-            className="min-h-[4.5rem] h-full @min-[48rem]/os-details:min-h-0"
+          <Group
+            title="Especificação"
+            className="flex min-h-0 flex-col @min-[24rem]/os-details:col-span-2 @min-[48rem]/os-details:col-span-4"
           >
-            <ReadonlyTextarea value={papel} fill testId={homeTestIds.osDetails("papel")} />
-          </Field>
-          <Field
-            label="Cores"
-            fill
-            className="min-h-[4.5rem] h-full @min-[48rem]/os-details:min-h-0"
-          >
-            <ReadonlyTextarea value={cores} fill testId={homeTestIds.osDetails("cores")} />
-          </Field>
-          <Field
-            label="Acabamento"
-            fill
-            className="min-h-[4.5rem] h-full @min-[48rem]/os-details:min-h-0"
-          >
-            <ReadonlyTextarea value={data.DescAcabamento} fill testId={homeTestIds.osDetails("acabamento")} />
-          </Field>
-          <Field
-            label="Obs"
-            fill
-            className="min-h-[4.5rem] h-full @min-[48rem]/os-details:min-h-0"
-          >
-            <ReadonlyTextarea value={data.Observ} fill testId={homeTestIds.osDetails("obs")} />
-          </Field>
+            <div className="grid min-h-0 flex-1 grid-cols-1 gap-1.5 @min-[24rem]/os-details:grid-cols-2 @min-[48rem]/os-details:grid-cols-[minmax(0,9fr)_minmax(0,9fr)_minmax(0,9fr)_minmax(0,13fr)]">
+              {(
+                [
+                  ["Papel", papel, "papel"],
+                  ["Cores", cores, "cores"],
+                  ["Acabamento", data.DescAcabamento, "acabamento"],
+                  ["Obs", data.Observ, "obs"],
+                ] as const
+              ).map(([label, value, key]) => (
+                <Field
+                  key={key}
+                  label={label}
+                  value={value}
+                  fill
+                  className="min-h-[4.5rem] h-full @min-[48rem]/os-details:min-h-0"
+                >
+                  <ReadonlyTextarea value={value} fill testId={homeTestIds.osDetails(key)} />
+                </Field>
+              ))}
+            </div>
+          </Group>
         </div>
       )}
     </section>
   );
 }
 
+function isEmptyValue(value: unknown): boolean {
+  return value == null || String(value).trim() === "";
+}
+
+function Group({
+  title,
+  className,
+  children,
+}: {
+  title: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div role="group" aria-label={title} className={cn("min-w-0", className)}>
+      <p className="mb-1 border-b border-sagra-border/70 pb-0.5 font-bold text-secondary-blue">
+        {title}
+      </p>
+      {children}
+    </div>
+  );
+}
+
 function Field({
   label,
+  value,
   children,
   className,
   fill,
 }: {
   label: string;
-  children: React.ReactNode;
+  value: unknown;
+  children: ReactNode;
   className?: string;
   fill?: boolean;
 }) {
   return (
-    <div
+    // <label> envolvendo o campo: associa o rótulo sem precisar de id.
+    <label
       className={cn(
         "min-w-0",
         fill && "flex h-full min-h-0 flex-1 flex-col",
+        // Painel estreito (celular): campo vazio não ocupa espaço.
+        isEmptyValue(value) &&
+          (fill ? "hidden @min-[24rem]/os-details:flex" : "hidden @min-[24rem]/os-details:block"),
         className,
       )}
     >
-      <label className="mb-0.5 block shrink-0 font-semibold text-neutral-600">
+      <span className="mb-0.5 block shrink-0 font-semibold text-neutral-600">
         {label}
-      </label>
+      </span>
       {fill ? <div className="min-h-0 flex-1">{children}</div> : children}
-    </div>
+    </label>
   );
 }
 
@@ -288,9 +310,9 @@ function ReadonlyInput({
     <input
       type="text"
       readOnly
-      disabled
       value={value != null ? String(value) : ""}
-      className="h-8 w-full rounded border border-sagra-border bg-slate-50 px-2 text-xs"
+      title={value != null && String(value) !== "" ? String(value) : undefined}
+      className="h-8 w-full truncate rounded border border-sagra-border bg-slate-50 px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-secondary-blue/40"
       data-testid={testId}
     />
   );
@@ -310,11 +332,10 @@ function ReadonlyTextarea({
   return (
     <textarea
       readOnly
-      disabled
       rows={fill ? undefined : (rows ?? 2)}
       value={value != null ? String(value) : ""}
       className={cn(
-        "w-full resize-none rounded border border-sagra-border bg-slate-50 px-2 py-1 text-xs",
+        "w-full resize-none rounded border border-sagra-border bg-slate-50 px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-secondary-blue/40",
         fill && "h-full min-h-0",
       )}
       data-testid={testId}

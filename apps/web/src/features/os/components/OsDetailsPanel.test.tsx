@@ -47,6 +47,14 @@ describe("OsDetailsPanel entrega", () => {
     expect(screen.getByTestId("os-details-turno")).toHaveValue("Noite");
   });
 
+  it("deixa os valores selecionáveis (readOnly, não disabled) e associa o rótulo", () => {
+    render(<OsDetailsPanel selected={selected} />);
+    const turno = screen.getByLabelText("Turno");
+    expect(turno).toHaveValue("Noite");
+    expect(turno).not.toBeDisabled();
+    expect(turno).toHaveAttribute("readonly");
+  });
+
   it("escolhe colunas pela largura do painel (container), não da janela", () => {
     const { container } = render(<OsDetailsPanel selected={selected} />);
     expect(container.querySelector("section")?.className).toContain(

@@ -1043,6 +1043,23 @@ def refazer_imposicao(
     return {"job": updated, "afetadas": afetadas, "situacao": SITUACAO_AGUARD_JUNTADA}
 
 
+def listar_os_juntadas_imposicao_pronta(ano: int, nro: int) -> list[tuple[int, int]]:
+    """(ano, nro) de todas as OSs da juntada pronta que inclui a OS; a própria OS vem primeiro."""
+    out: list[tuple[int, int]] = [(int(ano), int(nro))]
+    job = _localizar_job_imposicao_pronta(ano, nro)
+    dados = (job or {}).get("dados") or {}
+    itens = list(dados.get("juntada_lote") or []) + list(dados.get("juntada_membros") or [])
+    itens.append(dados.get("ancora") or {})
+    for item in itens:
+        try:
+            par = (int(item["ano"]), int(item["nro"]))
+        except (TypeError, ValueError, KeyError):
+            continue
+        if par not in out:
+            out.append(par)
+    return out
+
+
 def _localizar_job_imposicao_pronta(ano: int, nro: int) -> Optional[dict[str, Any]]:
     jobs = _jobs()
     for job in jobs.list_jobs_for_os(ano, nro, limit=40):

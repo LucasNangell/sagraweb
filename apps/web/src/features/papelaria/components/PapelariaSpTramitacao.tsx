@@ -114,7 +114,7 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
         throw new Error("A situação da SP mudou. Atualize o andamento antes de enviar.");
       }
       const formato = await formatoPdf(pdfDestino);
-      await addMutation.mutateAsync({ situacao: "Saída p/", setor: setorDestino, obs: formato, usuario: String(ponto), confirm_main_os_target: true });
+      await addMutation.mutateAsync({ situacao: "Saída p/", setor: setorDestino, obs: formato, usuario: String(ponto), confirm_main_os_target: true, papelaria_juntada_gravacao: setorDestino === "Gravação" });
       toast.success(`SP enviada para ${setorDestino}.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Falha ao enviar a SP.");

@@ -333,6 +333,8 @@ class HistoryItem(BaseModel):
     face_token: Optional[str] = None
     from_tablet: Optional[bool] = False
     replicar_alvo: Optional[str] = None  # "juntada" | "vinculo" (default)
+    # Papelaria: «Saída p/ Gravação» lançada em todas as SPs da juntada pronta.
+    papelaria_juntada_gravacao: Optional[bool] = False
 
 
 class OsEditLockBody(BaseModel):
@@ -2087,6 +2089,28 @@ def add_os_history(ano: int, id: int, item: HistoryItem, request: Request):
     gp_juntadas: list[tuple[int, int]] = []
     gp_juntada_grupo_id: str | None = None
     gp_lancador_nome: str | None = None
+    pj_membros: list[tuple[int, int]] = []
+    if (
+        item.papelaria_juntada_gravacao
+        and (item.situacao or "").strip().lower() == "saída p/"
+        and (item.setor or "").strip().lower() == "gravação"
+    ):
+        from services.gravacao_pendente_service import format_os_list_label
+        from services.papelaria_imposicao_juntada_service import (
+            SITUACAO_AGUARD_JUNTADA,
+            _ultima_situacao,
+        )
+        from services.papelaria_imposicao_v2_service import listar_os_juntadas_imposicao_pronta
+
+        todas = listar_os_juntadas_imposicao_pronta(ano, id)
+        if len(todas) > 1:
+            pj_membros = [
+                (a, n)
+                for a, n in todas[1:]
+                if _ultima_situacao(a, n).lower() == SITUACAO_AGUARD_JUNTADA.lower()
+            ]
+            labels = ", ".join(format_os_list_label(n, a) for a, n in todas)
+            item.obs = f"Juntada das SPs {labels}\n01 Chapa SM74"
     obs_formatada = _obs_andamento_item(item)
     gp_observacao_biro = None
     gp_componente = normalize_gravacao_componente(item.gravacao_pendente_componente)
@@ -2264,8 +2288,12 @@ def add_os_history(ano: int, id: int, item: HistoryItem, request: Request):
                     componente=gp_componente,
                 )
 
+        for p_ano, p_nr in pj_membros:
+            pj_cods[(p_ano, p_nr)] = _insert_andamento_for(p_nr, p_ano)
+
         return HistoryAddResponse(new_id=new_cod)
 
+    pj_cods: dict[tuple[int, int], str] = {}
     try:
         raw = db.execute_transaction([transaction_logic])[0]
         response = HistoryAddResponse.model_validate(raw)
@@ -2284,7 +2312,7 @@ def add_os_history(ano: int, id: int, item: HistoryItem, request: Request):
             setor=item.setor,
             situacao=item.situacao,
         )
-        for j_ano, j_nr in gp_juntadas:
+        for j_ano, j_nr in [*gp_juntadas, *pj_membros]:
             _broadcast_os_system_update(
                 j_nr,
                 j_ano,
@@ -2338,6 +2366,18 @@ def add_os_history(ano: int, id: int, item: HistoryItem, request: Request):
             nro=id,
             ano=ano,
         )
+        from .mdb_writer import sync_andamento_from_mysql_to_mdb
+
+        for (p_ano, p_nr), p_cod in pj_cods.items():
+            _dispatch_mdb_sync(
+                "history_add",
+                lambda c=p_cod, n=p_nr, a=p_ano: sync_andamento_from_mysql_to_mdb(
+                    c, n, a, operation="insert"
+                ),
+                cod_status=p_cod,
+                nro=p_nr,
+                ano=p_ano,
+            )
 
         release_lock_for_request(request, id, ano)
         return response

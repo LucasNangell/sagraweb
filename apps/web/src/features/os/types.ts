@@ -295,6 +295,8 @@ export interface HistoryPayload {
   from_tablet?: boolean;
   /** Alvo da replicação em grupo: juntada de gravação ou vínculo. */
   replicar_alvo?: "juntada" | "vinculo";
+  /** Papelaria: lança «Saída p/ Gravação» em todas as SPs da juntada pronta. */
+  papelaria_juntada_gravacao?: boolean;
 }
 
 /** GET /api/os/{ano}/{id}/audit-log */

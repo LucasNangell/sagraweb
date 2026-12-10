@@ -73,3 +73,21 @@ def test_refazer_imposicao_restaura_andamento_e_limpa_pdf(tmp_path):
     assert not pdf.is_file()
     archived = list(offset.glob("_refazer_*_06000-Imposicao.pdf"))
     assert archived
+
+
+def test_listar_os_juntadas_imposicao_pronta_poe_a_propria_os_primeiro():
+    from services import papelaria_imposicao_v2_service as v2_svc
+
+    job = {
+        "dados": {
+            "ancora": {"ano": 2026, "nro": 6000},
+            "juntada_lote": [{"ano": 2026, "nro": 6101}, {"ano": 2026, "nro": 6000}],
+        }
+    }
+    with patch.object(v2_svc, "_localizar_job_imposicao_pronta", return_value=job):
+        assert v2_svc.listar_os_juntadas_imposicao_pronta(2026, 6101) == [
+            (2026, 6101),
+            (2026, 6000),
+        ]
+    with patch.object(v2_svc, "_localizar_job_imposicao_pronta", return_value=None):
+        assert v2_svc.listar_os_juntadas_imposicao_pronta(2026, 6101) == [(2026, 6101)]

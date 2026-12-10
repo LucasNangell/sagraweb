@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Loader2, Settings2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Loader2, PanelLeftOpen, Search, Settings2, X } from "lucide-react";
 import { cn } from "@sagra/ui";
 
 import { useOsSearch } from "@/api/hooks/useOsSearch";
@@ -17,8 +17,18 @@ import { PapelariaSpContextMenu } from "./PapelariaSpContextMenu";
 type Props = {
   selected: OsSearchRow | null;
   onSelect: (row: OsSearchRow) => void;
+  /** Modo job: trilho estreito com uma SP por bloco, para trocar de trabalho sem sair da SP aberta. */
+  compact?: boolean;
+  /** Fecha a SP aberta e volta à lista completa. */
+  onExitCompact?: () => void;
   className?: string;
 };
+
+function matchesBusca(row: OsSearchRow, termo: string): boolean {
+  if (!termo) return true;
+  const alvo = `${row.nr_os}/${row.ano} ${row.produto ?? ""} ${row.solicitante ?? ""} ${row.situacao ?? ""}`;
+  return alvo.toLocaleLowerCase("pt-BR").includes(termo);
+}
 
 export function buildPapelariaSpFilters(situacoes: string[]): OsSearchFilters {
   return {
@@ -55,8 +65,12 @@ function formatTiragem(value: string | number | null | undefined): string {
 export function PapelariaSpList({
   selected,
   onSelect,
+  compact = false,
+  onExitCompact,
   className,
 }: Props) {
+  const [busca, setBusca] = useState("");
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [situacoes, setSituacoes] = useState<string[]>(() =>
     loadPapelariaSpSituacoes(),
   );
@@ -70,7 +84,18 @@ export function PapelariaSpList({
   );
   const searchEnabled = situacoes.length > 0;
   const searchQuery = useOsSearch(filters, searchEnabled);
-  const rows = searchQuery.data?.data ?? [];
+  const allRows = searchQuery.data?.data ?? [];
+  const termo = busca.trim().toLocaleLowerCase("pt-BR");
+  const rows = termo ? allRows.filter((row) => matchesBusca(row, termo)) : allRows;
+  const selectedKey = selected ? `${selected.nr_os}-${selected.ano}` : null;
+
+  // Ao entrar no modo job (ou trocar de SP) a linha ativa continua à vista no trilho.
+  useEffect(() => {
+    if (!selectedKey) return;
+    scrollRef.current
+      ?.querySelector(`[data-testid="papelaria-sp-row-${selectedKey}"]`)
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [selectedKey, compact]);
 
   const openSettings = () => {
     setDraftSituacoes(situacoes);
@@ -100,9 +125,24 @@ export function PapelariaSpList({
               ? "Configure as situações na engrenagem"
               : searchQuery.isLoading
                 ? "Carregando…"
-                : `${rows.length} SP(s)`}
+                : termo
+                  ? `${rows.length} de ${allRows.length} SP(s)`
+                  : `${allRows.length} SP(s)`}
           </p>
         </div>
+        <div className="flex shrink-0 items-center gap-1">
+        {compact && onExitCompact ? (
+          <button
+            type="button"
+            className="inline-flex size-8 items-center justify-center rounded-md border border-sagra-border bg-white text-secondary-blue transition hover:bg-slate-50"
+            title="Fechar a SP e ver a lista completa"
+            aria-label="Fechar a SP e ver a lista completa"
+            data-testid="papelaria-sp-list-expandir"
+            onClick={onExitCompact}
+          >
+            <PanelLeftOpen className="size-4" aria-hidden />
+          </button>
+        ) : null}
         <button
           type="button"
           className="inline-flex size-8 items-center justify-center rounded-md border border-sagra-border bg-white text-secondary-blue transition hover:bg-slate-50"
@@ -113,9 +153,34 @@ export function PapelariaSpList({
         >
           <Settings2 className="size-4" aria-hidden />
         </button>
+        </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto" data-papelaria-sp-scroll="">
+      {situacoes.length > 0 ? (
+        <div className="shrink-0 border-b border-sagra-border px-2 py-1.5">
+          <label className="relative block">
+            <span className="sr-only">Buscar SP</span>
+            <Search
+              className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-neutral-400"
+              aria-hidden
+            />
+            <input
+              type="search"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder="Nº, produto ou solicitante"
+              className="w-full rounded-md border border-sagra-border bg-white py-1 pl-7 pr-2 text-xs text-neutral-800 placeholder:text-neutral-500 focus:border-secondary-blue focus:outline-none focus:ring-1 focus:ring-secondary-blue"
+              data-testid="papelaria-sp-busca"
+            />
+          </label>
+        </div>
+      ) : null}
+
+      <div
+        ref={scrollRef}
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto"
+        data-papelaria-sp-scroll=""
+      >
         {situacoes.length === 0 ? (
           <p className="p-4 text-center text-xs text-neutral-500">
             Nenhuma situação selecionada. Use a engrenagem para escolher os
@@ -139,8 +204,60 @@ export function PapelariaSpList({
           </div>
         ) : rows.length === 0 ? (
           <p className="p-4 text-center text-xs text-neutral-500">
-            Nenhuma SP no SEFOC com as situações configuradas.
+            {termo
+              ? "Nenhuma SP corresponde à busca."
+              : "Nenhuma SP no SEFOC com as situações configuradas."}
           </p>
+        ) : compact ? (
+          <div role="listbox" aria-label="SPs no SEFOC" className="text-xs">
+            {rows.map((row) => {
+              const isSelected = sameOsRow(selected, row);
+              return (
+                <PapelariaSpContextMenu
+                  key={`${row.ano}-${row.nr_os}`}
+                  row={row}
+                  onSelect={onSelect}
+                >
+                  <div
+                    className={cn(
+                      "cursor-pointer border-b border-neutral-100 px-3 py-2 outline-none transition focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-secondary-blue",
+                      isSelected ? "bg-secondary-blue/10" : "hover:bg-slate-50",
+                    )}
+                    role="option"
+                    aria-selected={isSelected}
+                    tabIndex={0}
+                    onClick={() => onSelect(row)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onSelect(row);
+                      }
+                    }}
+                    data-testid={`papelaria-sp-row-${row.nr_os}-${row.ano}`}
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-mono font-semibold tabular-nums text-secondary-blue">
+                        {row.nr_os}/{row.ano}
+                      </span>
+                      <span className="shrink-0 font-mono tabular-nums text-neutral-500">
+                        {formatTiragem(row.tiragem)}
+                      </span>
+                    </div>
+                    <p className="truncate text-neutral-800" title={row.produto ?? undefined}>
+                      {row.produto ?? "—"}
+                    </p>
+                    <p
+                      className="truncate text-neutral-500"
+                      title={row.situacao ?? undefined}
+                      data-testid={`papelaria-sp-situacao-${row.nr_os}`}
+                    >
+                      {row.situacao?.trim() || "—"}
+                    </p>
+                  </div>
+                </PapelariaSpContextMenu>
+              );
+            })}
+          </div>
         ) : (
           <div className="w-full text-[11px]" role="table">
             <div
@@ -180,6 +297,13 @@ export function PapelariaSpList({
                           : "hover:bg-slate-50",
                       )}
                       onClick={() => onSelect(row)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onSelect(row);
+                        }
+                      }}
+                      tabIndex={0}
                       aria-selected={isSelected}
                       role="row"
                       data-testid={`papelaria-sp-row-${row.nr_os}-${row.ano}`}

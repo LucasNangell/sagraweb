@@ -131,7 +131,7 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
   return (
     <section
       className={cn(
-        "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-sagra-border bg-white shadow-sm",
+        "@container flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-sagra-border bg-white shadow-sm",
         className,
       )}
       aria-label="Andamentos da SP"
@@ -148,10 +148,10 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
           Selecione uma SP na lista para ver o histórico.
         </p>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden sm:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @lg:flex-row @lg:overflow-hidden">
           <div
             className={cn(
-              "relative max-h-[min(40vh,280px)] min-h-[140px] min-w-0 shrink-0 overflow-x-hidden overflow-y-auto overscroll-contain border-b border-sagra-border sm:max-h-none sm:h-auto sm:w-[44%] sm:border-r sm:border-b-0",
+              "relative max-h-40 min-h-[96px] min-w-0 shrink-0 overflow-x-hidden overflow-y-auto overscroll-contain border-b border-sagra-border @lg:max-h-none @lg:h-auto @lg:w-[44%] @lg:border-r @lg:border-b-0",
               editing && "cursor-not-allowed",
             )}
           >

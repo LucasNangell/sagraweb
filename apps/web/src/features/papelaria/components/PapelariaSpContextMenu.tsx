@@ -21,7 +21,7 @@ import { isTimbradoA4DigitalProduct } from "../papelariaSession";
 
 export const PAPELARIA_SP_ACTION_EVENT = "sagra:papelaria-sp-action";
 
-type MenuItem = {
+export type PapelariaSpMenuItem = {
   id: string;
   label: string;
   action: PapelariaPendingSpAction;
@@ -35,9 +35,9 @@ type Props = {
   onSelect: (row: OsSearchRow) => void;
 };
 
-function buildItems(row: OsSearchRow): MenuItem[] {
+export function buildPapelariaSpMenuItems(row: Pick<OsSearchRow, "produto">): PapelariaSpMenuItem[] {
   const timbradoDigital = isTimbradoA4DigitalProduct(row.produto);
-  const items: MenuItem[] = [
+  const items: PapelariaSpMenuItem[] = [
     {
       id: "folder",
       label: "Abrir pasta",
@@ -84,11 +84,11 @@ export function PapelariaSpContextMenu({ row, children, onSelect }: Props) {
   const { can, isReady } = useAccessControl();
   const setSelected = useOsSelectionStore((s) => s.setSelected);
   const items = isReady
-    ? buildItems(row).filter((item) => !item.permission || can(item.permission))
+    ? buildPapelariaSpMenuItems(row).filter((item) => !item.permission || can(item.permission))
     : [];
 
   const handleAction = useCallback(
-    (item: MenuItem) => {
+    (item: PapelariaSpMenuItem) => {
       if (item.permission && !can(item.permission)) {
         toast.warning("Você não tem permissão para esta ação.");
         return;

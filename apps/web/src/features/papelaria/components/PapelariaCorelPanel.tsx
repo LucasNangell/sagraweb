@@ -86,6 +86,7 @@ import type { ExtraEditorMeta } from "./PapelariaTextoEditor";
 import { PapelariaCamposCliente } from "./PapelariaCamposCliente";
 import { PapelariaModelosLista, resumoListaModelos } from "./PapelariaModelosLista";
 import { PapelariaProofPanel } from "./PapelariaProofPanel";
+import { PapelariaSpActionBar } from "./PapelariaSpActionBar";
 import { PapelariaSpPrimaryActions } from "./PapelariaSpPrimaryActions";
 import {
   estiloInicial,
@@ -2235,6 +2236,21 @@ export function PapelariaCorelPanel({
           finalizarPending={finalizeCorelMutation.isPending}
           onTimbradoDigital={handleTimbradoA4Digital}
           onFinalizarCorel={handleFinalizarCorel}
+        />
+        <PapelariaSpActionBar
+          produto={produtoOs}
+          producaoDisabled={
+            folderCheckPending || abrirCorelMutation.isPending || isJobGenerating
+          }
+          onAction={(action) => {
+            const h = spMenuHandlersRef.current;
+            if (action === "abrir-pasta") h.handleAbrirPasta();
+            else if (action === "gerar-corel") h.handleGerarCorel();
+            else if (action === "abrir-corel") h.handleAbrirCorel();
+            else if (action === "imposicao") h.handleImposicao();
+            else if (action === "print-ficha")
+              window.dispatchEvent(new CustomEvent("sagra:os-print-ficha"));
+          }}
         />
         {ctx.warnings.length > 0 && (
           <ul className="mt-2 space-y-1 text-[11px] text-amber-700">

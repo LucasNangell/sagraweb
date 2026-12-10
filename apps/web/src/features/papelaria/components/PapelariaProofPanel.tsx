@@ -499,8 +499,12 @@ export function PapelariaProofPanel({
                       ? `Última prova na pasta Sefoc${folderProofLabel ? `: ${folderProofLabel}` : "."}`
                       : "Nenhuma prova encontrada na pasta desta OS.";
 
+  // Com a imposição já gerada (ou no Apogee) a troca de modelo não se aplica; no setup ela define as opções.
+  const mostrarLadoEsquerdo =
+    viewMode !== "imposicao" || (!imposicaoPdfUrl && !showApogeeWaitingUi);
+
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-sagra-border bg-neutral-50 shadow-sm max-md:overflow-visible md:overflow-hidden">
+    <section className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-sagra-border bg-neutral-50 shadow-sm max-md:overflow-visible md:overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-sagra-border bg-white px-3 py-2">
         <div className="min-w-0">
           <h2 className="text-xs font-bold text-secondary-blue">
@@ -515,10 +519,10 @@ export function PapelariaProofPanel({
         />
       </div>
 
-      <div className="flex min-h-0 flex-1 max-md:flex-col md:overflow-hidden">
-      {ladoEsquerdo ? (
+      <div className="flex min-h-0 flex-1 flex-col md:overflow-hidden @4xl:flex-row">
+      {ladoEsquerdo && mostrarLadoEsquerdo ? (
         <aside
-          className="flex min-h-0 shrink-0 flex-col border-sagra-border bg-white max-md:max-h-64 max-md:border-b md:w-48 md:border-r xl:w-52"
+          className="flex min-h-0 shrink-0 flex-col border-sagra-border bg-white @max-4xl:max-h-32 @max-4xl:border-b @4xl:w-52 @4xl:border-r"
           aria-label="Modelos disponíveis"
           data-testid="papelaria-proof-lado-esquerdo"
         >
@@ -527,23 +531,6 @@ export function PapelariaProofPanel({
       ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col max-md:overflow-visible md:overflow-hidden">
       {viewMode === "previa" && topoPrevia ? topoPrevia : null}
-      {viewMode === "previa" && criarProva ? (
-        <button
-          type="button"
-          className="absolute bottom-4 right-4 z-10 inline-flex items-center gap-1.5 rounded-full bg-secondary-blue px-4 py-2.5 text-xs font-semibold text-white shadow-lg ring-1 ring-black/5 transition hover:bg-secondary-blue/90 disabled:cursor-not-allowed disabled:opacity-55"
-          onClick={criarProva.onClick}
-          disabled={criarProva.disabled}
-          title={criarProva.title ?? "Criar a prova a partir da prévia"}
-          data-testid="papelaria-criar-prova-flutuante"
-        >
-          {criarProva.pending ? (
-            <Loader2 className="size-3.5 animate-spin" aria-hidden />
-          ) : (
-            <FilePlus2 className="size-3.5" aria-hidden />
-          )}
-          Criar prova
-        </button>
-      ) : null}
 
       {viewMode === "imposicao" && showApogeeWaitingUi && activeJob ? (
         <div
@@ -648,26 +635,6 @@ export function PapelariaProofPanel({
               />
             </article>
           </div>
-          {refazerImposicao ? (
-            <button
-              type="button"
-              className="absolute bottom-4 right-4 z-10 inline-flex items-center gap-1.5 rounded-full bg-secondary-blue px-4 py-2.5 text-xs font-semibold text-white shadow-lg ring-1 ring-black/5 transition hover:bg-secondary-blue/90 disabled:cursor-not-allowed disabled:opacity-55"
-              onClick={refazerImposicao.onClick}
-              disabled={refazerImposicao.disabled}
-              title={
-                refazerImposicao.title ??
-                "Refazer imposição e devolver as OSs juntadas a Aguard. Juntada"
-              }
-              data-testid="papelaria-refazer-imposicao-flutuante"
-            >
-              {refazerImposicao.pending ? (
-                <Loader2 className="size-3.5 animate-spin" aria-hidden />
-              ) : (
-                <RotateCcw className="size-3.5" aria-hidden />
-              )}
-              Refazer imposição
-            </button>
-          ) : null}
         </div>
       ) : viewMode === "imposicao" && imposicaoSetup ? (
         imposicaoSetup
@@ -837,7 +804,7 @@ export function PapelariaProofPanel({
           <div
             className={
               showPdf && exibirMockup3d
-                ? "grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-auto p-3 lg:grid-cols-2"
+                ? "grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-auto p-3 @4xl:grid-cols-2"
                 : "grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-auto p-3"
             }
           >
@@ -1107,6 +1074,48 @@ export function PapelariaProofPanel({
           )}
         </div>
       )}
+      {(viewMode === "previa" && criarProva) ||
+      (viewMode === "imposicao" && imposicaoPdfUrl && !showApogeeWaitingUi && refazerImposicao) ? (
+        <div className="flex shrink-0 justify-end gap-2 border-t border-sagra-border bg-white px-3 py-2">
+          {viewMode === "previa" && criarProva ? (
+            <button
+              type="button"
+              className="sagra-btn sagra-btn--prova sagra-btn--sm"
+              onClick={criarProva.onClick}
+              disabled={criarProva.disabled}
+              title={criarProva.title ?? "Criar a prova a partir da prévia"}
+              data-testid="papelaria-criar-prova-flutuante"
+            >
+              {criarProva.pending ? (
+                <Loader2 className="size-3.5 animate-spin" aria-hidden />
+              ) : (
+                <FilePlus2 className="size-3.5" aria-hidden />
+              )}
+              Criar prova
+            </button>
+          ) : null}
+          {viewMode === "imposicao" && refazerImposicao ? (
+            <button
+              type="button"
+              className="sagra-btn sagra-btn--secondary sagra-btn--sm"
+              onClick={refazerImposicao.onClick}
+              disabled={refazerImposicao.disabled}
+              title={
+                refazerImposicao.title ??
+                "Refazer imposição e devolver as OSs juntadas a Aguard. Juntada"
+              }
+              data-testid="papelaria-refazer-imposicao-flutuante"
+            >
+              {refazerImposicao.pending ? (
+                <Loader2 className="size-3.5 animate-spin" aria-hidden />
+              ) : (
+                <RotateCcw className="size-3.5" aria-hidden />
+              )}
+              Refazer imposição
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       </div>
       </div>
     </section>

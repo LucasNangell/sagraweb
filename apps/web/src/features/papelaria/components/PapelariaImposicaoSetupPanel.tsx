@@ -486,16 +486,18 @@ export function PapelariaImposicaoSetupPanel({
       {error ? <p className="text-xs text-red-600">{error}</p> : null}
 
       {soPrevia ? (
-        <button
-          type="button"
-          className="absolute bottom-4 right-4 z-10 inline-flex items-center gap-1.5 rounded-full bg-secondary-blue px-4 py-2.5 text-xs font-semibold text-white shadow-lg ring-1 ring-black/5 transition hover:bg-secondary-blue/90 disabled:cursor-not-allowed disabled:opacity-55"
-          disabled={!podeGerar}
-          data-testid="imposicao-setup-confirmar-digital"
-          onClick={confirmar}
-        >
-          {submitting ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
-          Confirmar
-        </button>
+        <div className="mt-auto flex justify-end pt-2">
+          <button
+            type="button"
+            className="sagra-btn sagra-btn--primary sagra-btn--sm"
+            disabled={!podeGerar}
+            data-testid="imposicao-setup-confirmar-digital"
+            onClick={confirmar}
+          >
+            {submitting ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
+            Confirmar
+          </button>
+        </div>
       ) : (
         <div className="mt-auto flex justify-end pt-2">
           <button

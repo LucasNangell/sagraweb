@@ -89,10 +89,20 @@ export function PapelariaPage() {
     handleSelect(row);
   };
 
+  const handleExitJob = () => {
+    setImposicaoPdfUrl(null);
+    setImposicaoOffsetPdfUrl(null);
+    setSelected(null);
+    setMobilePane("lista");
+  };
+
+  /** Modo job: com uma SP aberta a lista vira trilho e a prévia ganha a largura. */
+  const jobMode = selected !== null;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto md:h-full md:overflow-hidden">
       <div
-        className="flex shrink-0 gap-1 rounded-lg border border-sagra-border bg-white p-1 shadow-sm md:hidden"
+        className="flex shrink-0 gap-1 rounded-lg border border-sagra-border bg-white p-1 shadow-sm lg:hidden"
         role="tablist"
         aria-label="Painéis da papelaria"
       >
@@ -120,36 +130,45 @@ export function PapelariaPage() {
         ))}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2 md:flex-row md:overflow-hidden">
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-2 md:flex-row md:overflow-hidden"
+        data-papelaria-modo={jobMode ? "job" : "lista"}
+      >
+        <PapelariaSpList
+          selected={selected}
+          onSelect={handleSelectFromList}
+          compact={jobMode}
+          onExitCompact={handleExitJob}
+          className={cn(
+            "min-h-[min(70vh,720px)] w-full md:h-full md:min-h-0",
+            mobilePane !== "lista" && "max-lg:hidden",
+            jobMode ? "lg:w-64 lg:shrink-0" : "md:flex-1",
+          )}
+        />
         <div
           className={cn(
-            "flex min-h-[min(70vh,720px)] w-full min-w-0 flex-col gap-2 md:h-full md:min-h-0 md:w-[696px] md:shrink-0 lg:w-[768px]",
-            mobilePane !== "lista" && "max-md:hidden",
+            "flex min-h-0 w-full min-w-0 flex-col gap-2 md:h-full md:w-72 md:shrink-0 lg:w-[clamp(17rem,24vw,22rem)]",
+            mobilePane !== "trabalho" && "max-lg:hidden",
+            !jobMode && "lg:hidden",
           )}
         >
-          <PapelariaSpList
-            selected={selected}
-            onSelect={handleSelectFromList}
-            className="min-h-0 flex-1 basis-0 md:h-[calc(50%-0.25rem)] md:flex-none"
+          <PapelariaSpTramitacao
+            row={selected}
+            imposicaoPdfUrl={imposicaoPdfUrl}
+            imposicaoOffsetPdfUrl={imposicaoOffsetPdfUrl}
+            className="min-h-[220px] min-w-0 md:min-h-0 md:flex-1 md:basis-0"
           />
-          <div className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col gap-2 md:flex-row">
-            <PapelariaSpTramitacao
-              row={selected}
-              imposicaoPdfUrl={imposicaoPdfUrl}
-              imposicaoOffsetPdfUrl={imposicaoOffsetPdfUrl}
-              className="min-h-[220px] min-w-0 flex-1 md:min-h-0 md:flex-[1.4]"
-            />
-            <div
-              ref={setFormHost}
-              className="flex min-h-0 min-w-0 flex-1 flex-col"
-              data-testid="papelaria-form-host"
-            />
-          </div>
+          <div
+            ref={setFormHost}
+            className="flex min-h-0 min-w-0 flex-col md:flex-[1.4] md:basis-0"
+            data-testid="papelaria-form-host"
+          />
         </div>
         <div
           className={cn(
             "flex min-h-0 min-w-0 flex-1 flex-col",
-            mobilePane !== "trabalho" && "max-md:hidden",
+            mobilePane !== "trabalho" && "max-lg:hidden",
+            !jobMode && "lg:hidden",
           )}
         >
           <PapelariaCorelPanel

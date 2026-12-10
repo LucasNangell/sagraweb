@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PAPELARIA_SP_SITUACOES_KEY } from "../papelariaSpSituacoesPrefs";
@@ -33,13 +33,16 @@ vi.mock("@/api/hooks/useAuxLookups", () => ({
   useSetoresLookup: () => ({ data: ["SEFOC"], isLoading: false }),
 }));
 
-function renderList(selected: typeof searchRow | null = null) {
+function renderList(
+  selected: typeof searchRow | null = null,
+  extra: Partial<React.ComponentProps<typeof PapelariaSpList>> = {},
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <PapelariaSpList selected={selected} onSelect={() => undefined} />
+      <PapelariaSpList selected={selected} onSelect={() => undefined} {...extra} />
     </QueryClientProvider>,
   );
 }
@@ -90,5 +93,33 @@ describe("PapelariaSpList", () => {
     expect(
       screen.queryByTestId("papelaria-sp-tramitacao-6100"),
     ).not.toBeInTheDocument();
+  });
+
+  it("modo job: trilho compacto com SP ativa, troca por teclado e volta à lista", () => {
+    const onSelect = vi.fn();
+    const onExitCompact = vi.fn();
+    renderList(searchRow, { compact: true, onSelect, onExitCompact });
+
+    expect(screen.queryAllByRole("columnheader")).toHaveLength(0);
+    const ativa = screen.getByTestId("papelaria-sp-row-6100-2026");
+    expect(ativa).toHaveAttribute("role", "option");
+    expect(ativa).toHaveAttribute("aria-selected", "true");
+    expect(ativa).toHaveTextContent("6100/2026");
+
+    fireEvent.keyDown(screen.getByTestId("papelaria-sp-row-6101-2026"), { key: "Enter" });
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ nr_os: 6101 }));
+
+    fireEvent.click(screen.getByTestId("papelaria-sp-list-expandir"));
+    expect(onExitCompact).toHaveBeenCalledTimes(1);
+  });
+
+  it("busca filtra por número, produto ou solicitante", () => {
+    renderList();
+    fireEvent.change(screen.getByTestId("papelaria-sp-busca"), {
+      target: { value: "6101" },
+    });
+    expect(screen.queryByTestId("papelaria-sp-row-6100-2026")).not.toBeInTheDocument();
+    expect(screen.getByTestId("papelaria-sp-row-6101-2026")).toBeInTheDocument();
+    expect(screen.getByText("1 de 2 SP(s)")).toBeInTheDocument();
   });
 });

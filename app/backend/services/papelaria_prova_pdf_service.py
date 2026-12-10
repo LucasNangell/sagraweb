@@ -1860,6 +1860,8 @@ def renderizar(
                 tam, tc, alinhar, ancora = lay["tam"], lay["tc"], lay["alinhar"], lay["ancora"]
                 segs_linhas, entrelinha, base_y = lay["segs_linhas"], lay["entrelinha"], lay["base_y"]
                 n = len(segs_linhas)
+                # Área = só as linhas desenhadas (apagar uma linha encolhe o campo).
+                desenhada: Optional[fitz.Rect] = None
                 for i, segs in enumerate(segs_linhas):
                     if ancora == "base":
                         y = base_y - (n - 1 - i) * entrelinha
@@ -1877,7 +1879,8 @@ def renderizar(
                     else:
                         x = gx0 if lay.get("caixa_x") else alvo["origem"].x
                     if w > 0:
-                        area |= fitz.Rect(x, y - tam * 0.85, x + w, y + tam * 0.25)
+                        linha_r = fitz.Rect(x, y - tam * 0.85, x + w, y + tam * 0.25)
+                        desenhada = linha_r if desenhada is None else desenhada | linha_r
                         topo = y - tam * 0.85
                         if medida["topo_novo"] is None or topo < medida["topo_novo"]:
                             medida["topo_novo"] = topo
@@ -1895,6 +1898,8 @@ def renderizar(
                             f"<{f_use.codificar(trecho)}> Tj ET"
                         )
                         cursor += f_use.largura(trecho, tam, tc)
+                if desenhada is not None:
+                    area = desenhada
                 if lay["regiao"] is not None:
                     lay["regiao"]["area"] = _area_relativa(area, largura_pg, altura_pg)
                     lay["regiao"]["tamanho_pt"] = float(tam)

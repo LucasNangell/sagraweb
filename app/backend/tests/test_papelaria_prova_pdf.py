@@ -1272,3 +1272,24 @@ def test_biblioteca_de_fontes_completa_o_subconjunto(tmp_path, monkeypatch):
     fontes_svc.remover("ArialMT.ttf")
     assert fontes_svc.listar() == []
     shutil.rmtree(tmp_path, ignore_errors=True)
+
+
+def test_apagar_linha_encolhe_a_regiao_do_campo():
+    from services import papelaria_prova_pdf_service as svc
+    from services.papelaria_repeticao_service import campos_editaveis
+
+    base = _pdf_base_repeticao()
+    campos, _ = campos_editaveis(base)
+    for c in campos:
+        c.pop("grupo", None)
+
+    def area(textos):
+        regioes: list = []
+        svc.renderizar(base, campos, {}, textos=textos, regioes=regioes)
+        return next(r["area"] for r in regioes if r["marcador"] == "Gabinete 773")
+
+    duas = area({"1:Gabinete 773": "Gabinete 773\nBloco B"})
+    uma = area({"1:Gabinete 773": "Gabinete"})
+    altura = lambda a: a[3] - a[1]  # noqa: E731
+    assert altura(uma) < altura(duas) * 0.7
+    assert uma[2] - uma[0] < duas[2] - duas[0]

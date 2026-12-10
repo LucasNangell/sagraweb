@@ -11,7 +11,11 @@ export type CampoEstilo = {
   /** Âncora absoluta na página (pt), mesmo semântica dos extras. */
   x_pt?: number | null;
   y_pt?: number | null;
+  /** Agrupado na prévia: campos empilhados, cada um com a sua fonte. */
+  grupo?: string | null;
 };
+
+const GRUPO_RE = /^[A-Za-z0-9_-]{1,40}$/;
 
 function coordEstilo(raw: unknown): number | null {
   if (raw == null || raw === "") return null;
@@ -34,12 +38,14 @@ export function camposEstiloParaDados(mapa: Record<string, CampoEstilo>): string
     const y = coordEstilo(est.y_pt);
     if (x != null) entry.x_pt = x;
     if (y != null) entry.y_pt = y;
+    if (est.grupo && GRUPO_RE.test(est.grupo)) entry.grupo = est.grupo;
     if (
       entry.tamanho_pt != null ||
       entry.align_h ||
       entry.align_v ||
       entry.x_pt != null ||
-      entry.y_pt != null
+      entry.y_pt != null ||
+      entry.grupo
     ) {
       limpo[chave] = entry;
     }
@@ -73,12 +79,15 @@ export function normalizarCamposEstilo(raw: unknown): Record<string, CampoEstilo
     const y = coordEstilo(v.y_pt);
     if (x != null) entry.x_pt = x;
     if (y != null) entry.y_pt = y;
+    const grupo = String(v.grupo ?? "");
+    if (GRUPO_RE.test(grupo)) entry.grupo = grupo;
     if (
       entry.tamanho_pt != null ||
       entry.align_h ||
       entry.align_v ||
       entry.x_pt != null ||
-      entry.y_pt != null
+      entry.y_pt != null ||
+      entry.grupo
     ) {
       out[chave] = entry;
     }

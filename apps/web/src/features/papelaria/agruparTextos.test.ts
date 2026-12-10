@@ -40,3 +40,12 @@ describe("agrupar campos da prévia mantendo a fonte de cada linha", () => {
     expect(distribuirGrupo(grupo, "G\nT")).toEqual({ a: "G", b: "", c: "T" });
   });
 });
+
+describe("grupo no __campos_estilo", () => {
+  it("vai para o servidor e volta da última prova", async () => {
+    const { camposEstiloParaDados, normalizarCamposEstilo } = await import("./papelariaCamposEstilo");
+    const dados = camposEstiloParaDados({ "0:1:A": { grupo: "g1" }, "0:1:B": { grupo: "../x" } });
+    expect(dados).toBe(JSON.stringify({ "0:1:A": { grupo: "g1" } }));
+    expect(normalizarCamposEstilo(dados)).toEqual({ "0:1:A": { grupo: "g1" } });
+  });
+});

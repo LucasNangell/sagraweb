@@ -221,8 +221,8 @@ export interface PapelariaUltimaProva {
   modelo_id: number;
   composicao: PapelariaComposicao | null;
   /**
-   * Internos da prova (`__campos_extras` / `__campos_estilo`) para hidratar
-   * a prévia ao reabrir a OS.
+   * Internos da prova (textos, redes, extras, estilos, exclusões e
+   * `__repeticao`) para a próxima prova abrir igual a esta.
    */
   internos?: Record<string, string> | null;
 }

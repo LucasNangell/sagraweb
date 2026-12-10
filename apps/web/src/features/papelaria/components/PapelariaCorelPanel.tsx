@@ -113,7 +113,9 @@ import {
   isClienteAlteracaoPendente,
   mergePapelariaFieldValues,
   camposClienteFormulario,
+  abrirNaRepeticao,
   internosCliente,
+  lerExclusoes,
 } from "../applyPapelariaPrefill";
 import { PapelariaAlteracoesCliente } from "./PapelariaAlteracoesCliente";
 import { PapelariaReplicarSp } from "./PapelariaReplicarSp";
@@ -289,6 +291,10 @@ export function PapelariaCorelPanel({
   const prefillApplied = useRef(false);
   const camaraEnrichApplied = useRef(false);
   const appliedAlteracaoRef = useRef<string | null>(null);
+  /** Textos/redes/exclusões da última prova já aplicados (sem pedido do cliente). */
+  const ultimaProvaAplicadaRef = useRef(false);
+  /** «Replicar SP» acabou de rodar: a base nova vence a composição da última prova. */
+  const forcarRepeticaoRef = useRef(false);
   /** Extras já hidratados nesta montagem (OS) — evita sobrescrever edição local. */
   const extrasHydratedRef = useRef(false);
   /** Evita gravar rascunho vazio antes da hidratação. */
@@ -386,7 +392,13 @@ export function PapelariaCorelPanel({
     if (repeticaoComposicaoAplicada.current) return;
     const ctx = contextQuery.data;
     const base = ctx?.repeticao?.base;
-    if (!base || (ctx?.cliente_alteracao && !ctx.repeticao?.propria) || !composicao) return;
+    if (!base || !composicao) return;
+    // Já houve prova: a composição dela (faces da repetição = modelo 0) já foi restaurada.
+    if (!forcarRepeticaoRef.current && (ctx?.ultima_prova || (ctx?.cliente_alteracao && !ctx.repeticao?.propria))) {
+      repeticaoComposicaoAplicada.current = true;
+      return;
+    }
+    forcarRepeticaoRef.current = false;
     repeticaoComposicaoAplicada.current = true;
     const faces = (base.faces ?? []).map((f) => f.face);
     setUsarRepeticao(false);
@@ -902,8 +914,7 @@ export function PapelariaCorelPanel({
     const ctx = contextQuery.data;
     if (!ctx || repeticaoInicializada.current) return;
     repeticaoInicializada.current = true;
-    // Prova anterior no padrão antigo: a base é o caminho da alteração.
-    if (ctx.repeticao?.base && (!ctx.cliente_alteracao || ctx.repeticao.propria)) setUsarRepeticao(true);
+    if (abrirNaRepeticao(ctx)) setUsarRepeticao(true);
   }, [contextQuery.data]);
 
   const replicarMutation = useMutation({
@@ -916,6 +927,7 @@ export function PapelariaCorelPanel({
       clearExtrasDraft(anoNum, nroNum);
       setUsarRepeticao(true);
       repeticaoComposicaoAplicada.current = false;
+      forcarRepeticaoRef.current = true;
       setViewMode("previa");
       void queryClient.invalidateQueries({ queryKey: ["papelaria-repeticao"] });
       void contextQuery.refetch();
@@ -965,6 +977,29 @@ export function PapelariaCorelPanel({
       return;
     }
 
+    // Sem pedido do cliente: textos da prévia, redes e campos omitidos voltam
+    // como saíram na última prova (até um espaço editado).
+    if (!alteracaoKey && !ultimaProvaAplicadaRef.current && ctx.ultima_prova?.internos) {
+      ultimaProvaAplicadaRef.current = true;
+      const internos = internosCliente(ctx.ultima_prova.internos);
+      if (internos.textos) setTextosEditados(internos.textos);
+      if (internos.redes) {
+        const daProva = internos.redes.map((r) => ({ ...r, ativo: true }));
+        const chaves = new Set(daProva.map((r) => r.chave));
+        redesMemoriaRef.current = [
+          ...daProva,
+          ...redesMemoriaRef.current.filter((r) => !chaves.has(r.chave)).map((r) => ({ ...r, ativo: false })),
+        ];
+        if (redesBlocoAtualRef.current) {
+          setRedesEscolha(redesParaBloco(redesBlocoAtualRef.current, redesMemoriaRef.current));
+        }
+      }
+      if (internos.redesEstilo) {
+        redesEstiloEscolhidoRef.current = internos.redesEstilo as PapelariaRedeEstilo;
+        setRedesEstilo(internos.redesEstilo as PapelariaRedeEstilo);
+      }
+    }
+
     if (
       !prefillApplied.current &&
       ctx.prefill &&
@@ -973,6 +1008,16 @@ export function PapelariaCorelPanel({
       setFieldValues((prev) => mergePapelariaFieldValues(prev, ctx.prefill));
       prefillApplied.current = true;
     }
+  }, [contextQuery.data]);
+
+  // Campos omitidos na última prova (também na alteração: é a prova que o cliente viu).
+  const exclusoesAplicadasRef = useRef(false);
+  useEffect(() => {
+    const ctx = contextQuery.data;
+    if (!ctx || exclusoesAplicadasRef.current) return;
+    exclusoesAplicadasRef.current = true;
+    const exclusoes = lerExclusoes(ctx.ultima_prova?.internos?.["__exclusoes"]);
+    if (exclusoes.length) setExcludedFields(exclusoes);
   }, [contextQuery.data]);
 
   // Hidrata extras: alteração (acima) → última prova → rascunho local.

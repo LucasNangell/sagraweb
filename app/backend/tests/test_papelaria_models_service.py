@@ -888,19 +888,29 @@ class TestBuildOsContextCoercion:
                     "dados": {
                         "__campos_extras": extras_json,
                         "__campos_estilo": '{"7:1:NOME":{"tamanho_pt":12}}',
-                        "__textos": '{"7:1:NOME":"X"}',
+                        "__textos": '{"7:1:NOME":"X "}',
+                        "__repeticao": "2026-5101",
+                        "__exclusoes": '["email"]',
+                        "nome_deputado": "Nome Corrigido",
+                        "prova_numero": 3,
+                        "prova_web_pdf_name": "x-Prova3.pdf",
                     },
                 }
             ],
         )
 
         ctx = svc.build_os_context(2026, 5101)
+        # Tudo o que o operador ajustou volta na próxima prova (até um espaço).
         assert ctx["ultima_prova"]["internos"] == {
+            "__textos": '{"7:1:NOME":"X "}',
             "__campos_extras": extras_json,
             "__campos_estilo": '{"7:1:NOME":{"tamanho_pt":12}}',
+            "__exclusoes": '["email"]',
+            "__repeticao": "2026-5101",
         }
-        # Textos/redes não vão em ultima_prova.internos (só extras/estilo).
-        assert "__textos" not in (ctx["ultima_prova"]["internos"] or {})
+        # Sem pedido do cliente, o formulário volta como na última prova.
+        assert ctx["prefill"]["nome_deputado"] == "Nome Corrigido"
+        assert "prova_web_pdf_name" not in ctx["prefill"]
 
     def test_build_os_context_alt_pendente_prioriza_modelo_e_job(self, monkeypatch):
         from services import papelaria_models_service as svc

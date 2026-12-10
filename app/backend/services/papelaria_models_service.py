@@ -1806,6 +1806,20 @@ _INTERNOS_ALTERACAO_KEYS = (
 )
 
 
+# Última prova: tudo o que o operador ajustou volta na próxima (textos da
+# prévia, redes, extras, exclusões e se a prova saiu da repetição da SP).
+_INTERNOS_ULTIMA_PROVA_KEYS = _INTERNOS_ALTERACAO_KEYS + ("__exclusoes", "__repeticao")
+
+
+def _valores_formulario_do_job(dados: dict[str, Any]) -> dict[str, str]:
+    """Campos do formulário gravados no job (sem chaves internas nem metadados da prova)."""
+    return {
+        str(k): v
+        for k, v in (dados or {}).items()
+        if isinstance(v, str) and not str(k).startswith("__") and not str(k).startswith("prova_")
+    }
+
+
 def _internos_de_dados(
     dados: dict[str, Any],
     *,
@@ -1837,7 +1851,7 @@ def _ultima_prova_resumo(job: Optional[dict[str, Any]]) -> Optional[dict[str, An
         "job_id": int(job.get("id") or 0) or None,
         "modelo_id": mid,
         "composicao": composicao_do_job(job),
-        "internos": _internos_de_dados(dados, chaves=_INTERNOS_EXTRAS_KEYS),
+        "internos": _internos_de_dados(dados, chaves=_INTERNOS_ULTIMA_PROVA_KEYS),
     }
 
 
@@ -2254,6 +2268,13 @@ def build_os_context(ano: int, nro: int) -> dict[str, Any]:
                 # a prévia da Papelaria abre igual ao pedido.
                 "internos": _internos_de_dados(dados_final, chaves=_INTERNOS_ALTERACAO_KEYS),
             }
+
+    if not alt:
+        # Sem pedido do cliente: o formulário volta como foi na última prova
+        # (o que o operador corrigiu vence os dados da OS).
+        job_anterior = _job_ultima_prova(ano, nro)
+        if job_anterior and isinstance(job_anterior.get("dados"), dict):
+            prefill = {**prefill, **_valores_formulario_do_job(job_anterior["dados"])}
 
     modelos, warnings, auto_id = match_modelos_para_os(
         produto, cores, frente_verso, todos_modelos

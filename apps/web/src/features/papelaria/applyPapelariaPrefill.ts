@@ -142,3 +142,30 @@ export function internosCliente(internos: Record<string, string> | null | undefi
     camposEstiloRaw,
   };
 }
+
+/** `__exclusoes` gravado no job (JSON de chaves) → lista; formato inválido → vazio. */
+export function lerExclusoes(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const v: unknown = JSON.parse(raw);
+    return Array.isArray(v) ? v.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * A SP abre na base da repetição? Padrão antigo da própria OS: sempre. Já houve
+ * prova: só se ela saiu da repetição (`__repeticao`), com ou sem pedido do
+ * cliente — senão vale o modelo dela. Sem prova: sim, se o cliente não pediu nada.
+ */
+export function abrirNaRepeticao(ctx: {
+  repeticao?: { base?: unknown; propria?: boolean } | null;
+  ultima_prova?: { internos?: Record<string, string> | null } | null;
+  cliente_alteracao?: unknown;
+}): boolean {
+  if (!ctx.repeticao?.base) return false;
+  if (ctx.repeticao.propria) return true;
+  if (ctx.ultima_prova) return Boolean(ctx.ultima_prova.internos?.["__repeticao"]);
+  return !ctx.cliente_alteracao;
+}

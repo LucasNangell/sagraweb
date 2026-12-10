@@ -1067,7 +1067,7 @@ export function OsOrdersTable({
           onDragCancel={suppressHeaderClick}
           onDragEnd={handleHeaderDragEnd}
         >
-        <table className="hidden w-full min-w-0 table-fixed border-collapse text-sm md:table">
+        <table className="hidden w-full min-w-0 table-fixed border-collapse text-sm lg:table">
           {/* Fração de cada coluna na largura total: acompanha o tamanho da janela. */}
           <colgroup>
             {visibleLeafColumns.map((column) => (
@@ -1215,8 +1215,8 @@ export function OsOrdersTable({
         </table>
         </DndContext>
 
-        {/* Cards — mobile */}
-        <div className="md:hidden">
+        {/* Cards — mobile e tablet (abaixo de 1024px a grade de 10 colunas fica ilegível) */}
+        <div className="lg:hidden">
           {isError ? (
             <p className="px-4 py-8 text-center text-sagra-danger">
               {errorMessage ?? "Erro ao carregar ordens de serviço."}

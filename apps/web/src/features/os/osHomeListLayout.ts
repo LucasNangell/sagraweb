@@ -31,7 +31,7 @@ export function osHomeDetailsPaneClassName(
   if (mobileView === "list") {
     return cn(
       base,
-      "hidden lg:grid lg:flex-none lg:min-h-[220px] lg:overflow-hidden md:min-h-[clamp(200px,38vh,420px)] md:flex-[4]",
+      "hidden lg:grid lg:min-h-[220px] lg:overflow-hidden md:min-h-[clamp(200px,38vh,420px)] md:flex-[4]",
     );
   }
   return cn(

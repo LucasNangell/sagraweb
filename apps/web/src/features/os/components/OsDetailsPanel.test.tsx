@@ -47,15 +47,19 @@ describe("OsDetailsPanel entrega", () => {
     expect(screen.getByTestId("os-details-turno")).toHaveValue("Noite");
   });
 
-  it("declara overrides de grid para modo retrato sem alterar o layout paisagem", () => {
+  it("escolhe colunas pela largura do painel (container), não da janela", () => {
     const { container } = render(<OsDetailsPanel selected={selected} />);
-    const grid = container.querySelector(".grid.min-h-0.flex-1");
-    expect(grid?.className).toContain("portrait:lg:grid-cols-2");
-    expect(grid?.className).toContain(
-      "lg:grid-cols-[minmax(0,9fr)_minmax(0,9fr)_minmax(0,9fr)_minmax(0,13fr)]",
+    expect(container.querySelector("section")?.className).toContain(
+      "@container/os-details",
     );
+    const grid = container.querySelector(".grid.min-h-0.flex-1");
+    expect(grid?.className).toContain("@min-[24rem]/os-details:grid-cols-2");
+    expect(grid?.className).toContain(
+      "@min-[48rem]/os-details:grid-cols-[minmax(0,9fr)_minmax(0,9fr)_minmax(0,9fr)_minmax(0,13fr)]",
+    );
+    expect(grid?.className).not.toMatch(/(^|\s)lg:grid-cols/);
     const contato = screen.getByText("Contato").parentElement;
-    expect(contato?.className).toContain("portrait:lg:col-span-2");
-    expect(contato?.className).toContain("lg:col-span-1");
+    expect(contato?.className).toContain("@min-[24rem]/os-details:col-span-2");
+    expect(contato?.className).toContain("@min-[48rem]/os-details:col-span-1");
   });
 });

@@ -604,10 +604,19 @@ export function OsHomePage() {
   useEffect(() => {
     if (!selected) {
       setMobileView("list");
-      return;
     }
-    setMobileView("details");
   }, [selected]);
+
+  // Só o clique do usuário leva aos detalhes; o auto-select da última OS mantém a lista.
+  const handleSelectRow = useCallback(
+    (row: OsSearchRow | null) => {
+      setSelected(row);
+      if (row) {
+        setMobileView("details");
+      }
+    },
+    [setSelected],
+  );
 
   const handleSortChange = useCallback(
     (sorts: OsSortKey[]) => {
@@ -687,7 +696,8 @@ export function OsHomePage() {
         }
       />
 
-      <div className="flex min-h-min flex-1 flex-col gap-2 md:min-h-0 md:overflow-hidden">
+      {/* Rola em vez de cortar quando a altura útil não comporta lista + detalhes (notebooks ~650px). */}
+      <div className="flex min-h-min flex-1 flex-col gap-2 md:min-h-0 md:overflow-y-auto">
         {selected ? (
           <div
             className="flex shrink-0 gap-1 rounded-lg border border-sagra-border bg-white p-1 shadow-sm lg:hidden"
@@ -765,7 +775,7 @@ export function OsHomePage() {
                 : undefined
             }
             selectedRow={selected}
-            onSelectRow={setSelected}
+            onSelectRow={handleSelectRow}
             selectionLocked={historyEditing}
             sortBy={filters.sortBy}
             sortDir={filters.sortDir}

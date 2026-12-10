@@ -369,7 +369,7 @@ function OsHistoryPanelSingle({
       data-tour-frozen={frozen ? "true" : "false"}
       data-tour-saved={tourSaved ? "true" : "false"}
       className={cn(
-        "flex min-h-0 flex-1 flex-col transition-shadow",
+        "@container/os-history flex min-h-0 flex-1 flex-col transition-shadow",
         embedded
           ? ""
           : "rounded-lg border border-sagra-border bg-white shadow-sm",
@@ -397,12 +397,13 @@ function OsHistoryPanelSingle({
       )}
 
       {selected && (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden sm:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden @min-[30rem]/os-history:flex-row">
           <div
             ref={historyListRef}
             className={cn(
-              "relative max-h-[min(40vh,280px)] min-h-[140px] min-w-0 shrink-0 overflow-x-hidden overflow-y-auto overscroll-contain border-b border-sagra-border sm:max-h-none sm:h-auto sm:w-[45.6%] sm:border-r sm:border-b-0",
-              "portrait:sm:w-[54%]",
+              // Lado a lado só quando o painel comporta (em 1024px ele tem ~29rem e a coluna Situação sumia).
+              "relative max-h-[min(40vh,280px)] min-h-[140px] min-w-0 shrink-0 overflow-x-hidden overflow-y-auto overscroll-contain border-b border-sagra-border @min-[30rem]/os-history:max-h-none @min-[30rem]/os-history:h-auto @min-[30rem]/os-history:w-[45.6%] @min-[30rem]/os-history:border-r @min-[30rem]/os-history:border-b-0",
+              "portrait:@min-[30rem]/os-history:w-[54%]",
               editing && !reorderEnabled && "opacity-60",
             )}
           >

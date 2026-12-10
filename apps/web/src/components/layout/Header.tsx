@@ -86,7 +86,7 @@ export function Header() {
           <h1 className="truncate text-sm font-semibold tracking-wide sm:text-base lg:text-lg">
             SAGRA Web
           </h1>
-          <p className="hidden text-xs text-white/70 sm:block">
+          <p className="hidden truncate text-xs text-white/70 sm:block">
             {syncAndamentosAlert
               ? "Os dados podem estar desatualizados"
               : "Sistema de Acompanhamento Gráfico"}

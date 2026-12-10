@@ -96,7 +96,7 @@ export function OsDetailsPanel({
   return (
     <section
       className={cn(
-        "flex min-h-0 flex-1 flex-col transition-shadow",
+        "@container/os-details flex min-h-0 flex-1 flex-col transition-shadow",
         embedded
           ? ""
           : "rounded-lg border border-sagra-border bg-white shadow-sm",
@@ -136,28 +136,21 @@ export function OsDetailsPanel({
         <div
           className={cn(
             "grid min-h-0 flex-1 grid-cols-1 gap-1.5 overflow-y-auto p-2 text-xs",
-            "sm:grid-cols-2",
-            "lg:grid-cols-[minmax(0,9fr)_minmax(0,9fr)_minmax(0,9fr)_minmax(0,13fr)]",
-            "lg:grid-rows-[auto_minmax(0,1fr)]",
-            "lg:overflow-hidden",
-            // Retrato: evita o layout largo (Contato lateral + 4 colunas estreitas).
-            "portrait:grid-cols-1",
-            "portrait:sm:grid-cols-2",
-            "portrait:lg:grid-cols-2",
-            "portrait:lg:grid-rows-none",
-            "portrait:lg:overflow-y-auto",
+            // Colunas pela largura do próprio painel (não da janela): em 1024–1366 ele tem só ~30–40rem.
+            "@min-[24rem]/os-details:grid-cols-2",
+            "@min-[48rem]/os-details:grid-cols-[minmax(0,9fr)_minmax(0,9fr)_minmax(0,9fr)_minmax(0,13fr)]",
+            "@min-[48rem]/os-details:grid-rows-[auto_minmax(0,1fr)]",
+            "@min-[48rem]/os-details:overflow-hidden",
           )}
         >
-          <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2 lg:col-span-3 portrait:lg:col-span-2">
+          <div className="flex min-w-0 flex-col gap-1.5 @min-[24rem]/os-details:col-span-2 @min-[48rem]/os-details:col-span-3">
             <div
               className={cn(
                 "grid grid-cols-2 items-end gap-1.5",
-                "sm:grid-cols-[minmax(0,2.2fr)_minmax(3.25rem,0.55fr)_minmax(3.25rem,0.55fr)_minmax(3.25rem,0.55fr)_auto]",
-                "portrait:sm:grid-cols-2",
-                "portrait:lg:grid-cols-2",
+                "@min-[36rem]/os-details:grid-cols-[minmax(0,2.2fr)_minmax(3.25rem,0.55fr)_minmax(3.25rem,0.55fr)_minmax(3.25rem,0.55fr)_auto]",
               )}
             >
-              <Field label="Máquina" className="col-span-2 sm:col-span-1 portrait:col-span-1">
+              <Field label="Máquina" className="col-span-2 @min-[36rem]/os-details:col-span-1">
                 <ReadonlyInput value={maquina} testId={homeTestIds.osDetails("maquina")} />
               </Field>
               <Field label="Tiragem">
@@ -169,7 +162,7 @@ export function OsDetailsPanel({
               <Field label="Modelos">
                 <ReadonlyInput value={data.ModelosArq} testId={homeTestIds.osDetails("modelos")} />
               </Field>
-              <div className="flex items-end gap-1.5 pb-1 portrait:col-span-2">
+              <div className="flex items-end gap-1.5 pb-1">
                 <input
                   type="checkbox"
                   checked={toCheck(data.FrenteVerso)}
@@ -189,9 +182,7 @@ export function OsDetailsPanel({
 
             <div
               className={cn(
-                "grid grid-cols-2 gap-1.5 sm:grid-cols-4",
-                "portrait:sm:grid-cols-2",
-                "portrait:lg:grid-cols-2",
+                "grid grid-cols-2 gap-1.5 @min-[36rem]/os-details:grid-cols-4",
               )}
             >
               <Field label="Formato">
@@ -219,9 +210,7 @@ export function OsDetailsPanel({
             label="Contato"
             fill
             className={cn(
-              "min-h-[5.5rem] h-full sm:col-span-2 lg:col-span-1",
-              "portrait:col-span-1 portrait:sm:col-span-2 portrait:lg:col-span-2",
-              "portrait:min-h-[4.5rem] portrait:max-h-[9rem]",
+              "min-h-[5.5rem] h-full @min-[24rem]/os-details:col-span-2 @min-[48rem]/os-details:col-span-1",
             )}
           >
             <ReadonlyTextarea value={data.ContatoTrab} fill testId={homeTestIds.osDetails("contato")} />
@@ -230,28 +219,28 @@ export function OsDetailsPanel({
           <Field
             label="Papel"
             fill
-            className="min-h-[4.5rem] h-full lg:min-h-0 portrait:lg:min-h-[4.5rem]"
+            className="min-h-[4.5rem] h-full @min-[48rem]/os-details:min-h-0"
           >
             <ReadonlyTextarea value={papel} fill testId={homeTestIds.osDetails("papel")} />
           </Field>
           <Field
             label="Cores"
             fill
-            className="min-h-[4.5rem] h-full lg:min-h-0 portrait:lg:min-h-[4.5rem]"
+            className="min-h-[4.5rem] h-full @min-[48rem]/os-details:min-h-0"
           >
             <ReadonlyTextarea value={cores} fill testId={homeTestIds.osDetails("cores")} />
           </Field>
           <Field
             label="Acabamento"
             fill
-            className="min-h-[4.5rem] h-full lg:min-h-0 portrait:lg:min-h-[4.5rem]"
+            className="min-h-[4.5rem] h-full @min-[48rem]/os-details:min-h-0"
           >
             <ReadonlyTextarea value={data.DescAcabamento} fill testId={homeTestIds.osDetails("acabamento")} />
           </Field>
           <Field
             label="Obs"
             fill
-            className="min-h-[4.5rem] h-full lg:min-h-0 portrait:lg:min-h-[4.5rem]"
+            className="min-h-[4.5rem] h-full @min-[48rem]/os-details:min-h-0"
           >
             <ReadonlyTextarea value={data.Observ} fill testId={homeTestIds.osDetails("obs")} />
           </Field>

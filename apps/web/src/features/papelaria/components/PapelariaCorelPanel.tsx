@@ -2208,7 +2208,8 @@ export function PapelariaCorelPanel({
     cn(
       !formHost && mobilePanel !== panel && "max-md:hidden",
       panel === "preview"
-        ? "flex min-h-[min(50vh,480px)] min-w-0 flex-1 flex-col md:min-h-0"
+        ? // No celular a aba rola: a prévia precisa de quase uma tela inteira.
+          "flex min-h-[85dvh] min-w-0 flex-1 flex-col md:min-h-0"
         : "flex min-h-[min(50vh,480px)] w-full flex-col md:min-h-0 md:w-[288px] md:shrink-0",
       "max-md:overflow-visible md:overflow-hidden",
     );

@@ -227,6 +227,18 @@ describe("PapelariaSpTramitacao layout fixo", () => {
     expect(screen.getByRole("button", { name: "Excluir" })).toBeInTheDocument();
   });
 
+  it("andamentos navegáveis por teclado: ↑/↓ movem o foco, Enter seleciona", () => {
+    renderTramitacao();
+    const primeira = screen.getByTestId("papelaria-sp-andamento-6100-1");
+    const segunda = screen.getByTestId("papelaria-sp-andamento-6100-2");
+    expect(primeira).toHaveAttribute("tabindex", "0");
+    segunda.focus();
+    fireEvent.keyDown(segunda, { key: "ArrowUp" });
+    expect(primeira).toHaveFocus();
+    fireEvent.keyDown(primeira, { key: "Enter" });
+    expect(primeira).toHaveAttribute("aria-selected", "true");
+  });
+
   it("troca a observação ao selecionar outro andamento", () => {
     renderTramitacao();
     fireEvent.click(screen.getByTestId("papelaria-sp-andamento-6100-1"));

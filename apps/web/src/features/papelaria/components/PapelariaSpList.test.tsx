@@ -64,34 +64,17 @@ describe("PapelariaSpList", () => {
     );
   });
 
-  it("exibe a máquina da OP e usa um travessão quando ela não foi informada", () => {
+  it("exibe todos os dados da SP em duas linhas, com travessão sem máquina", () => {
     renderList();
-    const row = within(screen.getByTestId("papelaria-sp-row-6100-2026"));
-    const rowWithoutMachine = within(
-      screen.getByTestId("papelaria-sp-row-6101-2026"),
-    );
-    expect(row.getByRole("cell", { name: "Digital Colorida" })).toBeVisible();
-    expect(rowWithoutMachine.getByRole("cell", { name: "—" })).toBeVisible();
-  });
-
-  it("mostra Máquina após Tiragem e omite as colunas Prova e Imposição", () => {
-    renderList();
-    const headers = screen.getAllByRole("columnheader").map((el) => el.textContent);
-    expect(headers).toEqual([
-      "Nr SP",
-      "Ano",
-      "Produto",
-      "Solicitante",
-      "Situação",
-      "Tiragem",
-      "Máquina",
-    ]);
-    expect(screen.getByTestId("papelaria-sp-tiragem-6100")).toHaveTextContent(
-      "1.500",
-    );
-    expect(screen.getByTestId("papelaria-sp-situacao-6100")).toHaveTextContent(
-      "Em execução",
-    );
+    const row = screen.getByTestId("papelaria-sp-row-6100-2026");
+    expect(row).toHaveTextContent("6100/2026");
+    expect(row).toHaveTextContent("Timbrado");
+    expect(row).toHaveTextContent("Fulano");
+    expect(screen.getByTestId("papelaria-sp-tiragem-6100")).toHaveTextContent("1.500");
+    expect(screen.getByTestId("papelaria-sp-situacao-6100")).toHaveTextContent("Em execução");
+    expect(screen.getByTestId("papelaria-sp-maquina-6100")).toHaveTextContent("Digital Colorida");
+    expect(screen.getByTestId("papelaria-sp-maquina-6101")).toHaveTextContent("—");
+    expect(screen.queryAllByRole("columnheader")).toHaveLength(0);
   });
 
   it("não embute tramitação na linha selecionada", () => {
@@ -104,22 +87,29 @@ describe("PapelariaSpList", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("modo job: trilho compacto com SP ativa, troca por teclado e volta à lista", () => {
+  it("SP ativa destacada; ↑/↓ movem o foco e Enter abre a SP", () => {
     const onSelect = vi.fn();
-    const onExitCompact = vi.fn();
-    renderList(searchRow, { compact: true, onSelect, onExitCompact });
+    renderList(searchRow, { onSelect });
 
-    expect(screen.queryAllByRole("columnheader")).toHaveLength(0);
     const ativa = screen.getByTestId("papelaria-sp-row-6100-2026");
     expect(ativa).toHaveAttribute("role", "option");
     expect(ativa).toHaveAttribute("aria-selected", "true");
-    expect(ativa).toHaveTextContent("6100/2026");
+    expect(ativa).toHaveAttribute("tabindex", "0");
 
-    fireEvent.keyDown(screen.getByTestId("papelaria-sp-row-6101-2026"), { key: "Enter" });
+    ativa.focus();
+    fireEvent.keyDown(ativa, { key: "ArrowDown" });
+    const proxima = screen.getByTestId("papelaria-sp-row-6101-2026");
+    expect(proxima).toHaveFocus();
+    fireEvent.keyDown(proxima, { key: "Enter" });
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ nr_os: 6101 }));
+  });
 
-    fireEvent.click(screen.getByTestId("papelaria-sp-list-expandir"));
-    expect(onExitCompact).toHaveBeenCalledTimes(1);
+  it("Esc fecha o diálogo de situações sem salvar", () => {
+    renderList();
+    fireEvent.click(screen.getByTestId("papelaria-sp-list-settings"));
+    expect(screen.getByTestId("papelaria-sp-situacoes-modal")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("papelaria-sp-situacoes-modal")).not.toBeInTheDocument();
   });
 
   it("busca filtra por número, produto ou solicitante", () => {

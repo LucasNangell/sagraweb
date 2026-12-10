@@ -843,7 +843,7 @@ export function PapelariaProofPanel({
             </div>
           ) : null}
           {provaReviewMessage ? (
-            <p className="shrink-0 border-b border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-[11px] text-emerald-800">
+            <p role="status" className="shrink-0 border-b border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-[11px] text-emerald-800">
               {provaReviewMessage}
             </p>
           ) : null}

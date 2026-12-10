@@ -220,8 +220,25 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
                             setSelectedHistory(item);
                           }
                         }}
+                        tabIndex={editing ? -1 : 0}
+                        aria-selected={active}
+                        onKeyDown={(e) => {
+                          if (editing) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedHistory(item);
+                          } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                            const alvo = (e.key === "ArrowDown"
+                              ? e.currentTarget.nextElementSibling
+                              : e.currentTarget.previousElementSibling) as HTMLElement | null;
+                            if (alvo) {
+                              e.preventDefault();
+                              alvo.focus();
+                            }
+                          }
+                        }}
                         className={cn(
-                          "cursor-pointer border-b border-sagra-border/50 hover:bg-slate-50",
+                          "cursor-pointer border-b border-sagra-border/50 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-secondary-blue",
                           active && "bg-[var(--highlight-yellow)]",
                         )}
                       >

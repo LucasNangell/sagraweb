@@ -29,6 +29,7 @@ import { fetchOsFolderBrowse } from "@/api/os";
 import { useOsPathMutation } from "@/api/hooks/useOsPath";
 import { useEmailProofFiles } from "@/api/hooks/useEmailQueries";
 import { queryKeys } from "@/api/query-keys";
+import { toast } from "@/components/ui/toastStore";
 import { useAuthStore } from "@/features/auth/authStore";
 import { useAccessControl } from "@/features/auth/useAccessControl";
 import { OsFolderRequiredGateModal } from "@/features/os/components/OsFolderRequiredGateModal";
@@ -727,9 +728,9 @@ export function PapelariaCorelPanel({
         return;
       }
       setFormError(null);
-      setProvaReviewMessage(
-        `Prova v${result.prova_versao} aprovada. Andamento "Encam. de Docum." registrado em SEFOC.`,
-      );
+      const msg = `Prova v${result.prova_versao} aprovada. Andamento "Encam. de Docum." registrado em SEFOC.`;
+      setProvaReviewMessage(msg);
+      toast.success(msg);
       void queryClient.setQueryData(
         queryKeys.papelaria.job(result.job.id),
         result.job,
@@ -829,6 +830,13 @@ export function PapelariaCorelPanel({
 
   const handleApproveProva = useCallback(
     (jobId: number) => {
+      if (
+        !window.confirm(
+          'Aprovar a prova? Isso registra o andamento "Encam. de Docum." em SEFOC e cria a pendência de e-mail ao cliente.',
+        )
+      ) {
+        return;
+      }
       setProvaReviewMessage(null);
       approveProvaMutation.mutate(jobId);
     },

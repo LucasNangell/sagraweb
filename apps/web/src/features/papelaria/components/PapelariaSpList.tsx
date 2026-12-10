@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, PanelLeftOpen, Search, Settings2, X } from "lucide-react";
+import { Loader2, Search, Settings2, X } from "lucide-react";
 import { cn } from "@sagra/ui";
 
 import { useOsSearch } from "@/api/hooks/useOsSearch";
@@ -20,10 +20,6 @@ import { PapelariaSpContextMenu } from "./PapelariaSpContextMenu";
 type Props = {
   selected: OsSearchRow | null;
   onSelect: (row: OsSearchRow) => void;
-  /** Modo job: trilho estreito com uma SP por bloco, para trocar de trabalho sem sair da SP aberta. */
-  compact?: boolean;
-  /** Fecha a SP aberta e volta à lista completa. */
-  onExitCompact?: () => void;
   className?: string;
 };
 
@@ -52,9 +48,6 @@ export function buildPapelariaSpFilters(situacoes: string[]): OsSearchFilters {
   };
 }
 
-const LIST_COLUMNS =
-  "grid grid-cols-[calc(4ch+0.85rem)_calc(4ch+0.85rem)_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(4.5rem,0.7fr)_minmax(4.5rem,1fr)] items-center";
-
 function formatTiragem(value: string | number | null | undefined): string {
   if (value == null || String(value).trim() === "") return "—";
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -68,8 +61,6 @@ function formatTiragem(value: string | number | null | undefined): string {
 export function PapelariaSpList({
   selected,
   onSelect,
-  compact = false,
-  onExitCompact,
   className,
 }: Props) {
   const [busca, setBusca] = useState("");
@@ -98,6 +89,7 @@ export function PapelariaSpList({
   const termo = busca.trim().toLocaleLowerCase("pt-BR");
   const rows = termo ? allRows.filter((row) => matchesBusca(row, termo)) : allRows;
   const selectedKey = selected ? `${selected.nr_os}-${selected.ano}` : null;
+  const selectedVisible = rows.some((row) => sameOsRow(selected, row));
 
   // Ao entrar no modo job (ou trocar de SP) a linha ativa continua à vista no trilho.
   useEffect(() => {
@@ -105,12 +97,21 @@ export function PapelariaSpList({
     scrollRef.current
       ?.querySelector(`[data-testid="papelaria-sp-row-${selectedKey}"]`)
       ?.scrollIntoView?.({ block: "nearest" });
-  }, [selectedKey, compact]);
+  }, [selectedKey]);
 
   const openSettings = () => {
     setDraftSituacoes(situacoes);
     setSettingsOpen(true);
   };
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSettingsOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settingsOpen]);
 
   const restaurarPadrao = () => {
     clearPapelariaSpSituacoes();
@@ -154,18 +155,6 @@ export function PapelariaSpList({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-        {compact && onExitCompact ? (
-          <button
-            type="button"
-            className="inline-flex size-8 items-center justify-center rounded-md border border-sagra-border bg-white text-secondary-blue transition hover:bg-slate-50"
-            title="Fechar a SP e ver a lista completa"
-            aria-label="Fechar a SP e ver a lista completa"
-            data-testid="papelaria-sp-list-expandir"
-            onClick={onExitCompact}
-          >
-            <PanelLeftOpen className="size-4" aria-hidden />
-          </button>
-        ) : null}
         <button
           type="button"
           className="inline-flex size-8 items-center justify-center rounded-md border border-sagra-border bg-white text-secondary-blue transition hover:bg-slate-50"
@@ -241,10 +230,28 @@ export function PapelariaSpList({
               ? "Nenhuma SP corresponde à busca."
               : "Nenhuma SP no SEFOC com as situações configuradas."}
           </p>
-        ) : compact ? (
-          <div role="listbox" aria-label="SPs no SEFOC" className="text-xs">
+        ) : (
+          <div
+            role="listbox"
+            aria-label="SPs no SEFOC"
+            className="text-xs"
+            onKeyDown={(e) => {
+              // ↑/↓ movem o foco entre as SPs; Enter/Espaço abre a SP focada.
+              if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+              const opcoes = Array.from(
+                e.currentTarget.querySelectorAll<HTMLElement>('[role="option"]'),
+              );
+              const atual = opcoes.indexOf(document.activeElement as HTMLElement);
+              const proximo = opcoes[atual + (e.key === "ArrowDown" ? 1 : -1)];
+              if (proximo) {
+                e.preventDefault();
+                proximo.focus();
+              }
+            }}
+          >
             {rows.map((row) => {
               const isSelected = sameOsRow(selected, row);
+              const maquina = row.maquina?.trim();
               return (
                 <PapelariaSpContextMenu
                   key={`${row.ano}-${row.nr_os}`}
@@ -253,12 +260,12 @@ export function PapelariaSpList({
                 >
                   <div
                     className={cn(
-                      "cursor-pointer border-b border-neutral-100 px-3 py-2 outline-none transition focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-secondary-blue",
+                      "grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-b border-neutral-100 px-3 py-1.5 outline-none transition focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-secondary-blue",
                       isSelected ? "bg-secondary-blue/10" : "hover:bg-slate-50",
                     )}
                     role="option"
                     aria-selected={isSelected}
-                    tabIndex={0}
+                    tabIndex={isSelected || (!selectedVisible && row === rows[0]) ? 0 : -1}
                     onClick={() => onSelect(row)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
@@ -268,125 +275,45 @@ export function PapelariaSpList({
                     }}
                     data-testid={`papelaria-sp-row-${row.nr_os}-${row.ano}`}
                   >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="font-mono font-semibold tabular-nums text-secondary-blue">
+                    <p className="flex min-w-0 items-baseline gap-2">
+                      <span className="shrink-0 font-mono font-semibold tabular-nums text-secondary-blue">
                         {row.nr_os}/{row.ano}
                       </span>
-                      <span className="shrink-0 font-mono tabular-nums text-neutral-500">
-                        {formatTiragem(row.tiragem)}
+                      <span className="truncate text-neutral-800" title={row.produto ?? undefined}>
+                        {row.produto ?? "—"}
                       </span>
-                    </div>
-                    <p className="truncate text-neutral-800" title={row.produto ?? undefined}>
-                      {row.produto ?? "—"}
                     </p>
-                    <p
-                      className="truncate text-neutral-500"
-                      title={row.situacao ?? undefined}
-                      data-testid={`papelaria-sp-situacao-${row.nr_os}`}
+                    <span
+                      className="text-right font-mono tabular-nums text-neutral-700"
+                      title="Tiragem"
+                      data-testid={`papelaria-sp-tiragem-${row.nr_os}`}
                     >
-                      {row.situacao?.trim() || "—"}
+                      {formatTiragem(row.tiragem)}
+                    </span>
+                    <p className="flex min-w-0 items-baseline gap-1.5 text-neutral-500">
+                      <span className="truncate" title={row.solicitante ?? undefined}>
+                        {row.solicitante ?? "—"}
+                      </span>
+                      <span aria-hidden>·</span>
+                      <span
+                        className="shrink-0 font-medium text-neutral-600"
+                        title={row.situacao ?? undefined}
+                        data-testid={`papelaria-sp-situacao-${row.nr_os}`}
+                      >
+                        {row.situacao?.trim() || "—"}
+                      </span>
                     </p>
+                    <span
+                      className="max-w-[9rem] truncate text-right text-neutral-500"
+                      title={maquina ? `Máquina: ${maquina}` : "Máquina não informada"}
+                      data-testid={`papelaria-sp-maquina-${row.nr_os}`}
+                    >
+                      {maquina || "—"}
+                    </span>
                   </div>
                 </PapelariaSpContextMenu>
               );
             })}
-          </div>
-        ) : (
-          <div className="w-full text-[11px]" role="table">
-            <div
-              className={cn(
-                LIST_COLUMNS,
-                "sticky top-0 z-30 bg-slate-100 text-left",
-              )}
-              role="row"
-            >
-                <div className="whitespace-nowrap px-1 py-1.5 text-center font-semibold" role="columnheader">
-                  Nr SP
-                </div>
-                <div className="whitespace-nowrap px-1 py-1.5 text-center font-semibold" role="columnheader">
-                  Ano
-                </div>
-                <div className="px-2 py-1.5 font-semibold" role="columnheader">Produto</div>
-                <div className="px-2 py-1.5 font-semibold" role="columnheader">Solicitante</div>
-                <div className="px-2 py-1.5 font-semibold" role="columnheader">Situação</div>
-                <div className="px-2 py-1.5 text-right font-semibold" role="columnheader">Tiragem</div>
-                <div className="px-2 py-1.5 font-semibold" role="columnheader">Máquina</div>
-            </div>
-              {rows.map((row) => {
-                const isSelected = sameOsRow(selected, row);
-                const maquina = row.maquina?.trim();
-                return (
-                  <PapelariaSpContextMenu
-                    key={`${row.ano}-${row.nr_os}`}
-                    row={row}
-                    onSelect={onSelect}
-                  >
-                    <div
-                      className={cn(
-                        LIST_COLUMNS,
-                        "cursor-pointer border-b border-neutral-100 transition",
-                        isSelected
-                          ? "bg-secondary-blue/10"
-                          : "hover:bg-slate-50",
-                      )}
-                      onClick={() => onSelect(row)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          onSelect(row);
-                        }
-                      }}
-                      tabIndex={0}
-                      aria-selected={isSelected}
-                      role="row"
-                      data-testid={`papelaria-sp-row-${row.nr_os}-${row.ano}`}
-                    >
-                      <div className="px-1 py-1.5 text-center font-mono font-semibold tabular-nums text-secondary-blue" role="cell">
-                        {row.nr_os}
-                      </div>
-                      <div className="px-1 py-1.5 text-center tabular-nums" role="cell">
-                        {row.ano}
-                      </div>
-                      <div
-                        className="min-w-0 truncate px-2 py-1.5"
-                        title={row.produto ?? undefined}
-                        role="cell"
-                      >
-                        {row.produto ?? "—"}
-                      </div>
-                      <div
-                        className="min-w-0 truncate px-2 py-1.5"
-                        title={row.solicitante ?? undefined}
-                        role="cell"
-                      >
-                        {row.solicitante ?? "—"}
-                      </div>
-                      <div
-                        className="min-w-0 truncate px-2 py-1.5"
-                        title={row.situacao ?? undefined}
-                        role="cell"
-                        data-testid={`papelaria-sp-situacao-${row.nr_os}`}
-                      >
-                        {row.situacao?.trim() || "—"}
-                      </div>
-                      <div
-                        className="whitespace-nowrap px-2 py-1.5 text-right font-mono tabular-nums"
-                        role="cell"
-                        data-testid={`papelaria-sp-tiragem-${row.nr_os}`}
-                      >
-                        {formatTiragem(row.tiragem)}
-                      </div>
-                      <div
-                        className="min-w-0 truncate px-2 py-1.5"
-                        title={maquina || undefined}
-                        role="cell"
-                      >
-                        {maquina || "—"}
-                      </div>
-                    </div>
-                  </PapelariaSpContextMenu>
-                );
-              })}
           </div>
         )}
       </div>

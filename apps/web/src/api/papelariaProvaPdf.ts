@@ -171,6 +171,8 @@ export interface ProvaPdfRegiao {
   /** Texto editado: template e valores originais do campo (reconhecer nova edição como valor de campo). */
   template_base?: string;
   valores_base?: Record<string, string>;
+  /** Campo agrupado na prévia (`__campos_estilo[chave].grupo`): pilha com a fonte de cada linha. */
+  grupo?: string | null;
   /** Região de rede social (bloco `__redes`); ausente = campo PDF normal. */
   tipo?: "campo" | "rede" | "campo_extra" | "rede_extra" | "partido_extra";
   /** Partido da logo (`partido_extra`): chave normalizada (UNIAO, PT…). */

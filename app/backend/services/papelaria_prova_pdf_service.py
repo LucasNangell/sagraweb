@@ -1575,6 +1575,14 @@ def renderizar(
                 regiao: Optional[dict[str, Any]] = None
                 chave_estilo = f"{pidx + 1}:{campo['marcador']}"
                 estilo_campo = (estilos or {}).get(chave_estilo) or {}
+                if estilo_campo.get("grupo"):
+                    # Agrupado na prévia: pilha que desce a partir do topo.
+                    campo = {
+                        **campo,
+                        "grupo": f"previa:{estilo_campo['grupo']}",
+                        "grupo_ancora": "topo",
+                        "grupo_alinhamento": "auto",
+                    }
                 pos_abs = (
                     estilo_campo.get("x_pt") is not None
                     and estilo_campo.get("y_pt") is not None
@@ -1590,6 +1598,7 @@ def renderizar(
                         "editado": editado,
                         "bloquear_edicao": bool(campo.get("bloquear_edicao")),
                         "fonte": getattr(fonte, "nome", None),
+                        "grupo": estilo_campo.get("grupo"),
                         "page_w": largura_pg,
                         "page_h": altura_pg,
                     }

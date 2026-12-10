@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 CAMPOS_ESTILO_DADOS_KEY = "__campos_estilo"
@@ -10,6 +11,7 @@ ALIGN_V = frozenset({"topo", "meio", "base"})
 TAMANHO_MIN = 4.0
 TAMANHO_MAX = 72.0
 ESTILOS_MAX = 200
+_GRUPO_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 
 
 class CamposEstiloError(ValueError):
@@ -64,6 +66,12 @@ def normalizar_campos_estilo(raw: Any) -> dict[str, dict[str, Any]]:
             if not (-5000.0 <= coord <= 5000.0):
                 raise CamposEstiloError("Posição de estilo fora da faixa.")
             entry[eixo] = coord
+        # Campos agrupados na prévia: empilhados, cada um com a sua fonte.
+        grupo = str(valor.get("grupo") or "").strip()
+        if grupo:
+            if not _GRUPO_RE.fullmatch(grupo):
+                raise CamposEstiloError("Grupo de estilo inválido.")
+            entry["grupo"] = grupo
         if entry:
             out[f"{int(partes[0])}:{int(partes[1])}:{partes[2]}"] = entry
     return out

@@ -126,6 +126,7 @@ type Props = {
   ) => void;
   onRestaurarTextoPrevia?: (regiao: ProvaPdfRegiao) => void;
   onAgruparTextosPrevia?: (regioes: ProvaPdfRegiao[]) => void;
+  onEditarGrupoPrevia?: (regioes: ProvaPdfRegiao[], texto: string, negrito: Array<[number, number]>) => void;
   onApagarTextosPrevia?: (regioes: ProvaPdfRegiao[]) => void;
   /** Campos extras (só operador): menu de contexto na prévia PDF. */
   permitirCamposExtras?: boolean;
@@ -213,6 +214,7 @@ export function PapelariaProofPanel({
   onEditarTextoPrevia,
   onRestaurarTextoPrevia,
   onAgruparTextosPrevia,
+  onEditarGrupoPrevia,
   onApagarTextosPrevia,
   permitirCamposExtras = true,
   redesCatalogoExtras = [],
@@ -1020,6 +1022,7 @@ export function PapelariaProofPanel({
               onEditarTexto={onEditarTextoPrevia}
               onRestaurarTexto={onRestaurarTextoPrevia}
               onAgruparTextos={onAgruparTextosPrevia}
+              onEditarGrupo={onEditarGrupoPrevia}
               onApagarTextos={onApagarTextosPrevia}
               permitirCamposExtras={permitirCamposExtras}
               redesCatalogo={redesCatalogoExtras}

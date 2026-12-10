@@ -1036,3 +1036,53 @@ def test_agrupar_na_parte_de_baixo_cresce_para_baixo_com_topo():
     ys = [y for _, y in _linhas_com_y(saida)]
     assert abs(ys[0] - 100) < 1.5
     assert ys[0] < ys[1] < ys[2]
+
+
+def test_grupo_da_previa_empilha_mantendo_a_fonte_de_cada_linha():
+    """Agrupar: cada linha segue na sua fonte; a que ganha linha empurra as de baixo."""
+    if not os.path.isfile(_FONTE_BOLD):
+        pytest.skip("fonte Arial Bold indisponível")
+    from services import papelaria_prova_pdf_service as svc
+    from services.papelaria_repeticao_service import campos_editaveis
+
+    doc = fitz.open()
+    page = doc.new_page(width=255.1, height=141.7)
+    page.insert_font(fontname="F1", fontfile=_FONTE)
+    page.insert_font(fontname="F2", fontfile=_FONTE_BOLD)
+    page.insert_text((20, 40), "Gabinete 773", fontname="F2", fontsize=10)
+    page.insert_text((20, 52), "Anexo III", fontname="F1", fontsize=8)
+    page.insert_text((20, 64), "Telefone 3215", fontname="F1", fontsize=8)
+    base = doc.tobytes()
+    doc.close()
+
+    campos, _ = campos_editaveis(base)
+    grupo = {"grupo": "g1"}
+    estilos = {"1:Gabinete 773": grupo, "1:Anexo III": grupo, "1:Telefone 3215": grupo}
+    textos = {"1:Gabinete 773": "Gabinete 773", "1:Anexo III": "Anexo III\nBloco B", "1:Telefone 3215": "Telefone 3215"}
+    regioes: list = []
+    saida = svc.renderizar(base, campos, {}, textos=textos, estilos=estilos, regioes=regioes)
+
+    out = fitz.open(stream=saida, filetype="pdf")
+    spans = {}
+    for b in out[0].get_text("dict")["blocks"]:
+        for ln in b.get("lines", []):
+            for sp in ln["spans"]:
+                t = sp["text"].replace("\xa0", " ").strip()
+                if t:
+                    spans[t] = (sp["font"], round(sp["size"], 1), round(sp["origin"][1], 1))
+    out.close()
+    assert "Bold" in spans["Gabinete 773"][0] and spans["Gabinete 773"][1] == 10
+    assert "Bold" not in spans["Anexo III"][0] and spans["Anexo III"][1] == 8
+    assert abs(spans["Gabinete 773"][2] - 40) < 1 and abs(spans["Anexo III"][2] - 52) < 1
+    # «Bloco B» entrou: Telefone desce uma linha (antes em 64).
+    assert spans["Bloco B"][2] > spans["Anexo III"][2]
+    assert spans["Telefone 3215"][2] > spans["Bloco B"][2] and spans["Telefone 3215"][2] > 66
+    assert {r.get("grupo") for r in regioes} == {"g1"}
+
+
+def test_estilo_aceita_grupo_e_rejeita_invalido():
+    from services.papelaria_campos_estilo_service import CamposEstiloError, normalizar_campos_estilo
+
+    assert normalizar_campos_estilo({"0:1:A": {"grupo": "g-1"}}) == {"0:1:A": {"grupo": "g-1"}}
+    with pytest.raises(CamposEstiloError):
+        normalizar_campos_estilo({"0:1:A": {"grupo": "../x"}})

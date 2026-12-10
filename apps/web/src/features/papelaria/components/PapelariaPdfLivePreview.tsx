@@ -55,6 +55,7 @@ import {
 } from "@/features/papelaria/papelariaPreviaOtimista";
 import {
   regiaoAlteradaPeloCliente,
+  textoDoGrupo,
   type AlteracoesClientePrevia,
 } from "@/features/papelaria/papelariaTextosEditados";
 
@@ -272,6 +273,7 @@ export function PapelariaPdfLivePreview({
   onMoverCampoModelo,
   onAgruparTextos,
   onApagarTextos,
+  onEditarGrupo,
   extrasMeta,
   alteracoesCliente = null,
   partido = null,
@@ -304,6 +306,8 @@ export function PapelariaPdfLivePreview({
   onAgruparTextos?: (regioes: ProvaPdfRegiao[]) => void;
   /** Delete: esvazia os campos do modelo/repetição (Restaurar desfaz). */
   onApagarTextos?: (regioes: ProvaPdfRegiao[]) => void;
+  /** Texto do editor de um grupo → uma linha por campo (cada um na sua fonte). */
+  onEditarGrupo?: (regioes: ProvaPdfRegiao[], texto: string, negrito: Array<[number, number]>) => void;
   /** Metadados locais dos extras (align/tamanho/posição) para o editor. */
   extrasMeta?: Record<string, ExtraEditorMeta>;
   /** O que o cliente alterou: as regiões ganham um balão de aviso (só na tela). */
@@ -354,6 +358,20 @@ export function PapelariaPdfLivePreview({
   );
   const [editando, setEditando] = useState<string | null>(null);
   const regiaoEditada = todasRegioes.find((r) => r.chave === editando) ?? null;
+  // Campo de um grupo: o editor mostra o texto do grupo inteiro.
+  const grupoEditado = useMemo(
+    () =>
+      regiaoEditada?.grupo && onEditarGrupo
+        ? todasRegioes.filter(
+            (r) => r.grupo === regiaoEditada.grupo && r.pagina_saida === regiaoEditada.pagina_saida,
+          )
+        : null,
+    [regiaoEditada, todasRegioes, onEditarGrupo],
+  );
+  const regiaoDoEditor = useMemo(
+    () => (regiaoEditada && grupoEditado ? { ...regiaoEditada, ...textoDoGrupo(grupoEditado) } : regiaoEditada),
+    [regiaoEditada, grupoEditado],
+  );
   const [redeDialog, setRedeDialog] = useState<{
     ancora_chave: string;
     direcao: CampoExtraDirecao;
@@ -1348,7 +1366,7 @@ export function PapelariaPdfLivePreview({
                     caixaEditada ? (
                       <PapelariaTextoEditor
                         key={regiaoEditada.chave}
-                        regiao={regiaoEditada}
+                        regiao={regiaoDoEditor ?? regiaoEditada}
                         redesCatalogo={redesCatalogo}
                         redesEstilos={redesEstilos}
                         partido={partido}
@@ -1376,6 +1394,11 @@ export function PapelariaPdfLivePreview({
                           };
                         }}
                         onAplicar={(texto, meta) => {
+                          if (grupoEditado && onEditarGrupo) {
+                            setEditando(null);
+                            onEditarGrupo(grupoEditado, texto, meta?.negrito ?? []);
+                            return;
+                          }
                           const eid =
                             regiaoEditada.extra_id ??
                             (regiaoEditada.chave.startsWith("extra:")
@@ -1406,7 +1429,8 @@ export function PapelariaPdfLivePreview({
                           onRestaurarTexto
                             ? () => {
                                 setEditando(null);
-                                onRestaurarTexto(regiaoEditada);
+                                // Restaurar um campo do grupo desfaz o grupo inteiro.
+                                for (const r of grupoEditado ?? [regiaoEditada]) onRestaurarTexto(r);
                               }
                             : undefined
                         }

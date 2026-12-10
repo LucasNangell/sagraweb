@@ -363,6 +363,55 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
     expect(onApagar).toHaveBeenCalledWith([expect.objectContaining({ chave: "0:1:A" })]);
   });
 
+  it("campo de um grupo: o editor mostra e devolve o texto do grupo inteiro", async () => {
+    const regiao = (marcador: string, texto: string, y: number) => ({
+      chave: `0:1:${marcador}`,
+      modelo_id: 0,
+      pagina: 1,
+      pagina_saida: 0,
+      marcador,
+      area: [0.1, y, 0.6, y + 0.05],
+      texto,
+      negrito: [],
+      template: "",
+      valores: {},
+      editado: true,
+      grupo: "g1",
+    });
+    api.previaPdfAoVivo.mockResolvedValue({
+      paginas: ["data:image/png;base64,AAA"],
+      ms: 5,
+      regioes: [regiao("B", "Anexo III", 0.3), regiao("A", "Gabinete 773", 0.2)],
+    });
+    const onEditarGrupo = vi.fn();
+    const onRestaurarTexto = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <PapelariaPdfLivePreview
+          modeloId={7}
+          values={{ nome_deputado: "Ana" }}
+          onEditarTexto={vi.fn()}
+          onRestaurarTexto={onRestaurarTexto}
+          onEditarGrupo={onEditarGrupo}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Editar texto: Anexo III" }));
+    const campo = screen.getByRole("textbox", { name: "Texto" });
+    expect(campo).toHaveValue("Gabinete 773\nAnexo III");
+    fireEvent.change(campo, { target: { value: "Gabinete 773\nAnexo III\nBloco B" } });
+    fireEvent.keyDown(campo, { key: "Enter", ctrlKey: true });
+    expect(onEditarGrupo).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ chave: "0:1:A" }), expect.objectContaining({ chave: "0:1:B" })]),
+      "Gabinete 773\nAnexo III\nBloco B",
+      [],
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Editar texto: Gabinete 773" }));
+    fireEvent.click(screen.getByRole("button", { name: /Restaurar original/ }));
+    expect(onRestaurarTexto).toHaveBeenCalledTimes(2);
+  });
+
   it("texto editado oferece restaurar o original", async () => {
     api.previaPdfAoVivo.mockResolvedValue({
       paginas: ["data:image/png;base64,AAA"],

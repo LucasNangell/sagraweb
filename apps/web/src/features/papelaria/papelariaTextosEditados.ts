@@ -236,23 +236,69 @@ export function regiaoAlteradaPeloCliente(
   return [...(regiao.template ?? "").matchAll(VARIAVEL_RE)].some((m) => campos.has(chaveDoCampo(m[1] ?? "")));
 }
 
+type RegiaoGrupo = Pick<ProvaPdfRegiao, "chave" | "texto" | "area" | "negrito">;
+
+/** Membros do grupo de cima para baixo (mesma ordem da pilha no servidor). */
+export function ordenarGrupo<T extends RegiaoGrupo>(regioes: T[]): T[] {
+  return [...regioes].sort((a, b) => a.area[1] - b.area[1] || a.area[0] - b.area[0]);
+}
+
 /**
- * Agrupar campos da prévia (ex.: linhas da repetição de SP): o campo de cima
- * recebe o texto de todos, uma linha por campo, e os outros ficam vazios — o
- * servidor apaga o original deles. Usa o texto já editado (com negrito) quando houver.
+ * Agrupar campos da prévia (ex.: linhas da repetição de SP): cada campo continua
+ * com a sua fonte e formatação, mas todos passam a ser redesenhados numa pilha
+ * (grupo em `__campos_estilo`) — se um ganhar linhas, os de baixo descem.
  */
-export function agruparTextos(
-  regioes: Pick<ProvaPdfRegiao, "chave" | "texto" | "area">[],
+export function agruparCampos(
+  regioes: RegiaoGrupo[],
   textos: Record<string, string>,
-): { cabeca: string; textos: Record<string, string> } | null {
+): Record<string, string> | null {
   if (regioes.length < 2) return null;
-  const ordem = [...regioes].sort((a, b) => a.area[1] - b.area[1] || a.area[0] - b.area[0]);
-  const [cabeca, ...resto] = ordem;
-  const unido = ordem
-    .map((r) => textos[r.chave] ?? r.texto)
-    .filter((t) => t !== "")
-    .join("\n");
-  const novos = { ...textos, [cabeca.chave]: unido };
-  for (const r of resto) novos[r.chave] = "";
-  return { cabeca: cabeca.chave, textos: novos };
+  const out = { ...textos };
+  for (const r of regioes) out[r.chave] = textos[r.chave] ?? textoComMarcasNegrito(r.texto, r.negrito ?? []);
+  return out;
+}
+
+/** Texto único do grupo para o editor (linhas apagadas ficam de fora). */
+export function textoDoGrupo(regioes: RegiaoGrupo[]): { texto: string; negrito: Array<[number, number]> } {
+  const partes: string[] = [];
+  const negrito: Array<[number, number]> = [];
+  let pos = 0;
+  for (const r of ordenarGrupo(regioes)) {
+    if (!r.texto) continue;
+    if (partes.length) pos += 1;
+    for (const [a, b] of r.negrito ?? []) negrito.push([a + pos, b + pos]);
+    partes.push(r.texto);
+    pos += r.texto.length;
+  }
+  return { texto: partes.join("\n"), negrito };
+}
+
+/**
+ * Texto do editor → um texto por campo do grupo: a 1ª linha no 1º campo vivo,
+ * a 2ª no 2º…; linhas a mais ficam no último (na fonte dele); campos que
+ * sobram ficam vazios (some o espaço). Campos já apagados continuam vazios.
+ */
+export function distribuirGrupo(
+  regioes: RegiaoGrupo[],
+  texto: string,
+  negrito: Array<[number, number]> = [],
+): Record<string, string> {
+  const ordem = ordenarGrupo(regioes);
+  const vivos = ordem.filter((r) => r.texto);
+  const alvo = vivos.length ? vivos : ordem.slice(0, 1);
+  const linhas = semLinhasFinaisVazias(texto).split("\n");
+  const out: Record<string, string> = {};
+  for (const r of ordem) out[r.chave] = "";
+  let pos = 0;
+  alvo.forEach((r, i) => {
+    const doCampo = i === alvo.length - 1 ? linhas.slice(i) : linhas.slice(i, i + 1);
+    if (!doCampo.length) return;
+    const trecho = doCampo.join("\n");
+    const locais = negrito
+      .map(([a, b]) => [Math.max(a, pos) - pos, Math.min(b, pos + trecho.length) - pos] as [number, number])
+      .filter(([a, b]) => b > a);
+    out[r.chave] = textoComMarcasNegrito(trecho, locais);
+    pos += trecho.length + 1;
+  });
+  return out;
 }

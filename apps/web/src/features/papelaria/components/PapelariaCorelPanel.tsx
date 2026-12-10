@@ -73,7 +73,8 @@ import {
   saveExtrasDraft,
 } from "@/features/papelaria/papelariaExtrasDraft";
 import {
-  agruparTextos,
+  agruparCampos,
+  distribuirGrupo,
   interpretarEdicao,
   TEXTOS_DADOS_KEY,
   textoComMarcasNegrito,
@@ -1541,16 +1542,25 @@ export function PapelariaCorelPanel({
   // Agrupar/Delete gravam direto em `__textos` (sem passar por variável do formulário).
   const handleAgruparTextosPrevia = useCallback(
     (regioes: ProvaPdfRegiao[]) => {
-      const out = agruparTextos(regioes, textosEditados);
-      if (!out) return;
-      setTextosEditados(out.textos);
-      // O texto unido cresce para baixo a partir da 1ª linha, como estava.
-      setCamposEstilo((prev) => ({
-        ...prev,
-        [out.cabeca]: { ...(prev[out.cabeca] ?? {}), align_v: "topo" },
-      }));
+      const textos = agruparCampos(regioes, textosEditados);
+      if (!textos) return;
+      setTextosEditados(textos);
+      // Cada campo segue com a sua fonte; o grupo os empilha (servidor).
+      const grupo = `g${Date.now().toString(36)}`;
+      setCamposEstilo((prev) => {
+        const next = { ...prev };
+        for (const r of regioes) next[r.chave] = { ...(prev[r.chave] ?? {}), grupo };
+        return next;
+      });
     },
     [textosEditados],
+  );
+
+  const handleEditarGrupoPrevia = useCallback(
+    (regioes: ProvaPdfRegiao[], texto: string, negrito: Array<[number, number]>) => {
+      setTextosEditados((prev) => ({ ...prev, ...distribuirGrupo(regioes, texto, negrito) }));
+    },
+    [],
   );
 
   const handleApagarTextosPrevia = useCallback((regioes: ProvaPdfRegiao[]) => {
@@ -2648,6 +2658,7 @@ export function PapelariaCorelPanel({
             onEditarTextoPrevia={handleEditarTextoPrevia}
             onRestaurarTextoPrevia={handleRestaurarTextoPrevia}
             onAgruparTextosPrevia={handleAgruparTextosPrevia}
+            onEditarGrupoPrevia={handleEditarGrupoPrevia}
             onApagarTextosPrevia={handleApagarTextosPrevia}
             permitirCamposExtras
             redesCatalogoExtras={(redesBloco?.redes ?? []).map((r) => ({

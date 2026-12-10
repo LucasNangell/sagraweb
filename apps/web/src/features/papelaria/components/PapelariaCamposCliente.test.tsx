@@ -108,6 +108,6 @@ describe("PapelariaCamposCliente", () => {
       />,
     );
     expect(screen.getByLabelText("Nome")).toHaveAttribute("readonly");
-    expect(screen.queryByLabelText("Excluir campo do modelo")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Omitir campo do cartão")).not.toBeInTheDocument();
   });
 });

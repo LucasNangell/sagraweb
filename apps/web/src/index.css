@@ -23,16 +23,17 @@
    * Cada perfil: face (--*-c), base/sombra (--*-edge), texto/ícone (--*-ink),
    * e opcionalmente borda (--*-border) para estilos outline.
    */
-  --sagra-btn-confirm-c: var(--primary-green);
-  --sagra-btn-confirm-edge: color-mix(in srgb, var(--primary-green) 62%, #000);
+  /* Verde da marca escurecido no botão: branco sobre #00b142 dava 2,8:1; assim fica ≈5,4:1. */
+  --sagra-btn-confirm-c: color-mix(in srgb, var(--primary-green) 70%, #000);
+  --sagra-btn-confirm-edge: color-mix(in srgb, var(--primary-green) 48%, #000);
   --sagra-btn-confirm-ink: #ffffff;
 
   --sagra-btn-save-c: #3b82f6;
   --sagra-btn-save-edge: #1d4ed8;
   --sagra-btn-save-ink: #ffffff;
 
-  --sagra-btn-next-c: var(--primary-green);
-  --sagra-btn-next-edge: color-mix(in srgb, var(--primary-green) 62%, #000);
+  --sagra-btn-next-c: color-mix(in srgb, var(--primary-green) 70%, #000);
+  --sagra-btn-next-edge: color-mix(in srgb, var(--primary-green) 48%, #000);
   --sagra-btn-next-ink: #ffffff;
 
   --sagra-btn-update-c: var(--secondary-blue);

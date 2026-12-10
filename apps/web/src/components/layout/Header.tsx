@@ -86,7 +86,7 @@ export function Header() {
           <h1 className="truncate text-sm font-semibold tracking-wide sm:text-base lg:text-lg">
             SAGRA Web
           </h1>
-          <p className="hidden truncate text-xs text-white/70 sm:block">
+          <p className="hidden truncate text-xs text-white/85 sm:block">
             {syncAndamentosAlert
               ? "Os dados podem estar desatualizados"
               : "Sistema de Acompanhamento Gráfico"}
@@ -110,7 +110,7 @@ export function Header() {
             <User className="size-4 shrink-0" aria-hidden />
             <span className="truncate">
               <span className="hidden sm:inline">{user.nome} </span>
-              <span className="text-white/80 sm:text-white/70">({user.ponto})</span>
+              <span className="text-white/85">({user.ponto})</span>
             </span>
           </div>
         ) : null}

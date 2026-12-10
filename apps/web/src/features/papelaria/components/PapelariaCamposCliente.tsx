@@ -1,5 +1,5 @@
 import { cn } from "@sagra/ui";
-import { ChevronDown, Loader2, MessageSquareWarning, RotateCcw, Trash2 } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, Loader2, MessageSquareWarning } from "lucide-react";
 import { useState } from "react";
 
 import { agruparCampos, campoOcupaLinha, type GrupoCamposId } from "../papelariaCamposGrupos";
@@ -202,15 +202,16 @@ function CampoCliente({
             type="button"
             onClick={() => onToggleExclude(field.key)}
             className={cn(
-              "inline-flex size-5 shrink-0 items-center justify-center rounded border transition-colors",
+              "inline-flex size-6 shrink-0 items-center justify-center rounded border transition-colors",
               isExcluded
-                ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                : "border-neutral-200 bg-white text-neutral-500 hover:bg-red-50 hover:text-red-600 hover:border-red-200",
+                ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                : "border-neutral-200 bg-white text-neutral-500 hover:bg-slate-50 hover:text-secondary-blue",
             )}
-            title={isExcluded ? "Restaurar campo no modelo" : "Excluir campo do modelo"}
-            aria-label={isExcluded ? "Restaurar campo no modelo" : "Excluir campo do modelo"}
+            aria-pressed={isExcluded}
+            title={isExcluded ? "Campo omitido — clique para incluir no cartão" : "Omitir este campo do cartão"}
+            aria-label={isExcluded ? "Incluir campo no cartão" : "Omitir campo do cartão"}
           >
-            {isExcluded ? <RotateCcw className="size-3" aria-hidden /> : <Trash2 className="size-3" aria-hidden />}
+            {isExcluded ? <EyeOff className="size-3.5" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}
           </button>
         ) : null}
       </div>

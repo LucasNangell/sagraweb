@@ -320,7 +320,7 @@ function ReadonlyInput({
       readOnly
       value={value != null ? String(value) : ""}
       title={value != null && String(value) !== "" ? String(value) : undefined}
-      className="h-8 w-full truncate rounded border border-sagra-border bg-slate-50 px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-secondary-blue/40"
+      className="h-8 w-full truncate rounded border border-sagra-border bg-slate-50 px-2 text-[0.8125rem] outline-none focus-visible:ring-2 focus-visible:ring-secondary-blue/40"
       data-testid={testId}
     />
   );
@@ -343,7 +343,7 @@ function ReadonlyTextarea({
       rows={fill ? undefined : (rows ?? 2)}
       value={value != null ? String(value) : ""}
       className={cn(
-        "w-full resize-none rounded border border-sagra-border bg-slate-50 px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-secondary-blue/40",
+        "w-full resize-none rounded border border-sagra-border bg-slate-50 px-2 py-1 text-[0.8125rem] leading-snug outline-none focus-visible:ring-2 focus-visible:ring-secondary-blue/40",
         fill && "h-full min-h-0",
       )}
       data-testid={testId}

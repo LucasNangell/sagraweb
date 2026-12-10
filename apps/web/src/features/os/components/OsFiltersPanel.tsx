@@ -243,7 +243,7 @@ export function OsFiltersPanel({
                 data-testid={homeTestIds.osFiltersCreate}
               >
                 <Filter className="size-3.5" />
-                <span className="text-xs font-medium">Criar filtros</span>
+                <span className="text-xs font-medium">Gerenciar filtros</span>
               </button>
             ) : null}
             <select

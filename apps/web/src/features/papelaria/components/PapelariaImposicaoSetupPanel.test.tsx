@@ -204,7 +204,7 @@ describe("PapelariaImposicaoSetupPanel", () => {
     expect(previaMock).not.toHaveBeenCalled();
   });
 
-  it("pré-seleciona Digital pela máquina da OS e avisa ao trocar para Offset", async () => {
+  it("pré-seleciona Digital pela máquina da SP e avisa ao trocar para Offset", async () => {
     previaMock.mockResolvedValue({ ok: true, slots: [4], total_slots: 4, folhas: 1, max_slots: 4 });
     const op = { ...opcoesComDigital(), maquina: "Digital Cor", variante_maquina: "digital" as const };
     render(
@@ -216,7 +216,7 @@ describe("PapelariaImposicaoSetupPanel", () => {
 
     fireEvent.click(screen.getByTestId("imposicao-setup-variante-offset"));
     expect(screen.getByTestId("imposicao-setup-aviso-maquina")).toHaveTextContent(
-      "esta OS está definida para a máquina Digital Cor, que é Digital",
+      "esta SP está definida para a máquina Digital Cor, que é Digital",
     );
     fireEvent.click(screen.getByTestId("imposicao-setup-variante-digital"));
     expect(screen.queryByTestId("imposicao-setup-aviso-maquina")).not.toBeInTheDocument();

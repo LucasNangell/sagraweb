@@ -476,7 +476,9 @@ export function PapelariaProofPanel({
           ? "Aguardando processamento pelo Apogee."
           : imposicaoPdfUrl
             ? "PDF de imposição (Digital) gerado pelo Apogee."
-            : "Nenhuma imposição encontrada na pasta desta OS."
+            : imposicaoSetup
+              ? "Configure a imposição e confirme para gerar o PDF."
+              : "Nenhuma imposição encontrada na pasta desta SP."
         : showGenerating
           ? generationCopy.detail
           : showGenerationFailed
@@ -484,9 +486,9 @@ export function PapelariaProofPanel({
             : showGenerationCancelled
               ? "A solicitação foi cancelada."
               : showDigitalDone
-                ? "DOCX Cor/PB e SVGs gerados na pasta Sefoc da OS."
+                ? "DOCX Cor/PB e SVGs gerados na pasta Sefoc da SP."
                 : needsProvaReview
-                  ? "Revise o arquivo gerado e confirme (OK) ou descarte (Cancelar)."
+                  ? "Confira o PDF e aprove a prova ou descarte o arquivo."
                   : showPdf
                     ? activeJob?.prova_revisao === "approved"
                       ? "Prova aprovada. Pendência de e-mail criada em SEFOC."
@@ -497,7 +499,7 @@ export function PapelariaProofPanel({
                         : "PDF da prova gerada pelo sistema."
                     : showingFolderProof
                       ? `Última prova na pasta Sefoc${folderProofLabel ? `: ${folderProofLabel}` : "."}`
-                      : "Nenhuma prova encontrada na pasta desta OS.";
+                      : "Nenhuma prova encontrada na pasta desta SP.";
 
   // Com a imposição já gerada (ou no Apogee) a troca de modelo não se aplica; no setup ela define as opções.
   const mostrarLadoEsquerdo =
@@ -642,7 +644,7 @@ export function PapelariaProofPanel({
         <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-neutral-400">
           <div>
             <FileText className="mx-auto mb-2 size-10 text-neutral-300" aria-hidden />
-            Nenhuma imposição nesta OS. Use a ação Imposição ou aguarde o
+            Nenhuma imposição nesta SP. Use a ação Imposição ou aguarde o
             Apogee.
           </div>
         </div>
@@ -715,9 +717,46 @@ export function PapelariaProofPanel({
               Erro
             </p>
             <p className="mt-3 max-w-md text-xs text-red-700/90">
-              {activeJob.erro?.trim() ||
-                "Falha ao gerar o arquivo. Tente novamente."}
+              A prova não foi gerada. Confira os campos na prévia e tente de
+              novo; se repetir, abra a pasta da SP e avise o suporte com o
+              número do job.
             </p>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              {criarProva ? (
+                <button
+                  type="button"
+                  className="sagra-btn sagra-btn--prova sagra-btn--sm"
+                  disabled={criarProva.disabled}
+                  onClick={criarProva.onClick}
+                  data-testid="papelaria-generation-retry"
+                >
+                  <RotateCcw className="size-3.5" aria-hidden />
+                  Tentar novamente
+                </button>
+              ) : null}
+              {semPrevia ? null : (
+                <button
+                  type="button"
+                  className="sagra-btn sagra-btn--outline sagra-btn--sm"
+                  onClick={() => onViewModeChange("previa")}
+                >
+                  Voltar à prévia
+                </button>
+              )}
+            </div>
+            {activeJob.erro?.trim() ? (
+              <details className="mx-auto mt-3 max-w-md text-left text-[11px] text-neutral-600">
+                <summary className="cursor-pointer text-center text-neutral-500">
+                  Detalhe técnico
+                </summary>
+                <p
+                  className="mt-1 whitespace-pre-wrap break-words rounded border border-sagra-border bg-white p-2 font-mono"
+                  data-testid="papelaria-generation-error-detail"
+                >
+                  {activeJob.erro.trim()}
+                </p>
+              </details>
+            ) : null}
             <p className="mt-2 font-mono text-[10px] text-neutral-400">
               Job #{activeJob.id}
             </p>
@@ -744,7 +783,7 @@ export function PapelariaProofPanel({
               Timbrado A4 Digital concluído
             </p>
             <p className="mt-1 text-xs text-neutral-500">
-              Arquivos na pasta Sefoc da OS (sem revisão de prova PDF).
+              Arquivos na pasta Sefoc da SP (sem revisão de prova PDF).
             </p>
             {activeJob.artefatos && activeJob.artefatos.length > 0 ? (
               <ul className="mt-3 space-y-1 text-left font-mono text-[11px] text-neutral-600">
@@ -759,9 +798,14 @@ export function PapelariaProofPanel({
         <div className="flex min-h-0 flex-1 flex-col max-md:overflow-visible md:overflow-hidden">
           {needsProvaReview && activeJob ? (
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2">
-              <p className="text-[11px] font-medium text-amber-900">
-                Arquivo gerado — aguardando sua aprovação
-              </p>
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-amber-900">
+                  {displayedProvaLabel ?? "Prova"} gerada — aguardando sua aprovação
+                </p>
+                <p className="text-[11px] text-amber-800">
+                  Aprovar registra a aprovação e cria a pendência de e-mail em SEFOC.
+                </p>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -774,7 +818,7 @@ export function PapelariaProofPanel({
                   onClick={() => onDiscardProva?.(activeJob.id)}
                 >
                   <XCircle className="size-3.5" aria-hidden />
-                  {discardProvaPending ? "Descartando..." : "Cancelar"}
+                  {discardProvaPending ? "Descartando..." : "Descartar PDF"}
                 </button>
                 <button
                   type="button"
@@ -791,7 +835,9 @@ export function PapelariaProofPanel({
                   ) : (
                     <Check className="size-3.5" aria-hidden />
                   )}
-                  {approveProvaPending ? "Registrando..." : "OK"}
+                  {approveProvaPending
+                    ? "Registrando..."
+                    : `Aprovar ${(displayedProvaLabel ?? "prova").toLocaleLowerCase("pt-BR")}`}
                 </button>
               </div>
             </div>
@@ -934,7 +980,7 @@ export function PapelariaProofPanel({
         <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-neutral-400">
           <div>
             <FileText className="mx-auto mb-2 size-10 text-neutral-300" aria-hidden />
-            Nenhuma prova gerada nesta OS. Gere um arquivo ou alterne para Prévia.
+            Nenhuma prova gerada nesta SP. Gere um arquivo ou alterne para Prévia.
           </div>
         </div>
       ) : (

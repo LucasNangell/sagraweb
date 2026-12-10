@@ -839,7 +839,7 @@ export function PapelariaCorelPanel({
     (jobId: number) => {
       if (
         !window.confirm(
-          "Descartar o PDF gerado? A prova voltará para a versão anterior na pasta da OS.",
+          "Descartar o PDF gerado? A prova voltará para a versão anterior na pasta da SP.",
         )
       ) {
         return;
@@ -1242,7 +1242,7 @@ export function PapelariaCorelPanel({
       setFormError(
         e instanceof Error
           ? e.message
-          : "Não foi possível verificar a pasta da OS na rede.",
+          : "Não foi possível verificar a pasta da SP na rede.",
       );
     } finally {
       setFolderCheckPending(false);
@@ -1743,7 +1743,7 @@ export function PapelariaCorelPanel({
       if (
         baseSefoc &&
         !window.confirm(
-          `O arquivo ${baseSefoc.filename} da pasta da OS será substituído pelo Corel ` +
+          `O arquivo ${baseSefoc.filename} da pasta da SP será substituído pelo Corel ` +
             "gerado a partir do PDF desta prova. Continuar?",
         )
       ) {
@@ -1867,7 +1867,7 @@ export function PapelariaCorelPanel({
       setFormError(
         e instanceof Error
           ? e.message
-          : "Não foi possível verificar a pasta da OS na rede.",
+          : "Não foi possível verificar a pasta da SP na rede.",
       );
     } finally {
       setFolderCheckPending(false);
@@ -2136,7 +2136,7 @@ export function PapelariaCorelPanel({
         )}
         <div className="flex flex-1 items-center justify-center gap-2 text-sm text-neutral-600">
           <Loader2 className="size-5 animate-spin" aria-hidden />
-          Carregando contexto da OS...
+          Carregando contexto da SP...
         </div>
       </>
     );
@@ -2159,7 +2159,7 @@ export function PapelariaCorelPanel({
         )}
         <div className="flex flex-1 items-center justify-center rounded-lg border border-sagra-danger/30 bg-red-50 p-6 text-center text-sm text-sagra-danger">
         <div>
-          <p className="font-semibold">Erro ao carregar contexto da OS.</p>
+          <p className="font-semibold">Erro ao carregar contexto da SP.</p>
           <p className="mt-2 text-xs text-red-700/90">{detail}</p>
           <button
             type="button"
@@ -2210,7 +2210,7 @@ export function PapelariaCorelPanel({
       <section className="shrink-0 rounded-lg border border-sagra-border bg-white px-4 py-3 shadow-sm">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs">
           <span className="font-bold text-secondary-blue">
-            OS {ctx.os.nro}/{ctx.os.ano}
+            SP {ctx.os.nro}/{ctx.os.ano}
           </span>
           {ctx.os.produto && (
             <span>
@@ -2320,13 +2320,13 @@ export function PapelariaCorelPanel({
                   </div>
                   <div className="p-2">
                     <div
-                      aria-label="Observações da OS"
+                      aria-label="Observações da SP"
                       className="w-full whitespace-pre-wrap break-words rounded border border-sagra-border bg-slate-50 px-2 py-1 text-xs leading-relaxed text-neutral-800"
                     >
                       {(contextQuery.data?.os.observ ?? "").trim() ? (
                         contextQuery.data?.os.observ
                       ) : (
-                        <span className="text-neutral-400">Sem observações na OS</span>
+                        <span className="text-neutral-400">Sem observações na SP</span>
                       )}
                     </div>
                   </div>
@@ -2407,7 +2407,7 @@ export function PapelariaCorelPanel({
                         {corelEditMode ? (
                           <p className="mt-3 text-[10px] leading-relaxed text-neutral-600">
                             Após editar no CorelDRAW e exportar o PDF de prova na pasta Sefoc,
-                            use Finalizar no cabeçalho da OS para montar a visualização e aprovar.
+                            use Finalizar no cabeçalho da SP para montar a visualização e aprovar.
                           </p>
                         ) : null}
                       </>
@@ -2468,7 +2468,7 @@ export function PapelariaCorelPanel({
                   {corelEditMode ? (
                     <p className="mt-3 text-[10px] leading-relaxed text-neutral-600">
                       Após editar no CorelDRAW e exportar o PDF de prova na pasta Sefoc,
-                      use Finalizar no cabeçalho da OS para montar a visualização e aprovar.
+                      use Finalizar no cabeçalho da SP para montar a visualização e aprovar.
                     </p>
                   ) : null}
                 </div>
@@ -2481,13 +2481,13 @@ export function PapelariaCorelPanel({
                   Observações
                 </label>
                 <div
-                  aria-label="Observações da OS"
+                  aria-label="Observações da SP"
                   className="w-full whitespace-pre-wrap break-words rounded border border-sagra-border bg-slate-50 px-2 py-1 text-xs leading-relaxed text-neutral-800"
                 >
                   {(contextQuery.data?.os.observ ?? "").trim() ? (
                     contextQuery.data?.os.observ
                   ) : (
-                    <span className="text-neutral-400">Sem observações na OS</span>
+                    <span className="text-neutral-400">Sem observações na SP</span>
                   )}
                 </div>
               </div>
@@ -2712,7 +2712,7 @@ export function PapelariaCorelPanel({
         onClose={() => {
           setFolderGateAction(null);
           setFormError(
-            "A pasta da OS é necessária para criar o arquivo de papelaria. Criação cancelada.",
+            "A pasta da SP é necessária para criar o arquivo de papelaria. Criação cancelada.",
           );
         }}
         onFolderReady={() => {

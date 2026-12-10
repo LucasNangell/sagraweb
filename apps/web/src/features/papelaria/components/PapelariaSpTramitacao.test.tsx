@@ -76,17 +76,20 @@ vi.mock("@/features/os/components/OsAndamentoEditor", () => ({
   OsAndamentoEditor: ({
     historyRow,
     compact,
+    ocultarDataPonto,
     presentation,
     extraActions,
   }: {
     historyRow: { Observaçao?: string | null } | null;
     compact?: boolean;
+    ocultarDataPonto?: boolean;
     presentation?: string;
     extraActions?: React.ReactNode;
   }) => (
     <div
       data-testid="papelaria-sp-andamento-editor"
       data-compact={compact ? "true" : "false"}
+      data-ocultar-data-ponto={ocultarDataPonto ? "true" : "false"}
       data-presentation={presentation ?? ""}
     >
       <span data-testid="papelaria-sp-obs-6100">
@@ -128,7 +131,7 @@ describe("PapelariaSpTramitacao layout fixo", () => {
     mocks.situacao = "Aguard. Juntada";
     mocks.history.mockResolvedValue([{ CodStatus: "2", SituacaoLink: "Aguard. Juntada" }]);
     renderTramitacao(searchRow, "/digital.pdf", "/offset.pdf");
-    fireEvent.click(screen.getByRole("button", { name: "Gravação" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enviar p/ Gravação" }));
     await waitFor(() => expect(mocks.add).toHaveBeenCalledWith(expect.objectContaining({
       situacao: "Saída p/", setor: "Gravação", obs: "A4", usuario: "918713",
     })));
@@ -138,33 +141,33 @@ describe("PapelariaSpTramitacao layout fixo", () => {
   it("mostra Gravação quando o PDF Offset aparece", () => {
     mocks.situacao = "Aguard. Juntada";
     const { rerender } = renderTramitacao(searchRow, "/digital.pdf");
-    expect(screen.queryByRole("button", { name: "Gravação" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enviar p/ Gravação" })).not.toBeInTheDocument();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     rerender(
       <QueryClientProvider client={client}>
         <PapelariaSpTramitacao row={searchRow} imposicaoPdfUrl="/digital.pdf" imposicaoOffsetPdfUrl="/offset.pdf" />
       </QueryClientProvider>,
     );
-    expect(screen.getByRole("button", { name: "Gravação" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Enviar p/ Gravação" })).toBeInTheDocument();
   });
 
   it("não mostra Gravação se houver apenas PDF Digital", () => {
     mocks.situacao = "Aguard. Juntada";
     renderTramitacao(searchRow, "/digital.pdf");
-    expect(screen.queryByRole("button", { name: "Gravação" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enviar p/ Gravação" })).not.toBeInTheDocument();
   });
 
   it("não envia para Gravação se a situação tiver mudado", async () => {
     mocks.situacao = "Aguard. Juntada";
     renderTramitacao(searchRow, undefined, "/offset.pdf");
-    fireEvent.click(screen.getByRole("button", { name: "Gravação" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enviar p/ Gravação" }));
     await waitFor(() => expect(mocks.history).toHaveBeenCalled());
     expect(mocks.add).not.toHaveBeenCalled();
   });
   it("envia para SIELT com o formato do PDF exibido", async () => {
     mocks.add.mockClear();
     renderTramitacao(searchRow, "/imposicao.pdf");
-    fireEvent.click(screen.getByRole("button", { name: "SIELT" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enviar p/ SIELT" }));
     await waitFor(() => expect(mocks.add).toHaveBeenCalledWith(expect.objectContaining({
       situacao: "Saída p/", setor: "SIELT", obs: "A4", usuario: "918713",
     })));
@@ -174,7 +177,7 @@ describe("PapelariaSpTramitacao layout fixo", () => {
     mocks.add.mockClear();
     mocks.size = { width: 450 * 72 / 25.4, height: 328 * 72 / 25.4 };
     renderTramitacao(searchRow, "/imposicao.pdf");
-    fireEvent.click(screen.getByRole("button", { name: "SIELT" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enviar p/ SIELT" }));
     await waitFor(() => expect(mocks.add).toHaveBeenCalledWith(expect.objectContaining({ obs: "450x328mm" })));
     mocks.size = { width: 595.2756, height: 841.8898 };
   });
@@ -183,14 +186,14 @@ describe("PapelariaSpTramitacao layout fixo", () => {
     mocks.add.mockClear();
     mocks.history.mockResolvedValueOnce([{ CodStatus: "3", SituacaoLink: "Recebido" }]);
     renderTramitacao(searchRow, "/imposicao.pdf");
-    fireEvent.click(screen.getByRole("button", { name: "SIELT" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enviar p/ SIELT" }));
     await waitFor(() => expect(mocks.history).toHaveBeenCalled());
     expect(mocks.add).not.toHaveBeenCalled();
   });
 
   it("oculta o botão quando não há PDF de imposição", () => {
     renderTramitacao();
-    expect(screen.queryByRole("button", { name: "SIELT" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enviar p/ SIELT" })).not.toBeInTheDocument();
   });
   it("mostra placeholder sem SP selecionada", () => {
     renderTramitacao(null);
@@ -199,22 +202,23 @@ describe("PapelariaSpTramitacao layout fixo", () => {
     );
   });
 
-  it("lista só Situação e Setor e mostra campos no editor compacto", () => {
+  it("lista Situação, Setor e Data; editor sem Data e Ponto", () => {
     renderTramitacao();
     expect(screen.getByTestId("papelaria-sp-tramitacao-6100")).toBeInTheDocument();
 
     const headers = screen.getAllByRole("columnheader").map((el) => el.textContent);
-    expect(headers).toEqual(["Situação", "Setor"]);
+    expect(headers).toEqual(["Situação", "Setor", "Data"]);
 
     const lastRow = screen.getByTestId("papelaria-sp-andamento-6100-2");
     expect(lastRow).toHaveTextContent("Em execução");
     expect(lastRow).toHaveTextContent("SEFOC");
-    expect(lastRow).not.toHaveTextContent("18/11/2026");
+    expect(lastRow).toHaveTextContent("18/11/2026");
     expect(lastRow).not.toHaveTextContent("918713");
 
     const editor = screen.getByTestId("papelaria-sp-andamento-editor");
     expect(editor).toHaveAttribute("data-compact", "true");
     expect(editor).toHaveAttribute("data-presentation", "panel");
+    expect(editor).toHaveAttribute("data-ocultar-data-ponto", "true");
     expect(screen.getByTestId("papelaria-sp-obs-6100")).toHaveTextContent(
       "Aguardando prova",
     );

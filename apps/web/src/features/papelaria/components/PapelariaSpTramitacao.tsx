@@ -1,5 +1,6 @@
 import { cn } from "@sagra/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Send } from "lucide-react";
 
 import { useOsHistory, useOsHistoryMutations } from "@/api/hooks/useOsHistory";
 import { fetchOsHistory } from "@/api/os";
@@ -9,6 +10,7 @@ import { OsAndamentoEditor } from "@/features/os/components/OsAndamentoEditor";
 import { useOsEditLock } from "@/features/os/hooks/useOsEditLock";
 import { dedupeOsHistoryRows } from "@/features/os/osHistoryUtils";
 import type { OsHistoryRow, OsSearchRow } from "@/features/os/types";
+import { formatDateBr } from "@/lib/format";
 
 type Props = {
   row: OsSearchRow | null;
@@ -178,13 +180,19 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
                   >
                     Setor
                   </th>
+                  <th
+                    className="overflow-hidden px-1.5 py-1.5 text-left font-semibold"
+                    style={{ width: "5.25rem" }}
+                  >
+                    Data
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
                     <td
-                      colSpan={2}
+                      colSpan={3}
                       className="px-2 py-4 text-center text-neutral-500"
                     >
                       Carregando andamentos…
@@ -193,7 +201,7 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
                 ) : rows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={2}
+                      colSpan={3}
                       className="px-2 py-4 text-center text-neutral-500"
                     >
                       Nenhum andamento.
@@ -236,6 +244,13 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
                             {item.SetorLink ?? "—"}
                           </span>
                         </td>
+                        <td
+                          className="overflow-hidden whitespace-nowrap px-1.5 py-1 tabular-nums text-neutral-600"
+                          style={{ width: "5.25rem" }}
+                          data-testid={`papelaria-sp-andamento-data-${item.CodStatus}`}
+                        >
+                          {formatDateBr(item.Data) || "—"}
+                        </td>
                       </tr>
                     );
                   })
@@ -251,10 +266,12 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
             onEditingChange={setEditing}
             extraActions={setorDestino && pdfDestino ? (
               <button type="button" onClick={() => void enviar()} disabled={sending || lock.acquiring || !ponto} className="sagra-btn sagra-btn--update sagra-btn--sm">
-                {sending ? "Enviando…" : setorDestino}
+                <Send className="size-3.5" aria-hidden />
+                {sending ? "Enviando…" : `Enviar p/ ${setorDestino}`}
               </button>
             ) : null}
             compact
+            ocultarDataPonto
             presentation="panel"
           />
         </div>

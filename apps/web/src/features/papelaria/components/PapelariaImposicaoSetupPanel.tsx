@@ -107,7 +107,7 @@ export function PapelariaImposicaoSetupPanel({
 
   const avisoMaquina =
     variante && maquina && varianteMaquina && variante !== varianteMaquina
-      ? `Atenção: esta OS está definida para a máquina ${maquina}, que é ${rotuloVariante(varianteMaquina)}. ` +
+      ? `Atenção: esta SP está definida para a máquina ${maquina}, que é ${rotuloVariante(varianteMaquina)}. ` +
         (disponiveis.includes(varianteMaquina)
           ? `Você selecionou a imposição ${rotuloVariante(variante)}.`
           : `Não há imposição ${rotuloVariante(varianteMaquina)} configurada para este produto; ` +
@@ -322,7 +322,7 @@ export function PapelariaImposicaoSetupPanel({
             className="self-center text-[11px] text-slate-500"
             data-testid="imposicao-setup-maquina"
           >
-            Máquina da OS: <strong className="text-slate-700">{maquina}</strong>
+            Máquina da SP: <strong className="text-slate-700">{maquina}</strong>
             {varianteMaquina ? ` (${rotuloVariante(varianteMaquina)})` : ""}
           </span>
         ) : null}

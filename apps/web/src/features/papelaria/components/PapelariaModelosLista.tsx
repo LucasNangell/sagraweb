@@ -170,7 +170,7 @@ export function PapelariaModelosLista({
   if (modelos.length === 0 && !cardRepeticao) {
     return (
       <p className="p-4 text-center text-xs text-neutral-500">
-        Importe a planilha de modelos ou verifique o produto da OS.
+        Importe a planilha de modelos ou verifique o produto da SP.
       </p>
     );
   }

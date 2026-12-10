@@ -156,6 +156,8 @@ export type OsAndamentoEditorProps = {
   onSelectedHistoryRowsChange?: (rows: OsHistoryRow[]) => void;
   onSelectedSubHistoryRowsChange?: (rows: SubOsHistoryRow[]) => void;
   compact?: boolean;
+  /** Papelaria: data já aparece na lista e o ponto é o do usuário logado. */
+  ocultarDataPonto?: boolean;
   /** `panel` mostra o formulário sempre. `inline` só ao criar ou editar. */
   presentation?: "panel" | "inline";
   extraActions?: ReactNode;
@@ -182,6 +184,7 @@ export function OsAndamentoEditor({
   onSelectedHistoryRowsChange,
   onSelectedSubHistoryRowsChange,
   compact = false,
+  ocultarDataPonto = false,
   presentation = "panel",
   extraActions,
   onEditingChange,
@@ -984,7 +987,7 @@ export function OsAndamentoEditor({
                     ))}
                   </select>
                 </label>
-                {compact ? (
+                {compact && !ocultarDataPonto ? (
                   <label className="min-w-0 text-xs" data-testid={homeTestIds.osHistoryData}>
                     <span className="font-semibold text-neutral-600">Data</span>
                     <input
@@ -996,6 +999,7 @@ export function OsAndamentoEditor({
                     />
                   </label>
                 ) : null}
+                {ocultarDataPonto ? null : (
                 <label
                   className={cn(
                     "min-w-0 text-xs",
@@ -1015,6 +1019,7 @@ export function OsAndamentoEditor({
                     className="mt-0.5 h-8 w-full rounded border border-sagra-border bg-white px-2 text-xs disabled:bg-slate-50"
                   />
                 </label>
+                )}
               </div>
 
               {SHOW_COMPONENTE_ESPECIFICO &&

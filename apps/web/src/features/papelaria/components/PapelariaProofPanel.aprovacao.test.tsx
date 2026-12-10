@@ -92,3 +92,51 @@ describe("PapelariaProofPanel — «Criar prova» flutuante", () => {
     expect(screen.queryByTestId("papelaria-criar-prova-flutuante")).not.toBeInTheDocument();
   });
 });
+
+function renderComJob(job: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <PapelariaProofPanel
+        activeJob={job as never}
+        isJobGenerating={false}
+        produto="Ct Visita"
+        previa={null}
+        selectedModelId={null}
+        modelLoading={false}
+        viewMode="prova"
+        onViewModeChange={() => {}}
+        {...(extra as object)}
+      />
+    </QueryClientProvider>,
+  );
+}
+
+describe("PapelariaProofPanel — textos da revisão e do erro", () => {
+  it("revisão pendente: «Aprovar prova…» e «Descartar PDF», com a consequência escrita", () => {
+    const onApproveProva = vi.fn();
+    const onDiscardProva = vi.fn();
+    renderComJob(
+      { id: 42, status: "completed", prova_revisao: "pending", tem_arquivo_pdf: true, arquivo_pdf: "x.pdf" },
+      { onApproveProva, onDiscardProva },
+    );
+    expect(screen.getByText(/cria a pendência de e-mail em SEFOC/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "OK" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Aprovar prova/ }));
+    expect(onApproveProva).toHaveBeenCalledWith(42);
+    fireEvent.click(screen.getByRole("button", { name: "Descartar PDF" }));
+    expect(onDiscardProva).toHaveBeenCalledWith(42);
+  });
+
+  it("falha na geração: mensagem em pt-BR, tentar de novo e detalhe técnico recolhido", () => {
+    const onClick = vi.fn();
+    renderComJob(
+      { id: 7, status: "failed", erro: "COM 0x800706BA: RPC server unavailable" },
+      { criarProva: { onClick, disabled: false, pending: false } },
+    );
+    expect(screen.getByText(/A prova não foi gerada/)).toBeInTheDocument();
+    expect(screen.getByTestId("papelaria-generation-error-detail").closest("details")).not.toHaveAttribute("open");
+    fireEvent.click(screen.getByTestId("papelaria-generation-retry"));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});

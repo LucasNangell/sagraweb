@@ -298,7 +298,7 @@ export function PapelariaImposicaoVarianteDialog({
               onClick={() => onConfirm({ variante: escolhida, juntada_os: membros })}
             >
               {submitting ? <Loader2 className="size-3.5 animate-spin" /> : null}
-              {membros.length ? `Gerar imposição com ${membros.length + 1} OSs` : "Gerar imposição só desta OS"}
+              {membros.length ? `Gerar imposição com ${membros.length + 1} OSs` : "Gerar imposição só desta SP"}
             </button>
           ) : null}
         </footer>

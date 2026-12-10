@@ -87,7 +87,6 @@ import type { ExtraEditorMeta } from "./PapelariaTextoEditor";
 import { PapelariaCamposCliente } from "./PapelariaCamposCliente";
 import { PapelariaModelosLista, resumoListaModelos } from "./PapelariaModelosLista";
 import { PapelariaProofPanel } from "./PapelariaProofPanel";
-import { PapelariaSpActionBar } from "./PapelariaSpActionBar";
 import { PapelariaSpPrimaryActions } from "./PapelariaSpPrimaryActions";
 import {
   estiloInicial,
@@ -2216,71 +2215,44 @@ export function PapelariaCorelPanel({
 
   return (
     <div className="flex min-h-min flex-1 flex-col gap-3 md:min-h-0 md:overflow-hidden">
-      <section className="shrink-0 rounded-lg border border-sagra-border bg-white px-4 py-3 shadow-sm">
-        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs">
-          <span className="font-bold text-secondary-blue">
-            SP {ctx.os.nro}/{ctx.os.ano}
-          </span>
-          {ctx.os.produto && (
-            <span>
-              Produto: <strong>{ctx.os.produto}</strong>
-            </span>
+      {corelEditMode || ctx.warnings.length > 0 || provaTravada ? (
+        <section
+          className="flex shrink-0 flex-col gap-2 rounded-lg border border-sagra-border bg-white px-3 py-2 shadow-sm"
+          aria-label="Situação da SP"
+        >
+          <PapelariaSpPrimaryActions
+            corelEditMode={corelEditMode}
+            disabled={
+              !selectedModelId ||
+              modelDetailQuery.isLoading ||
+              folderCheckPending ||
+              abrirCorelMutation.isPending ||
+              isJobGenerating
+            }
+            finalizarPending={finalizeCorelMutation.isPending}
+            onFinalizarCorel={handleFinalizarCorel}
+          />
+          {ctx.warnings.length > 0 && (
+            <ul className="space-y-1 text-xs text-amber-700">
+              {ctx.warnings.map((w) => (
+                <li key={w} className="flex items-start gap-1">
+                  <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden />
+                  {w}
+                </li>
+              ))}
+            </ul>
           )}
-          {ctx.os.titulo && <span>Título: {ctx.os.titulo}</span>}
-          {ctx.os.solicitante && <span>Solicitante: {ctx.os.solicitante}</span>}
-          {ctx.os.cores && <span>Cores: {ctx.os.cores}</span>}
-          {ctx.os.frente_verso && <span>F/V: {ctx.os.frente_verso}</span>}
-        </div>
-        <PapelariaSpPrimaryActions
-          produto={produtoOs}
-          corelEditMode={corelEditMode}
-          disabled={
-            !selectedModelId ||
-            modelDetailQuery.isLoading ||
-            folderCheckPending ||
-            abrirCorelMutation.isPending ||
-            isJobGenerating
-          }
-          digitalPending={createDigitalJobMutation.isPending}
-          finalizarPending={finalizeCorelMutation.isPending}
-          onTimbradoDigital={handleTimbradoA4Digital}
-          onFinalizarCorel={handleFinalizarCorel}
-        />
-        <PapelariaSpActionBar
-          produto={produtoOs}
-          producaoDisabled={
-            folderCheckPending || abrirCorelMutation.isPending || isJobGenerating
-          }
-          onAction={(action) => {
-            const h = spMenuHandlersRef.current;
-            if (action === "abrir-pasta") h.handleAbrirPasta();
-            else if (action === "gerar-corel") h.handleGerarCorel();
-            else if (action === "abrir-corel") h.handleAbrirCorel();
-            else if (action === "imposicao") h.handleImposicao();
-            else if (action === "print-ficha")
-              window.dispatchEvent(new CustomEvent("sagra:os-print-ficha"));
-          }}
-        />
-        {ctx.warnings.length > 0 && (
-          <ul className="mt-2 space-y-1 text-xs text-amber-700">
-            {ctx.warnings.map((w) => (
-              <li key={w} className="flex items-start gap-1">
-                <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden />
-                {w}
-              </li>
-            ))}
-          </ul>
-        )}
-        {provaTravada ? (
-          <p
-            className="mt-2 flex items-center gap-1.5 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800"
-            data-testid="papelaria-prova-travada"
-          >
-            <Lock className="size-3 shrink-0" aria-hidden />
-            Prova aprovada pelo cliente — sem novas alterações.
-          </p>
-        ) : null}
-      </section>
+          {provaTravada ? (
+            <p
+              className="flex items-center gap-1.5 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800"
+              data-testid="papelaria-prova-travada"
+            >
+              <Lock className="size-3 shrink-0" aria-hidden />
+              Prova aprovada pelo cliente — sem novas alterações.
+            </p>
+          ) : null}
+        </section>
+      ) : null}
 
       {formHost || dockForm ? null : (
       <div

@@ -1,4 +1,7 @@
-import { apiUrl } from "@/lib/api";
+import { apiFetch, apiUrl } from "@/lib/api";
+
+export const CLIENT_PT_UPLOAD_MAX_BYTES = 500 * 1024 * 1024;
+export const CLIENT_PT_UPLOAD_MAX_FILES = 20;
 
 export interface ClientAnalysisItem {
   uniqueId: number;
@@ -97,9 +100,11 @@ export async function clientDesconsiderarItem(body: {
   ponto: string;
   os_id: number;
   ano: number;
-}): Promise<{ moved?: boolean }> {
-  return clientApiFetch("/client/desconsiderar-item", {
+  token: string;
+}): Promise<{ moved?: boolean; portalComplete?: boolean }> {
+  return apiFetch("/client/desconsiderar-item", {
     method: "POST",
+    credentials: "omit",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -160,7 +165,7 @@ export async function clientUploadFilesViaGdrive(params: {
   componente: string;
   files: File[];
 }): Promise<ClientUploadResult> {
-  const session = await clientApiFetch<{
+  const session = await apiFetch<{
     uploads: Array<{
       name: string;
       staging_name: string;
@@ -169,6 +174,7 @@ export async function clientUploadFilesViaGdrive(params: {
     }>;
   }>("/client/upload-session", {
     method: "POST",
+    credentials: "omit",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       os_id: params.osId,
@@ -200,8 +206,9 @@ export async function clientUploadFilesViaGdrive(params: {
     completed.push({ name: slot.name, drive_file_id: driveId });
   }
 
-  return clientApiFetch<ClientUploadResult>("/client/upload-complete", {
+  return apiFetch<ClientUploadResult>("/client/upload-complete", {
     method: "POST",
+    credentials: "omit",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       os_id: params.osId,
@@ -215,21 +222,18 @@ export async function clientUploadFilesViaGdrive(params: {
 }
 
 export async function clientUploadFiles(form: FormData): Promise<ClientUploadResult> {
-  const res = await fetch(apiUrl("/client/upload-files"), {
-    method: "POST",
-    body: form,
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => res.statusText);
-    try {
-      const data = JSON.parse(text) as { detail?: string };
-      if (typeof data.detail === "string") throw new Error(data.detail);
-    } catch (e) {
-      if (e instanceof Error && !e.message.startsWith("API ")) throw e;
+  try {
+    return await apiFetch<ClientUploadResult>("/client/upload-files", {
+      method: "POST",
+      credentials: "omit",
+      body: form,
+    });
+  } catch (err) {
+    if (typeof err === "object" && err && "status" in err && err.status === 413) {
+      throw new Error("O limite de envio é de 500 MiB por vez.");
     }
-    throw new Error(`API ${res.status}: ${text}`);
+    throw err;
   }
-  return res.json() as Promise<ClientUploadResult>;
 }
 
 /** Upload do portal: Drive direto (sem banda zrok) ou multipart legado. */
@@ -243,11 +247,7 @@ export async function clientUploadFilesSmart(params: {
 }): Promise<ClientUploadResult> {
   const mode = await fetchClientUploadMode();
   if (mode === "gdrive") {
-    try {
-      return await clientUploadFilesViaGdrive(params);
-    } catch (err) {
-      console.warn("Upload Drive falhou; tentando envio direto ao servidor:", err);
-    }
+    return clientUploadFilesViaGdrive(params);
   }
   const fd = new FormData();
   fd.append("os_id", String(params.osId));

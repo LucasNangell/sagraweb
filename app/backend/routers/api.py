@@ -851,6 +851,12 @@ def startup_init():
         logger.error("Erro ao migrar system_catalog no startup: %s", exc)
 
     try:
+        from services.portal_pt_uploads import ensure_portal_pt_upload_schema
+        ensure_portal_pt_upload_schema()
+    except Exception as exc:
+        logger.error("Erro ao garantir schema de upload do portal PT: %s", exc)
+
+    try:
         from os_sub_os_schema import ensure_os_sub_os_schema
         ensure_os_sub_os_schema()
     except Exception as exc:

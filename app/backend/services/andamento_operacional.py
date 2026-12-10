@@ -168,6 +168,7 @@ def insert_andamento_as_ultimo(
     setor: str,
     obs: str,
     ponto: str,
+    conferencia_original: bool = False,
 ) -> str:
     """
     Insere andamento como único UltimoStatus=1 da OS (padrão POST /os/.../history).
@@ -175,7 +176,9 @@ def insert_andamento_as_ultimo(
     """
     from services.os_maquina_obrigatoria_service import validate_maquina_saida_sefoc
 
-    validate_maquina_saida_sefoc(cursor, nro, ano, situacao, setor)
+    # O retorno de um original corrigido ao SEFOC encaminha o arquivo para conferência.
+    if not conferencia_original:
+        validate_maquina_saida_sefoc(cursor, nro, ano, situacao, setor)
     cursor.execute(
         """
         UPDATE tabAndamento SET UltimoStatus = 0

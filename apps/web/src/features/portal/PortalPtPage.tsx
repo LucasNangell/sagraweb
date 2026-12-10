@@ -21,6 +21,8 @@ import {
   type ClientAnalysisItem,
   clientDesconsiderarItem,
   clientUploadFilesSmart,
+  CLIENT_PT_UPLOAD_MAX_BYTES,
+  CLIENT_PT_UPLOAD_MAX_FILES,
   fetchClientAnalysis,
 } from "@/api/client-portal";
 import { queryKeys } from "@/api/query-keys";
@@ -145,9 +147,11 @@ export function PortalPtPage({ token, osId, ano, embedded, onBack }: PortalPtPag
     onSuccess: (data) => {
       setErrorMsg(null);
       setSuccessMsg(
-        data.moved
-          ? "Item desconsiderado. Todos os itens foram tratados — OS em execução."
-          : "Item desconsiderado com sucesso.",
+        data.portalComplete
+          ? null
+          : data.moved
+            ? "Item desconsiderado. Todos os itens foram tratados — OS em execução."
+            : "Item desconsiderado com sucesso.",
       );
       invalidate();
     },
@@ -234,6 +238,7 @@ export function PortalPtPage({ token, osId, ano, embedded, onBack }: PortalPtPag
       ponto: clientPonto.trim(),
       os_id: osId,
       ano,
+      token,
     });
   };
 
@@ -260,6 +265,18 @@ export function PortalPtPage({ token, osId, ano, embedded, onBack }: PortalPtPag
       return;
     }
 
+    if (fileList.some((file) => !file.name.toLowerCase().endsWith(".pdf"))) {
+      setErrorMsg("Envie somente arquivos PDF de impressão.");
+      return;
+    }
+    if (fileList.length > CLIENT_PT_UPLOAD_MAX_FILES) {
+      setErrorMsg("Envie no máximo 20 PDFs por vez.");
+      return;
+    }
+    if (fileList.reduce((total, file) => total + file.size, 0) > CLIENT_PT_UPLOAD_MAX_BYTES) {
+      setErrorMsg("O limite de envio é de 500 MiB por vez.");
+      return;
+    }
     uploadMutation.mutate({
       osId,
       ano,
@@ -474,7 +491,7 @@ export function PortalPtPage({ token, osId, ano, embedded, onBack }: PortalPtPag
         ref={fileInputRef}
         type="file"
         className="hidden"
-        accept=".pdf,.jpg,.jpeg,.png"
+        accept=".pdf,application/pdf"
         multiple
         disabled={isPortalLocked}
         onChange={handleFileSelected}

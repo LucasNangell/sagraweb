@@ -123,7 +123,7 @@ def _resolve_original_folder(ano: int, os_id: int, versao_label: str) -> str:
     if not target or not os.path.isdir(target):
         raise HTTPException(status_code=404, detail="Pasta da OS não encontrada.")
     try:
-        return _resolve_original_folder_path(target, versao_label)
+        return _resolve_original_folder_path(target, versao_label, os_id=os_id, ano=ano)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

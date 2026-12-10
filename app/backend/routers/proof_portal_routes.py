@@ -1154,7 +1154,7 @@ def _resolve_proof_original_upload_dir(ano: int, os_id: int, versao: str) -> tup
     ver = str(versao or "1").strip() or "1"
     if _list_original_folders(target_os_dir):
         try:
-            folder_path = _resolve_original_folder_path(target_os_dir, f"v{ver}")
+            folder_path = _resolve_original_folder_path(target_os_dir, f"v{ver}", os_id=os_id, ano=ano)
             return folder_path, os.path.basename(folder_path)
         except ValueError:
             pass

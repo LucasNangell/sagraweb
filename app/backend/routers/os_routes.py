@@ -3422,11 +3422,14 @@ def get_os_versions(ano: int, id: int):
             
             logger.info(f"DEBUG VERSIONS: Pastas consideradas versoes: {original_folders}")
             
-            for idx, folder_name in enumerate(original_folders):
+            from services.portal_pt_uploads import number_original_folders, registered_revisions
+
+            registered = registered_revisions(id, ano) if original_folders else {}
+            for revision, folder_name in number_original_folders(original_folders, registered).items():
                 versions.append(
                     OsVersionItem(
-                        version=idx + 1,
-                        label=f"v{idx + 1} ({folder_name})",
+                        version=revision,
+                        label=f"v{revision} ({folder_name})",
                         path=os.path.join(os_folder, folder_name),
                     )
                 )

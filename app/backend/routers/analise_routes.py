@@ -11,6 +11,8 @@ import secrets
 import string
 from fastapi import UploadFile, File, Form
 import shutil
+import tempfile
+from pathlib import Path
 import json
 import glob
 from .andamento_helpers import format_andamento_obs, format_ponto
@@ -22,6 +24,20 @@ from fastapi.responses import StreamingResponse
 from fpdf import FPDF
 import io
 import re
+
+from services import portal_pt_uploads
+from services.portal_pt_pdf import (
+    MAX_FILES,
+    MAX_UPLOAD_BYTES,
+    InvalidPrintPdf,
+    PrintPdfTooLarge,
+    PrintPdfValidationUnavailable,
+    check_size,
+    copy_local_pdf,
+    pdf_filename,
+    sha256_pdf,
+    validate_local_pdf,
+)
 
 # Body models para requisições
 class FinalizeAnalysisRequest(BaseModel):
@@ -71,7 +87,9 @@ def _list_original_folders(target_os_dir: str) -> List[str]:
     )
 
 
-def _resolve_original_folder_path(target_os_dir: str, versao_label: str) -> str:
+def _resolve_original_folder_path(
+    target_os_dir: str, versao_label: str, *, os_id: int | None = None, ano: int | None = None
+) -> str:
     """Pasta Original vN correspondente à versão registrada na análise."""
     if not target_os_dir or not os.path.isdir(target_os_dir):
         raise ValueError("Pasta da OS não encontrada.")
@@ -83,6 +101,8 @@ def _resolve_original_folder_path(target_os_dir: str, versao_label: str) -> str:
     if len(original_folders) == 1:
         return os.path.join(target_os_dir, original_folders[0])
 
+    registered = portal_pt_uploads.registered_revisions(os_id, ano) if os_id is not None and ano is not None else {}
+    versions = portal_pt_uploads.number_original_folders(original_folders, registered)
     label = (versao_label or "").strip()
     if not label:
         raise ValueError(
@@ -102,16 +122,16 @@ def _resolve_original_folder_path(target_os_dir: str, versao_label: str) -> str:
 
     if label.isdigit():
         idx = int(label)
-        if 1 <= idx <= len(original_folders):
-            return os.path.join(target_os_dir, original_folders[idx - 1])
+        if idx in versions:
+            return os.path.join(target_os_dir, versions[idx])
 
     ver_match = re.search(r"v\s*(\d+)", label, re.IGNORECASE)
     if ver_match:
         idx = int(ver_match.group(1))
-        if 1 <= idx <= len(original_folders):
-            return os.path.join(target_os_dir, original_folders[idx - 1])
+        if idx in versions:
+            return os.path.join(target_os_dir, versions[idx])
 
-    disponiveis = ", ".join(f"v{i + 1} ({nome})" for i, nome in enumerate(original_folders))
+    disponiveis = ", ".join(f"v{i} ({nome})" for i, nome in versions.items())
     raise ValueError(
         f"Não foi possível identificar a pasta Original para a versão '{label}'. "
         f"Versões disponíveis: {disponiveis}."
@@ -152,174 +172,6 @@ def _original_folder_name_for_version(version_index: int) -> str:
     if version_index <= 1:
         return "Original"
     return f"Original V{version_index}"
-
-
-def _ensure_next_original_upload_folder(
-    target_os_dir: str,
-    versao_label: str,
-) -> tuple[str, str]:
-    """
-    Cria pasta Original da próxima revisão (ex.: cliente na v4 → Original V5).
-    Retorna (caminho_absoluto, nome_da_pasta).
-    """
-    final_dir, folder_name, _ = _resolve_client_portal_upload_folder(
-        target_os_dir, versao_label, portal_session_active=False
-    )
-    return final_dir, folder_name
-
-
-_PORTAL_UPLOAD_MANIFEST = ".portal_upload_manifest.json"
-
-
-def _portal_manifest_path(upload_dir: str) -> str:
-    return os.path.join(upload_dir, _PORTAL_UPLOAD_MANIFEST)
-
-
-def _read_portal_upload_manifest(upload_dir: str) -> Optional[dict]:
-    path = _portal_manifest_path(upload_dir)
-    if not os.path.isfile(path):
-        return None
-    try:
-        with open(path, encoding="utf-8") as handle:
-            data = json.load(handle)
-        return data if isinstance(data, dict) else None
-    except Exception as exc:
-        logger.warning("Manifesto de upload do portal inválido em %s: %s", upload_dir, exc)
-        return None
-
-
-def _write_portal_upload_manifest(upload_dir: str, manifest: dict) -> None:
-    path = _portal_manifest_path(upload_dir)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(manifest, handle, ensure_ascii=False, indent=2)
-
-
-def _remove_portal_upload_manifest(upload_dir: str) -> None:
-    path = _portal_manifest_path(upload_dir)
-    if os.path.isfile(path):
-        try:
-            os.remove(path)
-        except OSError as exc:
-            logger.warning("Não foi possível remover manifesto do portal: %s", exc)
-
-
-def _portal_obs_display_label(componente_grupo: str) -> str:
-    """Rótulo exibido no andamento (Capa / Miolo / Arq. Único)."""
-    label = (componente_grupo or "").strip()
-    lower = label.lower()
-    if lower == "capa":
-        return "Capa"
-    if lower == "miolo":
-        return "Miolo"
-    if lower in ("arq. único", "arq. unico", "encarte"):
-        return "Arq. Único"
-    if label in ("Capa", "Miolo", "Arq. Único"):
-        return label
-    return "Arq. Único"
-
-
-def _portal_obs_label_to_grupo(obs_label: str) -> str:
-    if obs_label == "Capa":
-        return "Capa"
-    if obs_label == "Miolo":
-        return "Miolo"
-    if obs_label == "Arq. Único":
-        return "Arq. Único"
-    return obs_label.strip() or "Outros"
-
-
-def _build_portal_execution_obs(manifest: dict) -> str:
-    """Texto único do andamento Em Execução após conclusão do portal."""
-    components = manifest.get("components") if isinstance(manifest.get("components"), dict) else {}
-    version_index = int(manifest.get("version_index") or 0)
-    lines = ["Novos arquivos enviados pelo cliente:"]
-
-    ordered_labels = ("Capa", "Miolo", "Arq. Único")
-    emitted: set[str] = set()
-    for obs_label in ordered_labels:
-        for grupo_key, filenames in components.items():
-            if _portal_obs_display_label(grupo_key) != obs_label:
-                continue
-            names = [str(n).strip() for n in (filenames or []) if str(n).strip()]
-            if not names:
-                continue
-            lines.append(f"{obs_label}: {', '.join(names)}")
-            emitted.add(obs_label)
-            break
-
-    for grupo_key, filenames in components.items():
-        obs_label = _portal_obs_display_label(grupo_key)
-        if obs_label in emitted or obs_label in ordered_labels:
-            continue
-        names = [str(n).strip() for n in (filenames or []) if str(n).strip()]
-        if names:
-            lines.append(f"{obs_label}: {', '.join(names)}")
-
-    lines.append("")
-    lines.append(f"Analisar v{version_index}" if version_index else "Analisar v?")
-    return "\n".join(lines)
-
-
-def _resolve_client_portal_upload_folder(
-    target_os_dir: str,
-    versao_label: str,
-    *,
-    portal_session_active: bool,
-) -> tuple[str, str, int]:
-    """
-    Pasta Original da próxima revisão para upload do portal.
-    Com sessão ativa (token válido), reutiliza a pasta já aberta (capa + miolo na mesma versão).
-    Retorna (caminho_absoluto, nome_da_pasta, índice_da_versão_destino).
-    """
-    if not target_os_dir or not os.path.isdir(target_os_dir):
-        raise ValueError("Pasta da OS não encontrada.")
-
-    original_folders = _list_original_folders(target_os_dir)
-    current_idx = _parse_version_index_from_analise_versao(versao_label, original_folders)
-    next_idx = current_idx + 1
-    existing_lower = {name.lower(): name for name in original_folders}
-    next_name = _original_folder_name_for_version(next_idx)
-
-    if portal_session_active and next_name.lower() in existing_lower:
-        actual_name = existing_lower[next_name.lower()]
-        final_dir = os.path.join(target_os_dir, actual_name)
-        manifest = _read_portal_upload_manifest(final_dir)
-        if manifest and not manifest.get("complete"):
-            return final_dir, actual_name, next_idx
-
-    while next_name.lower() in existing_lower:
-        next_idx += 1
-        next_name = _original_folder_name_for_version(next_idx)
-
-    final_dir = os.path.join(target_os_dir, next_name)
-    os.makedirs(final_dir, exist_ok=True)
-    return final_dir, next_name, next_idx
-
-
-def _portal_manifest_components_for_os(
-    ano: int,
-    os_id: int,
-    versao_label: str,
-) -> set[str]:
-    """Componentes com upload em andamento (manifesto na pasta da próxima revisão)."""
-    target_os_dir = _get_os_folder_path(ano, os_id)
-    if not target_os_dir or not os.path.isdir(target_os_dir):
-        return set()
-    original_folders = _list_original_folders(target_os_dir)
-    current_idx = _parse_version_index_from_analise_versao(versao_label, original_folders)
-    next_idx = current_idx + 1
-    next_name = _original_folder_name_for_version(next_idx)
-    existing_lower = {name.lower(): name for name in original_folders}
-    if next_name.lower() not in existing_lower:
-        return set()
-    final_dir = os.path.join(target_os_dir, existing_lower[next_name.lower()])
-    manifest = _read_portal_upload_manifest(final_dir)
-    if not manifest or manifest.get("complete"):
-        return set()
-    components = manifest.get("components")
-    if not isinstance(components, dict):
-        return set()
-    return {_componente_grupo_key(k) for k, v in components.items() if v}
 
 
 def _resolve_os_folder_for_client_upload(ano: int, os_id: int) -> str:
@@ -381,89 +233,9 @@ def _save_client_upload_file(upload: UploadFile, dest_dir: str) -> str:
     return safe_name
 
 
-_CLIENT_UPLOAD_OBS_MARKER = "enviado(s) pelo cliente"
-_CLIENT_UPLOAD_OBS_MARKER_V2 = "Novos arquivos enviados pelo cliente"
-_CLIENT_UPLOAD_COMP_RE = re.compile(
-    r"enviado\(s\) pelo cliente em [^(]+\(\s*([^—)]+?)\s*—",
-    re.IGNORECASE,
-)
-_CLIENT_UPLOAD_V2_LINE_RE = re.compile(
-    r"^(Capa|Miolo|Arq\. Único):\s*.+",
-    re.IGNORECASE | re.MULTILINE,
-)
-
-
 def _componente_grupo_key(componente: Optional[str]) -> str:
     label = (componente or "").strip()
     return label if label else "Outros"
-
-
-def _get_client_uploaded_componentes(
-    os_id: int,
-    ano: int,
-    versao_label: Optional[str] = None,
-) -> List[str]:
-    """Componentes com upload registrado (manifesto em andamento ou andamento concluído)."""
-    found: set[str] = set()
-
-    if versao_label:
-        found.update(_portal_manifest_components_for_os(ano, os_id, versao_label))
-
-    rows = db.execute_query(
-        """
-        SELECT Observaçao FROM tabAndamento
-        WHERE NroProtocoloLink = %s AND AnoProtocoloLink = %s
-          AND (Observaçao LIKE %s OR Observaçao LIKE %s)
-        """,
-        (
-            os_id,
-            ano,
-            f"%{_CLIENT_UPLOAD_OBS_MARKER}%",
-            f"%{_CLIENT_UPLOAD_OBS_MARKER_V2}%",
-        ),
-    )
-    for row in rows or []:
-        obs = str(row.get("Observaçao") or "")
-        if _CLIENT_UPLOAD_OBS_MARKER_V2 in obs:
-            for match in _CLIENT_UPLOAD_V2_LINE_RE.finditer(obs):
-                label = match.group(1).strip()
-                if label:
-                    found.add(_portal_obs_label_to_grupo(label))
-            continue
-        for match in _CLIENT_UPLOAD_COMP_RE.finditer(obs):
-            comp = match.group(1).strip()
-            if comp:
-                found.add(_componente_grupo_key(comp))
-    return sorted(found)
-
-
-def _client_portal_upload_status(
-    items: List[dict],
-    os_id: int,
-    ano: int,
-    *,
-    versao_label: Optional[str] = None,
-) -> dict:
-    """
-    Estado de envio do portal: componentes já enviados e se todos os pendentes
-    já receberam arquivo (ou não há mais itens pendentes).
-    """
-    uploaded = set(_get_client_uploaded_componentes(os_id, ano, versao_label=versao_label))
-    groups_with_pending: set[str] = set()
-    for item in items or []:
-        if item.get("desconsiderado") or item.get("resolver"):
-            continue
-        groups_with_pending.add(_componente_grupo_key(item.get("componenteOrigem")))
-    groups_needing_upload = [g for g in groups_with_pending if g not in uploaded]
-    if groups_with_pending:
-        portal_complete = len(groups_needing_upload) == 0
-    else:
-        # Sem itens pendentes: conclusão só se houve envio de arquivo registrado
-        portal_complete = len(uploaded) > 0
-    return {
-        "componentesEnviados": sorted(uploaded),
-        "portalComplete": portal_complete,
-    }
 
 
 def _resolve_version_display_label(ano: int, os_id: int, versao_stored: Optional[str]) -> str:
@@ -479,18 +251,21 @@ def _resolve_version_display_label(ano: int, os_id: int, versao_stored: Optional
         return stored
 
     original_folders = _list_original_folders(os_folder)
+    versions = portal_pt_uploads.number_original_folders(
+        original_folders, portal_pt_uploads.registered_revisions(os_id, ano) if original_folders else {}
+    )
     if not original_folders:
         return stored
 
-    ver_match = re.search(r"v\s*(\d+)", stored, re.IGNORECASE)
+    for idx, folder in versions.items():
+        if folder.casefold() == stored.casefold():
+            return f"v{idx} ({folder})"
+
+    ver_match = re.match(r"v?\s*(\d+)\b", stored, re.IGNORECASE)
     if ver_match:
         idx = int(ver_match.group(1))
-        if 1 <= idx <= len(original_folders):
-            return f"v{idx} ({original_folders[idx - 1]})"
-
-    for idx, folder in enumerate(original_folders, start=1):
-        if folder.lower() == stored.lower():
-            return f"v{idx} ({folder})"
+        if idx in versions:
+            return f"v{idx} ({versions[idx]})"
 
     return stored
 
@@ -498,48 +273,36 @@ def _resolve_version_display_label(ano: int, os_id: int, versao_stored: Optional
 def _item_matches_analise_version(
     item_versao: Optional[str],
     analise_versao: Optional[str],
-    ano: int,
-    os_id: int,
+    get_versions,
 ) -> bool:
-    """Mesma regra do front (itemMatchesVersion): item pertence à versão ativa da análise."""
-    current = (analise_versao or "").strip()
-    if not current:
+    """Accept a matching revision number or an explicit historical folder name."""
+    current = (analise_versao or "").strip().casefold()
+    stored = (item_versao or "").strip().casefold()
+    if not current or current == stored:
         return True
-
-    stored = (item_versao or "").strip()
     if not stored:
         return False
 
-    if stored == current:
-        return True
+    def identify(label):
+        number = re.match(r"v?\s*(\d+)\b", label)
+        folder = label.rpartition("(")[2].removesuffix(")") if label.endswith(")") else ""
+        if folder.startswith(("original", "orignal")):
+            return None, folder.strip()
+        if number:
+            return int(number[1]), None
+        return None, label
 
-    current_match = re.search(r"v\s*(\d+)", current, re.IGNORECASE)
-    stored_match = re.search(r"v\s*(\d+)", stored, re.IGNORECASE)
-    if current_match and stored_match and current_match.group(1) == stored_match.group(1):
-        return True
+    current_number, current_folder = identify(current)
+    stored_number, stored_folder = identify(stored)
+    if current_number is not None and stored_number is not None:
+        return current_number == stored_number
+    if current_folder and stored_folder:
+        return current_folder == stored_folder
 
-    os_folder = _get_os_folder_path(ano, os_id)
-    original_folders = _list_original_folders(os_folder) if os_folder else []
-    if current_match and original_folders:
-        idx = int(current_match.group(1))
-        if 1 <= idx <= len(original_folders):
-            folder_label = original_folders[idx - 1]
-            if stored.lower() == folder_label.lower():
-                return True
-
-    stored_lower = stored.lower()
-    current_lower = current.lower()
-    if stored_lower in current_lower or current_lower in stored_lower:
-        return True
-
-    if original_folders and current_match:
-        idx = int(current_match.group(1))
-        if 1 <= idx <= len(original_folders):
-            folder_lower = original_folders[idx - 1].lower()
-            if stored_lower == folder_lower or stored_lower in folder_lower:
-                return True
-
-    return False
+    versions = get_versions()
+    if current_number is not None:
+        return versions.get(current_number, "").casefold() == stored_folder
+    return versions.get(stored_number, "").casefold() == current_folder
 
 
 def _filter_items_for_analise_version(
@@ -558,10 +321,20 @@ def _filter_items_for_analise_version(
         return list(items)
     if not (analise_versao or "").strip():
         return list(items)
+    versions = None
+
+    def get_versions():
+        nonlocal versions
+        if versions is None:
+            os_folder = _get_os_folder_path(ano, os_id)
+            folders = _list_original_folders(os_folder) if os_folder else []
+            registered = portal_pt_uploads.registered_revisions(os_id, ano) if folders else {}
+            versions = portal_pt_uploads.number_original_folders(folders, registered)
+        return versions
+
     return [
-        i
-        for i in items
-        if _item_matches_analise_version(i.get(versao_field), analise_versao, ano, os_id)
+        i for i in items
+        if _item_matches_analise_version(i.get(versao_field), analise_versao, get_versions)
     ]
 
 
@@ -576,14 +349,16 @@ def _normalize_client_portal_item(item: dict) -> dict:
     }
 
 
-def _validate_client_token_row(os_id: int, ano: int, token: str) -> dict:
+def _validate_client_token_row(
+    os_id: int, ano: int, token: str, *, allow_completed: bool = False
+) -> dict:
     token_rec = db.execute_query(
         "SELECT ID_Analise, DataExpiracao FROM tabClientTokens WHERE NroProtocolo=%s AND AnoProtocolo=%s AND Token=%s",
         (os_id, ano, token),
     )
     if not token_rec:
         raise HTTPException(status_code=403, detail="Acesso negado. Token inválido ou expirado.")
-    if token_rec[0].get("DataExpiracao"):
+    if token_rec[0].get("DataExpiracao") and not allow_completed:
         raise HTTPException(status_code=403, detail="Acesso negado. Link expirado (arquivos já enviados).")
     return token_rec[0]
 
@@ -610,102 +385,169 @@ def _resolve_client_upload_item_context(
     return item_titulo, item_componente
 
 
-def _finalize_client_portal_upload(
-    *,
-    os_id: int,
-    ano: int,
-    token: str,
-    ponto: str,
-    id_analise: int,
-    versao_label: str,
-    item_titulo: str,
-    item_componente: str,
-    folder_name: str,
-    saved_files: List[str],
-    upload_dir: str,
-    version_index: int,
-) -> dict:
-    comp_key = _componente_grupo_key(item_componente)
-    manifest = _read_portal_upload_manifest(upload_dir) or {
-        "version_index": version_index,
-        "components": {},
-        "complete": False,
+def _portal_visible_items(items, versao_label, ano, os_id):
+    return [
+        _normalize_client_portal_item(row)
+        for row in _filter_items_for_analise_version(items, versao_label, ano, os_id)
+        if not bool(row.get("corrigidoSefoc"))
+    ]
+
+
+def _pending_portal_groups(items):
+    return {
+        _componente_grupo_key(item.get("componenteOrigem"))
+        for item in items
+        if not item.get("desconsiderado") and not item.get("resolver")
     }
-    manifest["version_index"] = version_index
-    components = manifest.get("components")
-    if not isinstance(components, dict):
-        components = {}
-    prev_files = components.get(comp_key)
-    if isinstance(prev_files, list):
-        merged = list(prev_files)
-        for name in saved_files:
-            if name not in merged:
-                merged.append(name)
-        components[comp_key] = merged
-    else:
-        components[comp_key] = list(saved_files)
-    manifest["components"] = components
-    manifest["complete"] = False
-    _write_portal_upload_manifest(upload_dir, manifest)
 
+
+def _portal_round_key(os_id, ano, id_analise, versao):
+    from hashlib import sha256
+
+    version_key = sha256(str(versao or "").strip().casefold().encode()).hexdigest()
+    return os_id, ano, id_analise, version_key
+
+
+def _portal_upload_items(id_analise, versao, ano, os_id, *, cursor=None):
     _refresh_analise_item_versao_column_flag()
-    versao_col_status = (
-        "i.Versao as versaoOrigem,"
-        if _analise_item_versao_column_exists
-        else "NULL as versaoOrigem,"
+    _refresh_analise_item_corrigido_column_flag()
+    item_version = "i.Versao" if _analise_item_versao_column_exists else "NULL"
+    corrected = "i.CorrigidoSefoc" if _analise_item_corrigido_column_exists else "0"
+    sql = f"""
+        SELECT i.ID AS item_id, i.Componente AS componenteOrigem, {item_version} AS versaoOrigem,
+               i.Desconsiderado AS desconsiderado, i.Resolver AS resolver,
+               {corrected} AS corrigidoSefoc
+        FROM tabAnaliseItens i WHERE i.ID_Analise=%s
+    """
+    if cursor is None:
+        rows = db.execute_query(sql, (id_analise,))
+    else:
+        cursor.execute(sql, (id_analise,))
+        rows = cursor.fetchall()
+    return _portal_visible_items(rows, versao, ano, os_id)
+
+
+def _portal_upload_context(os_id, ano, token, id_item, componente):
+    id_analise = _validate_client_token_row(os_id, ano, token)["ID_Analise"]
+    header = db.execute_query("SELECT Versao FROM tabAnalises WHERE ID=%s", (id_analise,))
+    if not header:
+        raise HTTPException(status_code=404, detail="Análise não encontrada.")
+    versao = header[0]["Versao"]
+    title, group = _resolve_client_upload_item_context(id_analise, id_item, componente)
+    group = _componente_grupo_key(group)
+    pending = _pending_portal_groups(_portal_upload_items(id_analise, versao, ano, os_id))
+    if group not in pending:
+        raise HTTPException(status_code=400, detail="Este componente não tem problemas pendentes nesta revisão.")
+    return id_analise, versao, title, group
+
+
+def _lock_portal_upload(cursor, os_id, ano, token, id_analise, versao):
+    cursor.execute(
+        """SELECT NroProtocolo FROM tabProtocolos
+           WHERE NroProtocolo=%s AND AnoProtocolo=%s FOR UPDATE""",
+        (os_id, ano),
     )
-    status_items = db.execute_query(
-        f"""
-        SELECT i.Componente as componenteOrigem, {versao_col_status}
-               i.Desconsiderado as desconsiderado, i.Resolver as resolver
-        FROM tabAnaliseItens i WHERE i.ID_Analise = %s
-        """,
-        (id_analise,),
+    if not cursor.fetchone():
+        raise HTTPException(status_code=404, detail="OS não encontrada.")
+    cursor.execute(
+        """SELECT t.DataExpiracao, a.Versao FROM tabClientTokens t
+           JOIN tabAnalises a ON a.ID=t.ID_Analise
+           WHERE t.NroProtocolo=%s AND t.AnoProtocolo=%s AND t.Token=%s
+             AND t.ID_Analise=%s FOR UPDATE""",
+        (os_id, ano, token, id_analise),
     )
-    status_items = _filter_items_for_analise_version(
-        status_items, versao_label, ano, os_id
+    row = cursor.fetchone()
+    if not row or row["DataExpiracao"]:
+        raise HTTPException(status_code=403, detail="Link inválido ou já concluído.")
+    if row["Versao"] != versao:
+        raise HTTPException(status_code=409, detail="A revisão da análise mudou. Atualize o portal.")
+
+
+def _reserve_portal_upload(os_directory, os_id, ano, token, id_analise, versao):
+    key = _portal_round_key(os_id, ano, id_analise, versao)
+
+    def reserve(cursor):
+        _lock_portal_upload(cursor, os_id, ano, token, id_analise, versao)
+        current = portal_pt_uploads.load_round(key, cursor)
+        if current:
+            return current
+        folders = _list_original_folders(str(os_directory))
+        registered = portal_pt_uploads.registered_revisions(os_id, ano, cursor)
+        current_version = _parse_version_index_from_analise_versao(versao, folders)
+        baseline = max(current_version, len(folders), max(registered.values(), default=0))
+        revision = portal_pt_uploads.choose_revision([*os.listdir(os_directory), *registered], baseline)
+        return portal_pt_uploads.reserve_round(cursor, key, _original_folder_name_for_version(revision), revision)
+
+    return db.execute_transaction([reserve])[0]
+
+
+def _finish_portal_upload(cursor, os_id, ano, token, ponto, id_analise, current, pending):
+    if not current or not current["Arquivos"] or not pending <= current["Arquivos"].keys():
+        return None
+    if current["CodStatus"]:
+        return None
+    movement = add_movement_internal(
+        cursor, os_id, ano, "Saída p/", "SEFOC", ponto, f"Analisar v{current['Revisao']}",
+        prefix_obs_time=False, conferencia_original=True,
     )
-    normalized_status_items = [_normalize_client_portal_item(i) for i in status_items]
-    upload_status = _client_portal_upload_status(
-        normalized_status_items, os_id, ano, versao_label=versao_label
+    cursor.execute(
+        """UPDATE tabClientTokens SET DataExpiracao=NOW()
+           WHERE NroProtocolo=%s AND AnoProtocolo=%s AND ID_Analise=%s AND Token=%s""",
+        (os_id, ano, id_analise, token),
     )
+    return movement
 
-    if upload_status["portalComplete"]:
 
-        def transaction(cursor):
-            obs = _build_portal_execution_obs(manifest)
-            cod = add_movement_internal(
-                cursor, os_id, ano, "Em Execução", "SEFOC", ponto, obs
-            )
-            cursor.execute(
-                "UPDATE tabClientTokens SET DataExpiracao = NOW() WHERE Token = %s",
-                (token,),
-            )
-            return cod
+def _notify_portal_upload_complete(movement, os_id, ano):
+    from routers.realtime import broadcast_os_system_update
 
-        new_cod = db.execute_transaction([transaction])[0]
-        if new_cod:
-            _push_movement_to_mdb(new_cod, os_id, ano, task_name="portal_upload_complete")
-        _remove_portal_upload_manifest(upload_dir)
+    _push_movement_to_mdb(movement, os_id, ano, task_name="portal_upload_complete")
+    broadcast_os_system_update(os_id, ano, "portal_upload_complete", setor="SEFOC", origem="portal_cliente")
 
-        from routers.realtime import broadcast_os_system_update
 
-        broadcast_os_system_update(
-            os_id,
-            ano,
-            "portal_upload_complete",
-            setor="SEFOC",
-            origem="portal_cliente",
-        )
+def _publish_portal_upload(os_id, ano, token, ponto, context, approved):
+    id_analise, versao, title, group = context
+    os_directory = Path(_resolve_os_folder_for_client_upload(ano, os_id))
+    key = _portal_round_key(os_id, ano, id_analise, versao)
+    current = _reserve_portal_upload(os_directory, os_id, ano, token, id_analise, versao)
+    destination = os_directory / current["Pasta"]
 
+    def publish(cursor):
+        _lock_portal_upload(cursor, os_id, ano, token, id_analise, versao)
+        current = portal_pt_uploads.load_round(key, cursor)
+        pending = _pending_portal_groups(_portal_upload_items(id_analise, versao, ano, os_id, cursor=cursor))
+        if group not in pending:
+            raise HTTPException(status_code=409, detail="O componente já não está pendente nesta revisão.")
+        files = current["Arquivos"]
+        destination.mkdir(exist_ok=True)
+        saved = []
+        for staging, name, digest in copies:
+            filename = portal_pt_uploads.publish_pdf(staging, destination, name, digest, group, files)
+            files.setdefault(group, {})[filename] = digest
+            saved.append(filename)
+
+        movement = _finish_portal_upload(cursor, os_id, ano, token, ponto, id_analise, current, pending)
+        portal_pt_uploads.update_round(cursor, key, files, movement)
+        return saved, sorted(files), movement
+
+    with tempfile.TemporaryDirectory(prefix=".portal-pt-", dir=os_directory) as staging:
+        copies = []
+        for index, (path, name, digest) in enumerate(approved):
+            copy = Path(staging) / f"{index}.pdf"
+            shutil.copyfile(path, copy)
+            copies.append((copy, name, digest))
+        saved, groups, movement = db.execute_transaction([publish])[0]
+
+    if movement:
+        _notify_portal_upload_complete(movement, os_id, ano)
     return {
         "status": "success",
-        "files": saved_files,
-        "folder": folder_name,
-        "item_titulo": item_titulo,
-        "componente": comp_key if item_componente else None,
-        "componentesEnviados": upload_status["componentesEnviados"],
-        "portalComplete": upload_status["portalComplete"],
+        "files": saved,
+        "folder": current["Pasta"],
+        "item_titulo": title,
+        "componente": group,
+        "componentesEnviados": groups,
+        "portalComplete": movement is not None,
     }
 
 
@@ -1853,7 +1695,9 @@ def generate_client_link(ano: int, os_id: int, request: Request, body: GenerateL
 
 @router.get("/analise/client/{ano}/{os_id}")
 def validate_client_token(ano: int, os_id: int, token: str = Query(...)):
-    token_row = _validate_client_token_row(os_id, ano, token)
+    token_row = _validate_client_token_row(os_id, ano, token, allow_completed=True)
+    if token_row["DataExpiracao"]:
+        return {"exists": True, "items": [], "portalComplete": True}
     id_analise = token_row["ID_Analise"]
 
     # 2. Buscar Dados da Análise (inclui relatório consolidado gerado no generate-link)
@@ -1904,22 +1748,13 @@ def validate_client_token(ano: int, os_id: int, token: str = Query(...)):
     header_row = header[0]
     versao_raw = header_row.get("Versao")
     versao_label = _resolve_version_display_label(ano, os_id, versao_raw)
-    items_for_portal = _filter_items_for_analise_version(items, versao_raw, ano, os_id)
-    items_for_portal = [
-        i for i in items_for_portal if not bool(i.get("corrigidoSefoc"))
-    ]
-    normalized_items = []
-    for i in items_for_portal:
-        item_row = _normalize_client_portal_item(i)
+    normalized_items = _portal_visible_items(items, versao_raw, ano, os_id)
+    for item_row in normalized_items:
         if item_row.get("html"):
             item_row["html"] = _rewrite_indication_urls_for_client(
                 item_row["html"], token, os_id, ano
             )
-        normalized_items.append(item_row)
-
-    upload_status = _client_portal_upload_status(
-        normalized_items, os_id, ano, versao_label=versao_raw
-    )
+    upload_round = portal_pt_uploads.load_round(_portal_round_key(os_id, ano, id_analise, versao_raw))
 
     return {
         "exists": True,
@@ -1932,15 +1767,17 @@ def validate_client_token(ano: int, os_id: int, token: str = Query(...)):
         "versaoLabel": versao_label,
         "relatorioHtml": header_row.get("RelatorioHTML"),
         "relatorioEmail": header_row.get("RelatorioEmail"),
-        "componentesEnviados": upload_status["componentesEnviados"],
-        "portalComplete": upload_status["portalComplete"],
+        "componentesEnviados": sorted(upload_round["Arquivos"]) if upload_round else [],
+        "portalComplete": bool(upload_round and upload_round["CodStatus"]),
     }
 
 # --- HELPER DE ANDAMENTO ---
-def add_movement_internal(cursor, os_id, ano, situacao, setor, ponto, obs):
+def add_movement_internal(
+    cursor, os_id, ano, situacao, setor, ponto, obs, *, prefix_obs_time=True, conferencia_original=False
+):
     from services.andamento_operacional import insert_andamento_as_ultimo, next_cod_status_for_os
 
-    obs_formatada = format_andamento_obs(obs or "")
+    obs_formatada = format_andamento_obs(obs or "") if prefix_obs_time else obs
     ponto_formatado = format_ponto(ponto)
     new_cod = next_cod_status_for_os(cursor, os_id, ano)
     insert_andamento_as_ultimo(
@@ -1952,6 +1789,7 @@ def add_movement_internal(cursor, os_id, ano, situacao, setor, ponto, obs):
         setor=setor,
         obs=obs_formatada,
         ponto=ponto_formatado,
+        conferencia_original=conferencia_original,
     )
     log_andamento_added(
         cursor,
@@ -2088,145 +1926,108 @@ def client_upload_mode():
     return {"mode": "server", "enabled": True}
 
 
+def _portal_upload_error(exc):
+    if isinstance(exc, PrintPdfTooLarge):
+        return HTTPException(status_code=413, detail=str(exc))
+    if isinstance(exc, InvalidPrintPdf):
+        return HTTPException(status_code=400, detail=str(exc))
+    return HTTPException(status_code=503, detail="Não foi possível verificar ou gravar o PDF. Tente novamente.")
+
+
+def _check_portal_file_count(files):
+    if not 0 < len(files) <= MAX_FILES:
+        raise InvalidPrintPdf(f"Envie entre 1 e {MAX_FILES} PDFs por vez.")
+
+
 @router.post("/client/upload-session")
 def client_upload_session(req: ClientUploadSessionRequest):
-    """Cria sessões de upload resumável no Drive (metadados apenas; bytes vão ao Google)."""
+    from services.gdrive_portal_upload import (
+        create_upload_sessions,
+        gdrive_config_ready,
+        is_portal_gdrive_upload_enabled,
+    )
+
+    if not is_portal_gdrive_upload_enabled() or not gdrive_config_ready():
+        raise HTTPException(status_code=503, detail="Upload via Google Drive indisponível.")
+    _, _, _, group = _portal_upload_context(req.os_id, req.ano, req.token, req.id_item, req.componente)
     try:
-        from services.gdrive_portal_upload import (
-            create_upload_sessions,
-            gdrive_config_ready,
-            is_portal_gdrive_upload_enabled,
-        )
-
-        if not is_portal_gdrive_upload_enabled() or not gdrive_config_ready():
-            raise HTTPException(
-                status_code=503,
-                detail="Upload via Google Drive não está habilitado neste servidor.",
-            )
-
-        _validate_client_token_row(req.os_id, req.ano, req.token)
-        if not req.files:
-            raise HTTPException(status_code=400, detail="Nenhum arquivo informado.")
-
-        uploads = create_upload_sessions(
-            req.ano,
-            req.os_id,
-            req.componente,
-            req.token,
-            req.files,
-        )
-        return {"status": "success", "uploads": uploads}
-    except HTTPException:
-        raise
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("upload-session error: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        _check_portal_file_count(req.files)
+        total = 0
+        names = set()
+        for entry in req.files:
+            name = pdf_filename(str(entry.get("name") or ""))
+            if name.casefold() in names:
+                raise InvalidPrintPdf("Envie arquivos com nomes diferentes.")
+            names.add(name.casefold())
+            size = int(entry.get("size") or 0)
+            check_size(size, MAX_UPLOAD_BYTES - total)
+            total += size
+        return {"uploads": create_upload_sessions(req.ano, req.os_id, group, req.token, req.files)}
+    except InvalidPrintPdf as exc:
+        raise _portal_upload_error(exc) from exc
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Metadados de PDF inválidos.") from exc
+    except Exception as exc:
+        logger.exception("Falha ao iniciar o envio pelo Drive na OS %s/%s", req.os_id, req.ano)
+        raise _portal_upload_error(exc) from exc
 
 
 @router.post("/client/upload-complete")
 def client_upload_complete(req: ClientUploadCompleteRequest):
-    """Baixa arquivos do staging Drive para a pasta Original da OS na rede."""
+    from services.gdrive_portal_upload import (
+        fetch_and_consume_staging_file,
+        get_drive_service,
+        get_staging_folder_id,
+        gdrive_config_ready,
+        is_portal_gdrive_upload_enabled,
+    )
+
+    if not is_portal_gdrive_upload_enabled() or not gdrive_config_ready():
+        raise HTTPException(status_code=503, detail="Upload via Google Drive indisponível.")
+    context = _portal_upload_context(req.os_id, req.ano, req.token, req.id_item, req.componente)
     try:
-        from services.gdrive_portal_upload import (
-            fetch_and_consume_staging_file,
-            gdrive_config_ready,
-            get_drive_service,
-            get_staging_folder_id,
-            is_portal_gdrive_upload_enabled,
-        )
-
-        if not is_portal_gdrive_upload_enabled() or not gdrive_config_ready():
-            raise HTTPException(
-                status_code=503,
-                detail="Upload via Google Drive não está habilitado neste servidor.",
-            )
-        if not req.files:
-            raise HTTPException(status_code=400, detail="Nenhum arquivo informado.")
-
-        token_row = _validate_client_token_row(req.os_id, req.ano, req.token)
-        id_analise = token_row["ID_Analise"]
-
-        header = db.execute_query(
-            "SELECT Versao FROM tabAnalises WHERE ID=%s",
-            (id_analise,),
-        )
-        versao_label = header[0]["Versao"] if header else ""
-
-        item_titulo, item_componente = _resolve_client_upload_item_context(
-            id_analise, req.id_item, req.componente
-        )
-
-        target_os_dir = _resolve_os_folder_for_client_upload(req.ano, req.os_id)
-        final_dir, folder_name, version_index = _resolve_client_portal_upload_folder(
-            target_os_dir, versao_label, portal_session_active=True
-        )
-
+        _check_portal_file_count(req.files)
         service = get_drive_service()
         staging_id = get_staging_folder_id(service)
-        saved_files: List[str] = []
-
-        for entry in req.files:
-            file_id = str(entry.get("drive_file_id") or entry.get("id") or "").strip()
-            original_name = str(entry.get("name") or "arquivo").strip()
-            if not file_id:
-                raise HTTPException(status_code=400, detail="drive_file_id ausente.")
-            safe_name = os.path.basename(original_name)
-            dest_path = os.path.join(final_dir, safe_name)
-            tmp_path = dest_path + ".uploading"
-            try:
-                saved_name = fetch_and_consume_staging_file(
-                    service,
-                    file_id,
-                    staging_id,
-                    tmp_path,
-                    ano=req.ano,
-                    os_id=req.os_id,
-                    token=req.token,
-                    expected_original_name=original_name,
+        drive_ids = []
+        with tempfile.TemporaryDirectory(prefix="sagra-portal-pt-") as tmp:
+            local = Path(tmp)
+            approved = []
+            remaining = MAX_UPLOAD_BYTES
+            for index, entry in enumerate(req.files):
+                name = pdf_filename(str(entry.get("name") or ""))
+                file_id = str(entry.get("drive_file_id") or entry.get("id") or "").strip()
+                if not file_id or file_id in drive_ids:
+                    raise InvalidPrintPdf("Identificador de arquivo do Google Drive inválido.")
+                path = local / f"{index}.pdf"
+                fetch_and_consume_staging_file(
+                    service, file_id, staging_id, str(path),
+                    ano=req.ano, os_id=req.os_id, token=req.token,
+                    expected_original_name=name, expected_component=context[3],
+                    max_bytes=remaining, consume=False,
                 )
-                if os.path.getsize(tmp_path) <= 0:
-                    raise ValueError(f"Arquivo vazio: {saved_name}")
-                os.replace(tmp_path, dest_path)
-                saved_files.append(saved_name)
+                size = path.stat().st_size
+                check_size(size, remaining)
+                remaining -= size
+                validate_local_pdf(path)
+                approved.append((path, name, sha256_pdf(path)))
+                drive_ids.append(file_id)
+            result = _publish_portal_upload(req.os_id, req.ano, req.token, req.ponto, context, approved)
+        for file_id in drive_ids:
+            try:
+                service.files().delete(fileId=file_id, supportsAllDrives=True).execute()
             except Exception:
-                if os.path.exists(tmp_path):
-                    try:
-                        os.remove(tmp_path)
-                    except OSError:
-                        pass
-                raise
-
-        logger.info(
-            "Upload cliente (Drive) OS %s/%s: %s arquivo(s) em %s",
-            req.os_id,
-            req.ano,
-            len(saved_files),
-            final_dir,
-        )
-
-        return _finalize_client_portal_upload(
-            os_id=req.os_id,
-            ano=req.ano,
-            token=req.token,
-            ponto=req.ponto,
-            id_analise=id_analise,
-            versao_label=versao_label,
-            item_titulo=item_titulo,
-            item_componente=item_componente,
-            folder_name=folder_name,
-            saved_files=saved_files,
-            upload_dir=final_dir,
-            version_index=version_index,
-        )
+                logger.warning("Falha ao remover arquivo temporário do Drive da OS %s/%s", req.os_id, req.ano)
+        return result
     except HTTPException:
         raise
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("upload-complete error: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+    except (InvalidPrintPdf, PrintPdfValidationUnavailable) as exc:
+        raise _portal_upload_error(exc) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Arquivo temporário do Google Drive inválido.") from exc
+    except Exception as exc:
+        logger.exception("Falha ao receber PDF do Drive para a OS %s/%s", req.os_id, req.ano)
+        raise _portal_upload_error(exc) from exc
 
 
 @router.post("/client/upload-files")
@@ -2235,68 +2036,34 @@ def client_upload_files(
     ano: int = Form(...),
     ponto: str = Form(...),
     files: List[UploadFile] = File(...),
-    componentes: str = Form(""),
     token: str = Form(...),
     id_item: Optional[int] = Form(None),
     componente: Optional[str] = Form(None),
 ):
     try:
-        if not files:
-            raise HTTPException(status_code=400, detail="Nenhum arquivo enviado.")
-
-        token_row = _validate_client_token_row(os_id, ano, token)
-        id_analise = token_row["ID_Analise"]
-
-        header = db.execute_query(
-            "SELECT Versao FROM tabAnalises WHERE ID=%s",
-            (id_analise,),
-        )
-        versao_label = header[0]["Versao"] if header else ""
-
-        item_titulo, item_componente = _resolve_client_upload_item_context(
-            id_analise, id_item, componente
-        )
-
-        target_os_dir = _resolve_os_folder_for_client_upload(ano, os_id)
-        final_dir, folder_name, version_index = _resolve_client_portal_upload_folder(
-            target_os_dir, versao_label, portal_session_active=True
-        )
-
-        saved_files = []
-        for file in files:
-            saved_files.append(_save_client_upload_file(file, final_dir))
-
-        logger.info(
-            "Upload cliente OS %s/%s: %s arquivo(s) em %s (versão portal: %r → %s)",
-            os_id,
-            ano,
-            len(saved_files),
-            final_dir,
-            versao_label,
-            folder_name,
-        )
-
-        return _finalize_client_portal_upload(
-            os_id=os_id,
-            ano=ano,
-            token=token,
-            ponto=ponto,
-            id_analise=id_analise,
-            versao_label=versao_label,
-            item_titulo=item_titulo,
-            item_componente=item_componente,
-            folder_name=folder_name,
-            saved_files=saved_files,
-            upload_dir=final_dir,
-            version_index=version_index,
-        )
+        _check_portal_file_count(files)
+        context = _portal_upload_context(os_id, ano, token, id_item, componente)
+        with tempfile.TemporaryDirectory(prefix="sagra-portal-pt-") as tmp:
+            local = Path(tmp)
+            approved = []
+            remaining = MAX_UPLOAD_BYTES
+            for index, upload in enumerate(files):
+                name = pdf_filename(upload.filename)
+                if upload.size is not None:
+                    check_size(upload.size, remaining)
+                path = local / f"{index}.pdf"
+                size, digest = copy_local_pdf(upload.file, path, remaining)
+                remaining -= size
+                validate_local_pdf(path)
+                approved.append((path, name, digest))
+            return _publish_portal_upload(os_id, ano, token, ponto, context, approved)
     except HTTPException:
         raise
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error(f"Upload error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+    except (InvalidPrintPdf, PrintPdfValidationUnavailable) as exc:
+        raise _portal_upload_error(exc) from exc
+    except Exception as exc:
+        logger.exception("Falha ao receber PDF do portal PT para a OS %s/%s", os_id, ano)
+        raise _portal_upload_error(exc) from exc
 
 
 class DisregardRequest(BaseModel):
@@ -2305,78 +2072,72 @@ class DisregardRequest(BaseModel):
     ponto: str
     os_id: int
     ano: int
+    token: str
+
 
 @router.post("/client/desconsiderar-item")
 def client_disregard_item(req: DisregardRequest):
-    # Verificar se o item tem resolução obrigatória
-    item_check = db.execute_query(
-        "SELECT ResolucaoObrigatoria FROM tabAnaliseItens WHERE ID = %s", 
-        (req.id_item,)
-    )
-    
-    if not item_check:
-        raise HTTPException(status_code=404, detail="Item não encontrado")
-    
-    if item_check[0]['ResolucaoObrigatoria'] == 1:
-        raise HTTPException(
-            status_code=403, 
-            detail="Este item possui resolução obrigatória e não pode ser desconsiderado"
-        )
-    
+    id_analise = _validate_client_token_row(req.os_id, req.ano, req.token)["ID_Analise"]
+    header = db.execute_query("SELECT Versao FROM tabAnalises WHERE ID=%s", (id_analise,))
+    if not header:
+        raise HTTPException(status_code=404, detail="Análise não encontrada.")
+    versao = header[0]["Versao"]
+    key = _portal_round_key(req.os_id, req.ano, id_analise, versao)
+
     def transaction(cursor):
-        cursor.execute("""
-            UPDATE tabAnaliseItens 
-            SET Desconsiderado = 1, ClienteNome = %s, ClientePonto = %s, DataDesconsiderado = NOW()
-            WHERE ID = %s
-        """, (req.nome_cliente, req.ponto, req.id_item))
-        
-        cursor.execute("SELECT ID_Analise FROM tabAnaliseItens WHERE ID = %s", (req.id_item,))
-        anl = cursor.fetchone()
-        if not anl: return {"moved": False}
-        
-        id_analise = anl['ID_Analise']
-        
-        cursor.execute("SELECT COUNT(*) as ativos FROM tabAnaliseItens WHERE ID_Analise = %s AND Desconsiderado = 0", (id_analise,))
-        res = cursor.fetchone()
-        
-        if res['ativos'] == 0:
-            cod = add_movement_internal(
-                cursor,
-                req.os_id,
-                req.ano,
-                "Em Execução",
-                "SEFOC",
-                req.ponto,
+        _lock_portal_upload(cursor, req.os_id, req.ano, req.token, id_analise, versao)
+        items = _portal_upload_items(id_analise, versao, req.ano, req.os_id, cursor=cursor)
+        visible = next((item for item in items if item["item_id"] == req.id_item), None)
+        if not visible:
+            raise HTTPException(status_code=404, detail="Item não encontrado nesta revisão.")
+        cursor.execute(
+            """SELECT ResolucaoObrigatoria, Desconsiderado, Resolver FROM tabAnaliseItens
+               WHERE ID=%s AND ID_Analise=%s FOR UPDATE""",
+            (req.id_item, id_analise),
+        )
+        item = cursor.fetchone()
+        if not item:
+            raise HTTPException(status_code=404, detail="Item não encontrado.")
+        if item["ResolucaoObrigatoria"]:
+            raise HTTPException(status_code=403, detail="Este item possui resolução obrigatória.")
+        if item["Desconsiderado"] or item["Resolver"]:
+            return None, False
+        cursor.execute(
+            """UPDATE tabAnaliseItens SET Desconsiderado=1, ClienteNome=%s, ClientePonto=%s,
+               DataDesconsiderado=NOW() WHERE ID=%s AND ID_Analise=%s""",
+            (req.nome_cliente, req.ponto, req.id_item, id_analise),
+        )
+        current = portal_pt_uploads.load_round(key, cursor)
+        visible["desconsiderado"] = True
+        pending = _pending_portal_groups(items)
+        movement = _finish_portal_upload(cursor, req.os_id, req.ano, req.token, req.ponto, id_analise, current, pending)
+        if movement:
+            portal_pt_uploads.update_round(cursor, key, current["Arquivos"], movement)
+            return movement, True
+
+        cursor.execute(
+            "SELECT COUNT(*) AS ativos FROM tabAnaliseItens WHERE ID_Analise=%s AND Desconsiderado=0",
+            (id_analise,),
+        )
+        if cursor.fetchone()["ativos"] == 0:
+            return add_movement_internal(
+                cursor, req.os_id, req.ano, "Em Execução", "SEFOC", req.ponto,
                 "Todos os itens técnicos foram desconsiderados pelo cliente.",
-            )
-            return {"moved": True, "cod_status": cod}
+            ), False
+        return None, False
 
-        return {"moved": False}
+    movement, complete = db.execute_transaction([transaction])[0]
+    if complete:
+        _notify_portal_upload_complete(movement, req.os_id, req.ano)
+    elif movement:
+        from routers.realtime import broadcast_os_system_update
 
-    try:
-        res = db.execute_transaction([transaction])
-        payload = res[0]
-        if payload.get("moved") and payload.get("cod_status"):
-            _push_movement_to_mdb(
-                payload["cod_status"],
-                req.os_id,
-                req.ano,
-                task_name="portal_items_disregarded",
-            )
-        if payload.get("moved"):
-            from routers.realtime import broadcast_os_system_update
+        _push_movement_to_mdb(movement, req.os_id, req.ano, task_name="portal_items_disregarded")
+        broadcast_os_system_update(
+            req.os_id, req.ano, "portal_items_disregarded", setor="SEFOC", origem="portal_cliente"
+        )
+    return {"moved": movement is not None, "portalComplete": complete}
 
-            broadcast_os_system_update(
-                req.os_id,
-                req.ano,
-                "portal_items_disregarded",
-                setor="SEFOC",
-                origem="portal_cliente",
-            )
-        return payload
-    except Exception as e:
-        logger.error(f"Disregard error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
 
 class ResolverRequest(BaseModel):
     id_item: int

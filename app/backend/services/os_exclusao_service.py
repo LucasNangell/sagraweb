@@ -87,6 +87,7 @@ TABELAS_WEB: List[Tuple[str, str, str]] = [
     ("tabOsNotificacaoWatch", "NroProtocolo", "AnoProtocolo"),
     ("tabOsVinculoExcecoes", "NroProtocolo", "AnoProtocolo"),
     ("tabProofTokens", "NroProtocolo", "AnoProtocolo"),
+    ("tabPortalPtEnvios", "NroProtocolo", "AnoProtocolo"),
     ("tabClientTokens", "NroProtocolo", "AnoProtocolo"),
     ("tabOsArquivosTokens", "NroProtocolo", "AnoProtocolo"),
     ("tabPapelariaOsCdrCampos", "NroProtocolo", "AnoProtocolo"),

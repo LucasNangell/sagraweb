@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import glob
 import hashlib
-import io
 import logging
 import os
 import re
@@ -139,6 +138,10 @@ def get_staging_folder_id(service) -> str:
     return _staging_folder_id_cache
 
 
+def _staging_component(componente: str) -> str:
+    return re.sub(r"[^\w\-]+", "_", (componente or "arquivo").strip())[:40]
+
+
 def build_staging_filename(
     ano: int,
     os_id: int,
@@ -146,7 +149,7 @@ def build_staging_filename(
     token: str,
     original_name: str,
 ) -> str:
-    safe_comp = re.sub(r"[^\w\-]+", "_", (componente or "arquivo").strip())[:40]
+    safe_comp = _staging_component(componente)
     tok = hashlib.sha256(token.encode("utf-8")).hexdigest()[:12]
     uid = secrets.token_hex(4)
     base = os.path.basename(original_name or "arquivo")
@@ -239,16 +242,22 @@ def create_upload_sessions(
     return sessions
 
 
-def download_drive_file_to_path(service, file_id: str, dest_path: str) -> None:
+def download_drive_file_to_path(service, file_id: str, dest_path: str, *, max_bytes: int | None = None) -> None:
+    from services.portal_pt_pdf import check_size
+
     request = service.files().get_media(fileId=file_id, supportsAllDrives=True)
-    buffer = io.BytesIO()
-    downloader = MediaIoBaseDownload(buffer, request)
-    done = False
-    while not done:
-        _, done = downloader.next_chunk()
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
-    with open(dest_path, "wb") as out:
-        out.write(buffer.getvalue())
+    with open(dest_path, "wb") as output:
+        class BoundedOutput:
+            def write(self, chunk):
+                if max_bytes is not None:
+                    check_size(output.tell() + len(chunk), max_bytes)
+                return output.write(chunk)
+
+        downloader = MediaIoBaseDownload(BoundedOutput(), request, chunksize=4 * 1024 * 1024)
+        done = False
+        while not done:
+            _, done = downloader.next_chunk()
 
 
 def fetch_and_consume_staging_file(
@@ -261,6 +270,9 @@ def fetch_and_consume_staging_file(
     os_id: int,
     token: str,
     expected_original_name: str,
+    expected_component: str | None = None,
+    max_bytes: int | None = None,
+    consume: bool = True,
 ) -> str:
     meta = (
         service.files()
@@ -280,15 +292,25 @@ def fetch_and_consume_staging_file(
     if not staging_name_matches_os(staging_name, ano, os_id, token):
         raise ValueError("Nome do arquivo no Drive não confere com esta OS/token.")
 
+    if expected_component is not None:
+        tag = hashlib.sha256(token.encode("utf-8")).hexdigest()[:12]
+        prefix = f"portal_{ano}_{os_id}_{_staging_component(expected_component)}_{tag}_"
+        if not staging_name.startswith(prefix):
+            raise ValueError("Arquivo do Drive não pertence a este componente.")
+
     marker = "__"
     if marker in staging_name:
         original = staging_name.split(marker, 1)[1]
     else:
         original = expected_original_name
+    if expected_component is not None:
+        original = staging_name[len(prefix):].partition(marker)[2]
     if os.path.basename(expected_original_name) != os.path.basename(original):
         raise ValueError("Nome do arquivo não confere com o enviado pelo cliente.")
 
-    download_drive_file_to_path(service, file_id, dest_path)
+    download_drive_file_to_path(service, file_id, dest_path, max_bytes=max_bytes)
+    if not consume:
+        return os.path.basename(original)
     try:
         service.files().delete(fileId=file_id, supportsAllDrives=True).execute()
     except Exception as exc:

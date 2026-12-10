@@ -1086,3 +1086,22 @@ def test_estilo_aceita_grupo_e_rejeita_invalido():
     assert normalizar_campos_estilo({"0:1:A": {"grupo": "g-1"}}) == {"0:1:A": {"grupo": "g-1"}}
     with pytest.raises(CamposEstiloError):
         normalizar_campos_estilo({"0:1:A": {"grupo": "../x"}})
+
+
+def test_grupo_alinhado_na_base_fecha_o_espaco_das_linhas_apagadas():
+    """Grupo de 3 com «base»: apagar as 2 de baixo leva a 1ª até a base do grupo."""
+    from services import papelaria_prova_pdf_service as svc
+    from services.papelaria_repeticao_service import campos_editaveis
+
+    base = _pdf_base_repeticao()
+    campos, _ = campos_editaveis(base)
+    est = {"grupo": "g1", "align_v": "base", "align_h": "esquerda"}
+    estilos = {"1:Gabinete 773": est, "1:Anexo III": est, "1:Telefone 3215": est}
+    textos = {"1:Gabinete 773": "Gabinete 773", "1:Anexo III": "", "1:Telefone 3215": ""}
+    regioes: list = []
+    saida = svc.renderizar(base, campos, {}, textos=textos, estilos=estilos, regioes=regioes)
+    linhas = _linhas_com_y(saida)
+    assert [t for t, _ in linhas] == ["Gabinete 773"]
+    # Base do grupo = linha do Telefone (64): a única linha vai para lá.
+    assert abs(linhas[0][1] - 64) < 1.5
+    assert {r["grupo_align_v"] for r in regioes} == {"base"}

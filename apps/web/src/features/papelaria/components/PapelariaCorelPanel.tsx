@@ -1557,8 +1557,25 @@ export function PapelariaCorelPanel({
   );
 
   const handleEditarGrupoPrevia = useCallback(
-    (regioes: ProvaPdfRegiao[], texto: string, negrito: Array<[number, number]>) => {
+    (
+      regioes: ProvaPdfRegiao[],
+      texto: string,
+      negrito: Array<[number, number]>,
+      alinhamento: { align_h?: CampoEstilo["align_h"]; align_v?: CampoEstilo["align_v"] },
+    ) => {
       setTextosEditados((prev) => ({ ...prev, ...distribuirGrupo(regioes, texto, negrito) }));
+      // Alinhamento é do grupo: vai igual em todos os campos (tamanho de cada um fica).
+      setCamposEstilo((prev) => {
+        const next = { ...prev };
+        for (const r of regioes) {
+          next[r.chave] = {
+            ...(prev[r.chave] ?? {}),
+            ...(alinhamento.align_h ? { align_h: alinhamento.align_h } : {}),
+            ...(alinhamento.align_v ? { align_v: alinhamento.align_v } : {}),
+          };
+        }
+        return next;
+      });
     },
     [],
   );

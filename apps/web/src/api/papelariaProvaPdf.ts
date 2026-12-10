@@ -173,6 +173,9 @@ export interface ProvaPdfRegiao {
   valores_base?: Record<string, string>;
   /** Campo agrupado na prévia (`__campos_estilo[chave].grupo`): pilha com a fonte de cada linha. */
   grupo?: string | null;
+  /** Alinhamento do grupo (editor do grupo). */
+  grupo_align_v?: "topo" | "meio" | "base" | null;
+  grupo_align_h?: "esquerda" | "centro" | "direita" | null;
   /** Região de rede social (bloco `__redes`); ausente = campo PDF normal. */
   tipo?: "campo" | "rede" | "campo_extra" | "rede_extra" | "partido_extra";
   /** Partido da logo (`partido_extra`): chave normalizada (UNIAO, PT…). */

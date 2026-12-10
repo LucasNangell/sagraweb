@@ -54,7 +54,10 @@ import {
   type ConteudoOtimistaExtra,
 } from "@/features/papelaria/papelariaPreviaOtimista";
 import {
+  apagadosDaPagina,
+  membrosDoGrupo,
   regiaoAlteradaPeloCliente,
+  regioesParaExibir,
   textoDoGrupo,
   type AlteracoesClientePrevia,
 } from "@/features/papelaria/papelariaTextosEditados";
@@ -307,7 +310,12 @@ export function PapelariaPdfLivePreview({
   /** Delete: esvazia os campos do modelo/repetição (Restaurar desfaz). */
   onApagarTextos?: (regioes: ProvaPdfRegiao[]) => void;
   /** Texto do editor de um grupo → uma linha por campo (cada um na sua fonte). */
-  onEditarGrupo?: (regioes: ProvaPdfRegiao[], texto: string, negrito: Array<[number, number]>) => void;
+  onEditarGrupo?: (
+    regioes: ProvaPdfRegiao[],
+    texto: string,
+    negrito: Array<[number, number]>,
+    alinhamento: { align_h?: CampoExtraAlignH; align_v?: CampoExtraAlignV },
+  ) => void;
   /** Metadados locais dos extras (align/tamanho/posição) para o editor. */
   extrasMeta?: Record<string, ExtraEditorMeta>;
   /** O que o cliente alterou: as regiões ganham um balão de aviso (só na tela). */
@@ -356,21 +364,14 @@ export function PapelariaPdfLivePreview({
     () => (editavel ? (exibida?.regioes ?? []) : []),
     [editavel, exibida?.regioes],
   );
+  // Grupo = uma região só; campos apagados não aparecem.
+  const regioesExibidas = useMemo(() => regioesParaExibir(todasRegioes), [todasRegioes]);
   const [editando, setEditando] = useState<string | null>(null);
-  const regiaoEditada = todasRegioes.find((r) => r.chave === editando) ?? null;
-  // Campo de um grupo: o editor mostra o texto do grupo inteiro.
+  const regiaoEditada = regioesExibidas.find((r) => r.chave === editando) ?? null;
+  // Campo de um grupo: o editor recebe o grupo inteiro (com as linhas apagadas).
   const grupoEditado = useMemo(
-    () =>
-      regiaoEditada?.grupo && onEditarGrupo
-        ? todasRegioes.filter(
-            (r) => r.grupo === regiaoEditada.grupo && r.pagina_saida === regiaoEditada.pagina_saida,
-          )
-        : null,
+    () => (regiaoEditada?.grupo && onEditarGrupo ? membrosDoGrupo(todasRegioes, regiaoEditada) : null),
     [regiaoEditada, todasRegioes, onEditarGrupo],
-  );
-  const regiaoDoEditor = useMemo(
-    () => (regiaoEditada && grupoEditado ? { ...regiaoEditada, ...textoDoGrupo(grupoEditado) } : regiaoEditada),
-    [regiaoEditada, grupoEditado],
   );
   const [redeDialog, setRedeDialog] = useState<{
     ancora_chave: string;
@@ -442,8 +443,11 @@ export function PapelariaPdfLivePreview({
   // Seleção múltipla (Ctrl/Shift+clique) para Agrupar e Delete — só operador.
   const [selecionadas, setSelecionadas] = useState<string[]>([]);
   const regioesSelecionadas = useMemo(
-    () => todasRegioes.filter((r) => selecionadas.includes(r.chave)),
-    [todasRegioes, selecionadas],
+    () =>
+      regioesExibidas
+        .filter((r) => selecionadas.includes(r.chave))
+        .flatMap((r) => membrosDoGrupo(todasRegioes, r)),
+    [regioesExibidas, todasRegioes, selecionadas],
   );
   const agrupaveis =
     regioesSelecionadas.length >= 2 &&
@@ -904,7 +908,8 @@ export function PapelariaPdfLivePreview({
           >
             {paginas.map((src, i) => {
               const titulo = tituloPagina(i);
-              const regioesPagina = todasRegioes.filter((r) => r.pagina_saida === i);
+              const regioesPagina = regioesExibidas.filter((r) => r.pagina_saida === i);
+              const apagadosPagina = apagadosDaPagina(todasRegioes, i);
               const caixa = caixas[i] ?? { left: 0, top: 0, width: 0, height: 0 };
               const size = tamanhosExibicao[i];
               return (
@@ -1011,7 +1016,7 @@ export function PapelariaPdfLivePreview({
                       const podeArrastarExtra =
                         isExtra && menuExtrasAtivo && Boolean(extraId) && Boolean(onMoverCampoExtra);
                       const podeArrastarModelo =
-                        isModeloPadrao && editavel && Boolean(onMoverCampoModelo);
+                        isModeloPadrao && editavel && Boolean(onMoverCampoModelo) && !r.grupo;
                       const podeArrastar = podeArrastarExtra || podeArrastarModelo;
                       // Logo do partido só é editada pelo operador (não no portal).
                       if (bloqueada || (r.tipo === "partido_extra" && !menuExtrasAtivo)) {
@@ -1284,6 +1289,17 @@ export function PapelariaPdfLivePreview({
                                 <ContextMenuSeparator />
                               </>
                             ) : null}
+                            {apagadosPagina.length && onRestaurarTexto ? (
+                              <>
+                                <ContextMenuItem
+                                  data-testid="papelaria-previa-restaurar-apagados"
+                                  onSelect={() => apagadosPagina.forEach((a) => onRestaurarTexto(a))}
+                                >
+                                  Restaurar campos apagados ({apagadosPagina.length})
+                                </ContextMenuItem>
+                                <ContextMenuSeparator />
+                              </>
+                            ) : null}
                             <ContextMenuLabel>Adicionar texto</ContextMenuLabel>
                             {DIRECOES_EXTRA.map((d) => (
                               <ContextMenuItem
@@ -1366,7 +1382,7 @@ export function PapelariaPdfLivePreview({
                     caixaEditada ? (
                       <PapelariaTextoEditor
                         key={regiaoEditada.chave}
-                        regiao={regiaoDoEditor ?? regiaoEditada}
+                        regiao={regiaoEditada}
                         redesCatalogo={redesCatalogo}
                         redesEstilos={redesEstilos}
                         partido={partido}
@@ -1396,7 +1412,10 @@ export function PapelariaPdfLivePreview({
                         onAplicar={(texto, meta) => {
                           if (grupoEditado && onEditarGrupo) {
                             setEditando(null);
-                            onEditarGrupo(grupoEditado, texto, meta?.negrito ?? []);
+                            onEditarGrupo(grupoEditado, texto, meta?.negrito ?? [], {
+                              align_h: meta?.align_h,
+                              align_v: meta?.align_v,
+                            });
                             return;
                           }
                           const eid =

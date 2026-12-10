@@ -363,7 +363,7 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
     expect(onApagar).toHaveBeenCalledWith([expect.objectContaining({ chave: "0:1:A" })]);
   });
 
-  it("campo de um grupo: o editor mostra e devolve o texto do grupo inteiro", async () => {
+  it("grupo é uma região só: o editor mostra e devolve o texto do grupo inteiro", async () => {
     const regiao = (marcador: string, texto: string, y: number) => ({
       chave: `0:1:${marcador}`,
       modelo_id: 0,
@@ -381,7 +381,11 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
     api.previaPdfAoVivo.mockResolvedValue({
       paginas: ["data:image/png;base64,AAA"],
       ms: 5,
-      regioes: [regiao("B", "Anexo III", 0.3), regiao("A", "Gabinete 773", 0.2)],
+      regioes: [
+        regiao("B", "Anexo III", 0.3),
+        regiao("A", "Gabinete 773", 0.2),
+        { ...regiao("C", "", 0.4) },
+      ],
     });
     const onEditarGrupo = vi.fn();
     const onRestaurarTexto = vi.fn();
@@ -397,19 +401,25 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
         />
       </QueryClientProvider>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Editar texto: Anexo III" }));
+    expect(await screen.findAllByTestId("papelaria-previa-regiao")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Editar texto: Gabinete 773\nAnexo III" }));
     const campo = screen.getByRole("textbox", { name: "Texto" });
     expect(campo).toHaveValue("Gabinete 773\nAnexo III");
     fireEvent.change(campo, { target: { value: "Gabinete 773\nAnexo III\nBloco B" } });
     fireEvent.keyDown(campo, { key: "Enter", ctrlKey: true });
     expect(onEditarGrupo).toHaveBeenCalledWith(
-      expect.arrayContaining([expect.objectContaining({ chave: "0:1:A" }), expect.objectContaining({ chave: "0:1:B" })]),
+      expect.arrayContaining([
+        expect.objectContaining({ chave: "0:1:A" }),
+        expect.objectContaining({ chave: "0:1:B" }),
+        expect.objectContaining({ chave: "0:1:C" }),
+      ]),
       "Gabinete 773\nAnexo III\nBloco B",
       [],
+      expect.objectContaining({ align_v: "topo" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Editar texto: Gabinete 773" }));
+    fireEvent.click(screen.getByRole("button", { name: "Editar texto: Gabinete 773\nAnexo III" }));
     fireEvent.click(screen.getByRole("button", { name: /Restaurar original/ }));
-    expect(onRestaurarTexto).toHaveBeenCalledTimes(2);
+    expect(onRestaurarTexto).toHaveBeenCalledTimes(3);
   });
 
   it("texto editado oferece restaurar o original", async () => {

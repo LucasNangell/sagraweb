@@ -8,7 +8,7 @@ import {
   RotateCcw,
   XCircle,
 } from "lucide-react";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { cn } from "@sagra/ui";
 
 import { apiUrl } from "@/api/client";
@@ -126,7 +126,7 @@ type Props = {
   ) => void;
   onRestaurarTextoPrevia?: (regiao: ProvaPdfRegiao) => void;
   onAgruparTextosPrevia?: (regioes: ProvaPdfRegiao[]) => void;
-  onEditarGrupoPrevia?: (regioes: ProvaPdfRegiao[], texto: string, negrito: Array<[number, number]>) => void;
+  onEditarGrupoPrevia?: ComponentProps<typeof PapelariaPdfLivePreview>["onEditarGrupo"];
   onApagarTextosPrevia?: (regioes: ProvaPdfRegiao[]) => void;
   /** Campos extras (só operador): menu de contexto na prévia PDF. */
   permitirCamposExtras?: boolean;

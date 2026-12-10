@@ -302,3 +302,59 @@ export function distribuirGrupo(
   });
   return out;
 }
+
+/** Campo do modelo/repetição apagado na prévia (texto editado vazio). */
+function apagado(r: ProvaPdfRegiao): boolean {
+  return r.editado && !r.texto && (!r.tipo || r.tipo === "campo");
+}
+
+/** Todos os campos do grupo da região (ela mesma, se não for agrupada). */
+export function membrosDoGrupo(regioes: ProvaPdfRegiao[], r: ProvaPdfRegiao): ProvaPdfRegiao[] {
+  if (!r.grupo) return [r];
+  return regioes.filter((m) => m.grupo === r.grupo && m.pagina_saida === r.pagina_saida);
+}
+
+/**
+ * O que a prévia mostra: cada grupo vira UMA região (área das linhas com texto,
+ * texto unido, alinhamento do grupo, chave do 1º campo vivo); campos apagados somem.
+ */
+export function regioesParaExibir(regioes: ProvaPdfRegiao[]): ProvaPdfRegiao[] {
+  const out: ProvaPdfRegiao[] = [];
+  const vistos = new Set<string>();
+  for (const r of regioes) {
+    if (!r.grupo) {
+      if (!apagado(r)) out.push(r);
+      continue;
+    }
+    const id = `${r.grupo}|${r.pagina_saida}`;
+    if (vistos.has(id)) continue;
+    vistos.add(id);
+    const vivos = ordenarGrupo(membrosDoGrupo(regioes, r).filter((m) => m.texto));
+    const [cabeca] = vivos;
+    if (!cabeca) continue;
+    const area: ProvaPdfRegiao["area"] = [
+      Math.min(...vivos.map((v) => v.area[0])),
+      Math.min(...vivos.map((v) => v.area[1])),
+      Math.max(...vivos.map((v) => v.area[2])),
+      Math.max(...vivos.map((v) => v.area[3])),
+    ];
+    out.push({
+      ...cabeca,
+      ...textoDoGrupo(vivos),
+      area,
+      align_v: r.grupo_align_v ?? "topo",
+      align_h: r.grupo_align_h ?? "esquerda",
+    });
+  }
+  return out;
+}
+
+/** Campos apagados da página que «Restaurar campos apagados» devolve (grupos só se vazios por inteiro). */
+export function apagadosDaPagina(regioes: ProvaPdfRegiao[], pagina: number): ProvaPdfRegiao[] {
+  return regioes.filter(
+    (r) =>
+      r.pagina_saida === pagina &&
+      apagado(r) &&
+      (!r.grupo || membrosDoGrupo(regioes, r).every((m) => !m.texto)),
+  );
+}

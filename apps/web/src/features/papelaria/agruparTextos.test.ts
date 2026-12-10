@@ -49,3 +49,48 @@ describe("grupo no __campos_estilo", () => {
     expect(normalizarCamposEstilo(dados)).toEqual({ "0:1:A": { grupo: "g1" } });
   });
 });
+
+describe("prévia: grupo como região única e campos apagados", () => {
+  const reg = (chave: string, texto: string, y: number, extra: Record<string, unknown> = {}) =>
+    ({
+      chave,
+      modelo_id: 0,
+      pagina: 1,
+      pagina_saida: 0,
+      marcador: chave,
+      area: [0.1, y, 0.5, y + 0.05],
+      texto,
+      negrito: [],
+      template: "",
+      valores: {},
+      editado: true,
+      ...extra,
+    }) as import("@/api/papelariaProvaPdf").ProvaPdfRegiao;
+
+  it("grupo vira uma região com a área das linhas vivas e o alinhamento do grupo", async () => {
+    const { regioesParaExibir } = await import("./papelariaTextosEditados");
+    const g = { grupo: "g1", grupo_align_v: "base", grupo_align_h: "esquerda" };
+    const out = regioesParaExibir([
+      reg("b", "Anexo", 0.3, g),
+      reg("a", "Gabinete", 0.2, g),
+      reg("c", "", 0.4, g),
+      reg("x", "", 0.6),
+      reg("y", "Livre", 0.7),
+    ]);
+    expect(out.map((r) => [r.chave, r.texto, r.area[1], r.area[3], r.align_v])).toEqual([
+      ["a", "Gabinete\nAnexo", 0.2, 0.35, "base"],
+      ["y", "Livre", 0.7, 0.75, undefined],
+    ]);
+  });
+
+  it("restaurar apagados: campos soltos e grupos vazios por inteiro", async () => {
+    const { apagadosDaPagina } = await import("./papelariaTextosEditados");
+    const regs = [
+      reg("a", "Gabinete", 0.2, { grupo: "g1" }),
+      reg("b", "", 0.3, { grupo: "g1" }),
+      reg("c", "", 0.4, { grupo: "g2" }),
+      reg("x", "", 0.6),
+    ];
+    expect(apagadosDaPagina(regs, 0).map((r) => r.chave)).toEqual(["c", "x"]);
+  });
+});

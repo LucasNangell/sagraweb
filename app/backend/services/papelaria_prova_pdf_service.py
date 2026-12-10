@@ -1576,12 +1576,13 @@ def renderizar(
                 chave_estilo = f"{pidx + 1}:{campo['marcador']}"
                 estilo_campo = (estilos or {}).get(chave_estilo) or {}
                 if estilo_campo.get("grupo"):
-                    # Agrupado na prévia: pilha que desce a partir do topo.
+                    # Agrupado na prévia: uma pilha com o alinhamento escolhido no
+                    # editor (padrão: desce a partir do topo, cada linha onde estava).
                     campo = {
                         **campo,
                         "grupo": f"previa:{estilo_campo['grupo']}",
-                        "grupo_ancora": "topo",
-                        "grupo_alinhamento": "auto",
+                        "grupo_ancora": ancora_de_align_v(estilo_campo.get("align_v")) or "topo",
+                        "grupo_alinhamento": estilo_campo.get("align_h") or "auto",
                     }
                 pos_abs = (
                     estilo_campo.get("x_pt") is not None
@@ -1599,6 +1600,8 @@ def renderizar(
                         "bloquear_edicao": bool(campo.get("bloquear_edicao")),
                         "fonte": getattr(fonte, "nome", None),
                         "grupo": estilo_campo.get("grupo"),
+                        "grupo_align_v": estilo_campo.get("align_v") if estilo_campo.get("grupo") else None,
+                        "grupo_align_h": estilo_campo.get("align_h") if estilo_campo.get("grupo") else None,
                         "page_w": largura_pg,
                         "page_h": altura_pg,
                     }

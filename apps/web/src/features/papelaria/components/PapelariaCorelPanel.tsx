@@ -73,6 +73,7 @@ import {
   saveExtrasDraft,
 } from "@/features/papelaria/papelariaExtrasDraft";
 import {
+  agruparTextos,
   interpretarEdicao,
   TEXTOS_DADOS_KEY,
   textoComMarcasNegrito,
@@ -1537,6 +1538,28 @@ export function PapelariaCorelPanel({
     [camposEditaveisPrevia, removerTextoEditado],
   );
 
+  // Agrupar/Delete gravam direto em `__textos` (sem passar por variável do formulário).
+  const handleAgruparTextosPrevia = useCallback(
+    (regioes: ProvaPdfRegiao[]) => {
+      const out = agruparTextos(regioes, textosEditados);
+      if (!out) return;
+      setTextosEditados(out.textos);
+      // O texto unido cresce para baixo a partir da 1ª linha, como estava.
+      setCamposEstilo((prev) => ({
+        ...prev,
+        [out.cabeca]: { ...(prev[out.cabeca] ?? {}), align_v: "topo" },
+      }));
+    },
+    [textosEditados],
+  );
+
+  const handleApagarTextosPrevia = useCallback((regioes: ProvaPdfRegiao[]) => {
+    setTextosEditados((prev) => ({
+      ...prev,
+      ...Object.fromEntries(regioes.map((r) => [r.chave, ""])),
+    }));
+  }, []);
+
   const handleRestaurarTextoPrevia = useCallback(
     (regiao: ProvaPdfRegiao) => {
       if (
@@ -2624,6 +2647,8 @@ export function PapelariaCorelPanel({
             }
             onEditarTextoPrevia={handleEditarTextoPrevia}
             onRestaurarTextoPrevia={handleRestaurarTextoPrevia}
+            onAgruparTextosPrevia={handleAgruparTextosPrevia}
+            onApagarTextosPrevia={handleApagarTextosPrevia}
             permitirCamposExtras
             redesCatalogoExtras={(redesBloco?.redes ?? []).map((r) => ({
               chave: r.chave,

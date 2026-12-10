@@ -270,6 +270,8 @@ export function PapelariaPdfLivePreview({
   onRemoverCampoExtra,
   onMoverCampoExtra,
   onMoverCampoModelo,
+  onAgruparTextos,
+  onApagarTextos,
   extrasMeta,
   alteracoesCliente = null,
   partido = null,
@@ -298,6 +300,10 @@ export function PapelariaPdfLivePreview({
   onMoverCampoExtra?: (payload: MoverCampoExtraPayload) => void;
   /** Arraste de campos padrão do modelo (posição em `__campos_estilo`). */
   onMoverCampoModelo?: (payload: MoverCampoModeloPayload) => void;
+  /** Agrupar campos selecionados (mesma página) num campo só. */
+  onAgruparTextos?: (regioes: ProvaPdfRegiao[]) => void;
+  /** Delete: esvazia os campos do modelo/repetição (Restaurar desfaz). */
+  onApagarTextos?: (regioes: ProvaPdfRegiao[]) => void;
   /** Metadados locais dos extras (align/tamanho/posição) para o editor. */
   extrasMeta?: Record<string, ExtraEditorMeta>;
   /** O que o cliente alterou: as regiões ganham um balão de aviso (só na tela). */
@@ -414,6 +420,50 @@ export function PapelariaPdfLivePreview({
 
   const menuExtrasAtivo =
     permitirCamposExtras && Boolean(onAdicionarCampoExtra) && editavel;
+
+  // Seleção múltipla (Ctrl/Shift+clique) para Agrupar e Delete — só operador.
+  const [selecionadas, setSelecionadas] = useState<string[]>([]);
+  const regioesSelecionadas = useMemo(
+    () => todasRegioes.filter((r) => selecionadas.includes(r.chave)),
+    [todasRegioes, selecionadas],
+  );
+  const agrupaveis =
+    regioesSelecionadas.length >= 2 &&
+    regioesSelecionadas.every(
+      (r) =>
+        (!r.tipo || r.tipo === "campo") &&
+        !r.bloquear_edicao &&
+        r.pagina_saida === regioesSelecionadas[0]?.pagina_saida,
+    );
+  const apagarSelecionadas = useCallback(() => {
+    const campos: ProvaPdfRegiao[] = [];
+    for (const r of regioesSelecionadas) {
+      if (r.bloquear_edicao) continue;
+      const extraId = r.extra_id ?? (r.chave.startsWith("extra:") ? r.chave.slice(6) : null);
+      if (r.tipo === "campo_extra" || r.tipo === "rede_extra" || r.tipo === "partido_extra") {
+        if (extraId) onRemoverCampoExtra?.(extraId);
+      } else if (r.tipo === "rede") {
+        onEditarTexto?.(r, "");
+      } else {
+        campos.push(r);
+      }
+    }
+    if (campos.length) onApagarTextos?.(campos);
+    setSelecionadas([]);
+  }, [regioesSelecionadas, onRemoverCampoExtra, onEditarTexto, onApagarTextos]);
+  const algumDialogo = Boolean(textoDialog || redeDialog || partidoDialog);
+  useEffect(() => {
+    if (!menuExtrasAtivo || editando !== null || algumDialogo || !regioesSelecionadas.length) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Delete") return;
+      const alvo = e.target as HTMLElement | null;
+      if (alvo?.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role=dialog]")) return;
+      e.preventDefault();
+      apagarSelecionadas();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuExtrasAtivo, editando, algumDialogo, regioesSelecionadas.length, apagarSelecionadas]);
 
   /** Limpa só o conteúdo digitável; a tipografia vem da âncora. */
   const limparConteudoCriacao = useCallback(() => {
@@ -932,6 +982,7 @@ export function PapelariaPdfLivePreview({
                         drag && drag.chave === r.chave ? drag.cur : r.area;
                       const bloqueada = Boolean(r.bloquear_edicao);
                       const ativa = !bloqueada && r.chave === editando;
+                      const selecionada = menuExtrasAtivo && selecionadas.includes(r.chave);
                       const arrastandoEsta = Boolean(drag && drag.chave === r.chave);
                       const outroArrasteAtivo = Boolean(drag && drag.chave !== r.chave);
                       const estiloArea = estiloAreaFrac(area, caixa);
@@ -973,6 +1024,7 @@ export function PapelariaPdfLivePreview({
                               : "Clique para editar",
                         "data-testid": "papelaria-previa-regiao",
                         "data-editado": r.editado ? ("true" as const) : undefined,
+                        "aria-pressed": menuExtrasAtivo ? selecionada : undefined,
                         className: cn(
                           "peer absolute rounded-[2px] outline-1 outline-offset-1 transition-colors focus-visible:outline-2 focus-visible:outline-secondary-blue",
                           podeArrastar ? "cursor-grab active:cursor-grabbing" : "cursor-text",
@@ -980,7 +1032,9 @@ export function PapelariaPdfLivePreview({
                           outroArrasteAtivo && "pointer-events-none",
                           ativa
                             ? "bg-secondary-blue/10 outline outline-secondary-blue"
-                            : r.editado && !isExtra
+                            : selecionada
+                              ? "bg-secondary-blue/15 outline outline-2 outline-secondary-blue"
+                              : r.editado && !isExtra
                               ? "outline-dashed outline-amber-400/80 hover:bg-amber-100/30"
                               : "outline-dashed outline-transparent hover:bg-secondary-blue/5 hover:outline-secondary-blue/70",
                           arrastandoEsta && drag?.moved && "opacity-0",
@@ -992,11 +1046,20 @@ export function PapelariaPdfLivePreview({
                             e.stopPropagation();
                             return;
                           }
+                          if (menuExtrasAtivo && (e.ctrlKey || e.shiftKey || e.metaKey)) {
+                            setEditando(null);
+                            setSelecionadas((prev) =>
+                              prev.includes(r.chave) ? prev.filter((c) => c !== r.chave) : [...prev, r.chave],
+                            );
+                            return;
+                          }
+                          setSelecionadas(menuExtrasAtivo ? [r.chave] : []);
                           setEditando(r.chave);
                         },
                         onPointerDown: podeArrastar
                           ? (e: ReactPointerEvent<HTMLButtonElement>) => {
-                              if (e.button !== 0) return;
+                              // Ctrl/Shift+clique seleciona; não arrasta.
+                              if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey) return;
                               e.preventDefault();
                               e.stopPropagation();
                               // Arraste e edição não convivem.
@@ -1179,13 +1242,30 @@ export function PapelariaPdfLivePreview({
                           <ContextMenuTrigger asChild>
                             <button
                               {...botaoProps}
-                              onContextMenu={() => setEditando(null)}
+                              onContextMenu={() => {
+                                setEditando(null);
+                                setSelecionadas((prev) => (prev.includes(r.chave) ? prev : [r.chave]));
+                              }}
                             />
                           </ContextMenuTrigger>
                           <ContextMenuContent
                             className="z-[220] w-56"
                             data-testid="papelaria-previa-extras-menu"
                           >
+                            {agrupaveis && selecionadas.includes(r.chave) && onAgruparTextos ? (
+                              <>
+                                <ContextMenuItem
+                                  data-testid="papelaria-previa-agrupar"
+                                  onSelect={() => {
+                                    onAgruparTextos(regioesSelecionadas);
+                                    setSelecionadas([]);
+                                  }}
+                                >
+                                  Agrupar {regioesSelecionadas.length} campos
+                                </ContextMenuItem>
+                                <ContextMenuSeparator />
+                              </>
+                            ) : null}
                             <ContextMenuLabel>Adicionar texto</ContextMenuLabel>
                             {DIRECOES_EXTRA.map((d) => (
                               <ContextMenuItem

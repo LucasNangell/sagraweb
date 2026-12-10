@@ -307,6 +307,62 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
     expect(await screen.findByTestId("papelaria-previa-extras-menu")).toBeInTheDocument();
   });
 
+  it("Ctrl+clique seleciona; menu agrupa; Delete apaga os selecionados", async () => {
+    const regiao = (marcador: string, texto: string, y: number) => ({
+      chave: `0:1:${marcador}`,
+      modelo_id: 0,
+      pagina: 1,
+      pagina_saida: 0,
+      marcador,
+      area: [0.1, y, 0.6, y + 0.05],
+      texto,
+      negrito: [],
+      template: "",
+      valores: {},
+      editado: false,
+    });
+    api.previaPdfAoVivo.mockResolvedValue({
+      paginas: ["data:image/png;base64,AAA"],
+      ms: 5,
+      regioes: [regiao("A", "Gabinete 773", 0.2), regiao("B", "Anexo III", 0.3)],
+    });
+    const onAgrupar = vi.fn();
+    const onApagar = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <PapelariaPdfLivePreview
+          modeloId={7}
+          values={{ nome_deputado: "Ana" }}
+          onEditarTexto={vi.fn()}
+          permitirCamposExtras
+          onAdicionarCampoExtra={vi.fn()}
+          onAgruparTextos={onAgrupar}
+          onApagarTextos={onApagar}
+        />
+      </QueryClientProvider>,
+    );
+    const a = await screen.findByRole("button", { name: "Editar texto: Gabinete 773" });
+    const b = screen.getByRole("button", { name: "Editar texto: Anexo III" });
+    fireEvent.click(a, { ctrlKey: true });
+    fireEvent.click(b, { ctrlKey: true });
+    expect(screen.queryByRole("dialog", { name: "Editar texto da prévia" })).not.toBeInTheDocument();
+    expect(a).toHaveAttribute("aria-pressed", "true");
+    expect(b).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.contextMenu(b);
+    fireEvent.click(await screen.findByTestId("papelaria-previa-agrupar"));
+    expect(onAgrupar).toHaveBeenCalledWith([
+      expect.objectContaining({ chave: "0:1:A" }),
+      expect.objectContaining({ chave: "0:1:B" }),
+    ]);
+    expect(a).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(a, { ctrlKey: true });
+    fireEvent.keyDown(window, { key: "Delete" });
+    expect(onApagar).toHaveBeenCalledWith([expect.objectContaining({ chave: "0:1:A" })]);
+  });
+
   it("texto editado oferece restaurar o original", async () => {
     api.previaPdfAoVivo.mockResolvedValue({
       paginas: ["data:image/png;base64,AAA"],

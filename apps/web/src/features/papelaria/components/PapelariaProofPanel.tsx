@@ -125,6 +125,8 @@ type Props = {
     meta?: ExtraEditorMeta,
   ) => void;
   onRestaurarTextoPrevia?: (regiao: ProvaPdfRegiao) => void;
+  onAgruparTextosPrevia?: (regioes: ProvaPdfRegiao[]) => void;
+  onApagarTextosPrevia?: (regioes: ProvaPdfRegiao[]) => void;
   /** Campos extras (só operador): menu de contexto na prévia PDF. */
   permitirCamposExtras?: boolean;
   redesCatalogoExtras?: RedeCatalogoItem[];
@@ -210,6 +212,8 @@ export function PapelariaProofPanel({
   onLivePreviewValueChange,
   onEditarTextoPrevia,
   onRestaurarTextoPrevia,
+  onAgruparTextosPrevia,
+  onApagarTextosPrevia,
   permitirCamposExtras = true,
   redesCatalogoExtras = [],
   redesEstilosExtras,
@@ -1015,6 +1019,8 @@ export function PapelariaProofPanel({
                 : {})}
               onEditarTexto={onEditarTextoPrevia}
               onRestaurarTexto={onRestaurarTextoPrevia}
+              onAgruparTextos={onAgruparTextosPrevia}
+              onApagarTextos={onApagarTextosPrevia}
               permitirCamposExtras={permitirCamposExtras}
               redesCatalogo={redesCatalogoExtras}
               redesEstilos={redesEstilosExtras}

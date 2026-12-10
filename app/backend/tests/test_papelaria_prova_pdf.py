@@ -958,3 +958,81 @@ def test_salvar_campos_grupos_precisam_de_dois_campos(tmp_path, monkeypatch):
     assert por["CAMPOUM"]["grupo"] == "g1" and por["CAMPOUM"]["grupo_ancora"] == "centro"
     assert por["CAMPOUM"]["grupo_alinhamento"] == "centro"
     assert por["CAMPOTRES"]["grupo"] is None  # grupo de um campo só não vale
+
+
+def _pdf_base_repeticao(y0: float = 40) -> bytes:
+    if not os.path.isfile(_FONTE):
+        pytest.skip("fonte Arial indisponível")
+    doc = fitz.open()
+    page = doc.new_page(width=255.1, height=141.7)
+    page.insert_font(fontname="F1", fontfile=_FONTE)
+    for i, t in enumerate(("Gabinete 773", "Anexo III", "Telefone 3215")):
+        page.insert_text((20, y0 + i * 12), t, fontname="F1", fontsize=10)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def _linhas_com_y(pdf: bytes) -> list[tuple[str, float]]:
+    doc = fitz.open(stream=pdf, filetype="pdf")
+    try:
+        out = []
+        for b in doc[0].get_text("dict")["blocks"]:
+            for ln in b.get("lines", []):
+                txt = "".join(s["text"] for s in ln["spans"]).replace("\xa0", " ").strip()
+                if txt:
+                    out.append((txt, round(ln["spans"][0]["origin"][1], 1)))
+        return out
+    finally:
+        doc.close()
+
+
+def test_agrupar_linhas_da_repeticao_vira_um_campo_no_mesmo_lugar():
+    """Agrupar na prévia: 1º campo com o texto unido, os outros vazios (apagados)."""
+    from services import papelaria_prova_pdf_service as svc
+    from services.papelaria_repeticao_service import campos_editaveis
+
+    base = _pdf_base_repeticao()
+    campos, _ = campos_editaveis(base)
+    textos = {
+        "1:Gabinete 773": "Gabinete 773\nAnexo III\nTelefone 3215",
+        "1:Anexo III": "",
+        "1:Telefone 3215": "",
+    }
+    saida = svc.renderizar(base, campos, {}, textos=textos)
+    linhas = _linhas_com_y(saida)
+    assert [t for t, _ in linhas] == ["Gabinete 773", "Anexo III", "Telefone 3215"]
+    # Cada texto aparece uma vez e a 1ª linha fica onde estava.
+    ys = [y for _, y in linhas]
+    assert abs(ys[0] - 40) < 1.5
+    assert ys[0] < ys[1] < ys[2]
+
+
+def test_apagar_campo_da_repeticao_com_texto_vazio():
+    from services import papelaria_prova_pdf_service as svc
+    from services.papelaria_repeticao_service import campos_editaveis
+
+    base = _pdf_base_repeticao()
+    campos, _ = campos_editaveis(base)
+    saida = svc.renderizar(base, campos, {}, textos={"1:Anexo III": ""})
+    assert [t for t, _ in _linhas_com_y(saida)] == ["Gabinete 773", "Telefone 3215"]
+
+
+def test_agrupar_na_parte_de_baixo_cresce_para_baixo_com_topo():
+    """Grupo no rodapé: «topo» (gravado ao agrupar) mantém a 1ª linha no lugar."""
+    from services import papelaria_prova_pdf_service as svc
+    from services.papelaria_repeticao_service import campos_editaveis
+
+    base = _pdf_base_repeticao(y0=100)
+    campos, _ = campos_editaveis(base)
+    textos = {
+        "1:Gabinete 773": "Gabinete 773\nAnexo III\nTelefone 3215",
+        "1:Anexo III": "",
+        "1:Telefone 3215": "",
+    }
+    saida = svc.renderizar(
+        base, campos, {}, textos=textos, estilos={"1:Gabinete 773": {"align_v": "topo"}}
+    )
+    ys = [y for _, y in _linhas_com_y(saida)]
+    assert abs(ys[0] - 100) < 1.5
+    assert ys[0] < ys[1] < ys[2]

@@ -235,3 +235,24 @@ export function regiaoAlteradaPeloCliente(
   const campos = new Set(alteracoes.campos);
   return [...(regiao.template ?? "").matchAll(VARIAVEL_RE)].some((m) => campos.has(chaveDoCampo(m[1] ?? "")));
 }
+
+/**
+ * Agrupar campos da prévia (ex.: linhas da repetição de SP): o campo de cima
+ * recebe o texto de todos, uma linha por campo, e os outros ficam vazios — o
+ * servidor apaga o original deles. Usa o texto já editado (com negrito) quando houver.
+ */
+export function agruparTextos(
+  regioes: Pick<ProvaPdfRegiao, "chave" | "texto" | "area">[],
+  textos: Record<string, string>,
+): { cabeca: string; textos: Record<string, string> } | null {
+  if (regioes.length < 2) return null;
+  const ordem = [...regioes].sort((a, b) => a.area[1] - b.area[1] || a.area[0] - b.area[0]);
+  const [cabeca, ...resto] = ordem;
+  const unido = ordem
+    .map((r) => textos[r.chave] ?? r.texto)
+    .filter((t) => t !== "")
+    .join("\n");
+  const novos = { ...textos, [cabeca.chave]: unido };
+  for (const r of resto) novos[r.chave] = "";
+  return { cabeca: cabeca.chave, textos: novos };
+}

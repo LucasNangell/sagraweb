@@ -94,3 +94,19 @@ describe("prévia: grupo como região única e campos apagados", () => {
     expect(apagadosDaPagina(regs, 0).map((r) => r.chave)).toEqual(["c", "x"]);
   });
 });
+
+describe("bloco detectado na réplica", () => {
+  it("bloco sem edição aparece como um campo; editado se qualquer linha foi editada", async () => {
+    const { regioesParaExibir } = await import("./papelariaTextosEditados");
+    const reg = (chave: string, texto: string, y: number, editado: boolean) =>
+      ({
+        chave, modelo_id: 0, pagina: 1, pagina_saida: 0, marcador: chave,
+        area: [0.1, y, 0.5, y + 0.05], texto, negrito: [], template: "", valores: {},
+        editado, grupo: "auto-1", grupo_align_h: "centro",
+      }) as import("@/api/papelariaProvaPdf").ProvaPdfRegiao;
+    const [so] = regioesParaExibir([reg("a", "Linha 1", 0.1, false), reg("b", "Linha 2", 0.2, false)]);
+    expect([so.texto, so.editado, so.align_h]).toEqual(["Linha 1\nLinha 2", false, "centro"]);
+    const [ed] = regioesParaExibir([reg("a", "Linha 1", 0.1, false), reg("b", "Linha 2b", 0.2, true)]);
+    expect(ed.editado).toBe(true);
+  });
+});

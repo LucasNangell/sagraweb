@@ -1105,3 +1105,123 @@ def test_grupo_alinhado_na_base_fecha_o_espaco_das_linhas_apagadas():
     # Base do grupo = linha do Telefone (64): a única linha vai para lá.
     assert abs(linhas[0][1] - 64) < 1.5
     assert {r["grupo_align_v"] for r in regioes} == {"base"}
+
+
+def test_replica_detecta_bloco_por_fonte_tamanho_linhas_e_alinhamento():
+    if not os.path.isfile(_FONTE_BOLD):
+        pytest.skip("fonte Arial Bold indisponível")
+    from services.papelaria_repeticao_service import campos_editaveis
+
+    doc = fitz.open()
+    page = doc.new_page(width=255.1, height=141.7)
+    page.insert_font(fontname="F1", fontfile=_FONTE)
+    page.insert_font(fontname="F2", fontfile=_FONTE_BOLD)
+    page.insert_text((20, 20), "Nome Negrito", fontname="F2", fontsize=10)  # outra fonte
+    page.insert_text((20, 32), "Gabinete 773", fontname="F1", fontsize=10)
+    page.insert_text((20, 44), "Anexo III", fontname="F1", fontsize=10)
+    page.insert_text((20, 56), "Telefone 3215", fontname="F1", fontsize=10)
+    page.insert_text((20, 68), "Rodapé menor", fontname="F1", fontsize=7)  # outro tamanho
+    # Bloco centralizado em x=180 (larguras diferentes).
+    for i, t in enumerate(("Centro", "Linha bem mais longa")):
+        larg = fitz.Font(fontfile=_FONTE).text_length(t, fontsize=8)
+        page.insert_text((180 - larg / 2, 100 + i * 10), t, fontname="F1", fontsize=8)
+    base = doc.tobytes()
+    doc.close()
+
+    campos, _ = campos_editaveis(base)
+    por = {c["marcador"]: c for c in campos}
+    g = por["Gabinete 773"].get("grupo")
+    assert g and por["Anexo III"]["grupo"] == g and por["Telefone 3215"]["grupo"] == g
+    assert por["Gabinete 773"]["grupo_alinhamento"] == "esquerda"
+    assert abs(por["Gabinete 773"]["entrelinha"] - 1.2) < 0.05
+    assert not por["Nome Negrito"].get("grupo") and not por["Rodapé menor"].get("grupo")
+    gc = por["Centro"].get("grupo")
+    assert gc and gc != g and por["Linha bem mais longa"]["grupo"] == gc
+    assert por["Centro"]["grupo_alinhamento"] == "centro"
+
+
+def test_bloco_detectado_editar_uma_linha_empurra_as_outras():
+    from services import papelaria_prova_pdf_service as svc
+    from services.papelaria_repeticao_service import campos_editaveis
+
+    base = _pdf_base_repeticao()
+    campos, _ = campos_editaveis(base)
+    assert len({c.get("grupo") for c in campos}) == 1
+    regioes: list = []
+    saida = svc.renderizar(base, campos, {}, textos={"1:Gabinete 773": "Gabinete 773\nBloco B"}, regioes=regioes)
+    linhas = dict(_linhas_com_y(saida))
+    assert abs(linhas["Gabinete 773"] - 40) < 1.5
+    assert linhas["Anexo III"] > linhas["Bloco B"] > linhas["Gabinete 773"]
+    assert linhas["Telefone 3215"] > linhas["Anexo III"]
+    assert {r["grupo"] for r in regioes} == {"auto-1"}
+
+    # Sem edição: o bloco fica intacto, mas a prévia já sabe que é um bloco.
+    regioes = []
+    svc.renderizar(base, campos, {}, textos={}, regioes=regioes)
+    assert {(r["grupo"], r["grupo_align_h"]) for r in regioes} == {("auto-1", "esquerda")}
+
+
+def test_replica_junta_pedacos_da_mesma_linha_e_ignora_sobrepostos():
+    from services import papelaria_prova_pdf_service as svc
+    from services.papelaria_repeticao_service import campos_editaveis
+
+    if not os.path.isfile(_FONTE):
+        pytest.skip("fonte Arial indisponível")
+    fonte = fitz.Font(fontfile=_FONTE)
+    doc = fitz.open()
+    page = doc.new_page(width=255.1, height=141.7)
+    page.insert_font(fontname="F1", fontfile=_FONTE)
+
+    def direita(t: str, y: float, x1: float = 230) -> None:
+        page.insert_text((x1 - fonte.text_length(t, fontsize=8), y), t, fontname="F1", fontsize=8)
+
+    direita("Av. Tancredo Neves, 274", 40)
+    direita("- Loja 1 - Térreo", 50)
+    # «Bloco B» na mesma linha, um espaço antes (outro trecho do PDF).
+    page.insert_text((230 - fonte.text_length("- Loja 1 - Térreo", fontsize=8) - 2.2 - fonte.text_length("Bloco B", fontsize=8), 50), "Bloco B", fontname="F1", fontsize=8)
+    direita("Centro Empresarial", 60)
+    base = doc.tobytes()
+    doc.close()
+
+    campos, _ = campos_editaveis(base)
+    n = lambda t: t.replace("\xad", "-")  # noqa: E731 — hífen extraído como hífen suave
+    por = {n(c["marcador"]): c for c in campos}
+    assert "- Loja 1 - Térreo" not in por
+    linha = por["Bloco B"]
+    assert n(linha["template"]) == "Bloco B - Loja 1 - Térreo"
+    assert [n(m) for m in linha["juntar"]] == ["- Loja 1 - Térreo"]
+    g = linha["grupo"]
+    assert g and por["Av. Tancredo Neves, 274"]["grupo"] == g == por["Centro Empresarial"]["grupo"]
+    assert linha["grupo_alinhamento"] == "direita"
+
+    # Editar a 1ª linha: a linha juntada desce inteira, alinhada à direita.
+    regioes: list = []
+    saida = svc.renderizar(
+        base, campos, {}, textos={"1:Av. Tancredo Neves, 274": "Av. Tancredo Neves, 274\nSala 2"}, regioes=regioes
+    )
+    assert "Bloco B - Loja 1 - Térreo" in n(_textos(saida)).replace("\n", " ")
+    assert any(n(r["texto"]) == "Bloco B - Loja 1 - Térreo" for r in regioes)
+
+
+def test_detectar_blocos_linha_com_pedacos_sobrepostos_fica_de_fora():
+    """Verso da SP 6374: «Blo» + «ck - Shop…» + «B» sobrepostos quebram o bloco."""
+    from services.papelaria_repeticao_service import detectar_blocos
+
+    def t(m, x0, x1, base):
+        return {"marcador": m, "pagina": 2, "fonte": "Stone", "tamanho": 6.5,
+                "bbox_pt": [x0, base - 4.8, x1, base + 1.7], "base_pt": base}
+
+    textos = [
+        t("Av. Tancredo Neves, nº 274", 153.05, 232.14, 77.18),
+        t("ck    - Shop 1 - Ground Floor", 149.72, 232.14, 84.93),
+        t("Blo", 140.72, 149.72, 84.93),
+        t("B", 157.82, 161.55, 84.93),
+        t("Iguatemi Business Center", 159.95, 232.14, 92.69),
+        t("Path of the Trees", 180.0, 232.14, 100.45),
+    ]
+    ajustes, juntados = detectar_blocos(textos)
+    assert not juntados
+    grupos = {textos[i]["marcador"]: a.get("grupo") for i, a in ajustes.items()}
+    # A linha bagunçada não entra; as de baixo seguem formando um bloco (à direita).
+    assert "Blo" not in grupos and "B" not in grupos and "ck    - Shop 1 - Ground Floor" not in grupos
+    assert grupos["Iguatemi Business Center"] == grupos["Path of the Trees"] is not None

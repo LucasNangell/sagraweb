@@ -329,7 +329,8 @@ export function regioesParaExibir(regioes: ProvaPdfRegiao[]): ProvaPdfRegiao[] {
     const id = `${r.grupo}|${r.pagina_saida}`;
     if (vistos.has(id)) continue;
     vistos.add(id);
-    const vivos = ordenarGrupo(membrosDoGrupo(regioes, r).filter((m) => m.texto));
+    const membros = membrosDoGrupo(regioes, r);
+    const vivos = ordenarGrupo(membros.filter((m) => m.texto));
     const [cabeca] = vivos;
     if (!cabeca) continue;
     const area: ProvaPdfRegiao["area"] = [
@@ -342,6 +343,7 @@ export function regioesParaExibir(regioes: ProvaPdfRegiao[]): ProvaPdfRegiao[] {
       ...cabeca,
       ...textoDoGrupo(vivos),
       area,
+      editado: membros.some((m) => m.editado),
       align_v: r.grupo_align_v ?? "topo",
       align_h: r.grupo_align_h ?? "esquerda",
     });

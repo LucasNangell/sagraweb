@@ -558,6 +558,9 @@ def analisar_pdf(content_or_path: Any) -> dict[str, Any]:
                             "y_mm": round(y0 * 25.4 / 72, 2),
                             "alinhamento_sugerido": alinhamento_sugerido(x0, x1, w),
                             "ancora_sugerida": ancora_sugerida(y0, y1, h),
+                            # Geometria em pt (blocos de linhas na repetição).
+                            "bbox_pt": [round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2)],
+                            "base_pt": round(float(base["origin"][1]), 2),
                         }
                         if len(fontes_linha) > 1:
                             # Linha com estilos mistos (ex.: nome em negrito).
@@ -1086,6 +1089,35 @@ _ASC = 0.85
 _DESC = 0.25
 
 
+def _grupo_exibido(campo: dict[str, Any], estilo: Optional[dict[str, Any]]) -> Optional[str]:
+    """Id do bloco que a prévia mostra como um campo só (agrupado nela ou detectado na repetição)."""
+    if (estilo or {}).get("grupo"):
+        return str(estilo["grupo"])
+    g = str(campo.get("grupo") or "")
+    return g if g.startswith("auto-") else None
+
+
+def _grupo_efetivo(campo: dict[str, Any], estilo: Optional[dict[str, Any]]) -> Optional[str]:
+    """Id usado no empilhamento (o agrupado na prévia não se mistura com os do modelo)."""
+    if (estilo or {}).get("grupo"):
+        return f"previa:{estilo['grupo']}"
+    return _grupo_exibido(campo, estilo)
+
+
+def _grupo_da_regiao(campo: dict[str, Any], grupo: Optional[str]) -> dict[str, Any]:
+    """Campos da região para a prévia juntar o bloco (alinhamento do bloco inteiro)."""
+    from services.papelaria_campos_estilo_service import align_v_de_ancora
+
+    if not grupo:
+        return {"grupo": None}
+    alinhamento = campo.get("grupo_alinhamento")
+    return {
+        "grupo": grupo,
+        "grupo_align_v": align_v_de_ancora(campo.get("grupo_ancora") or "topo"),
+        "grupo_align_h": alinhamento if alinhamento in ("esquerda", "centro", "direita") else None,
+    }
+
+
 def _empilhar_grupos(layouts: list[dict[str, Any]], altura_pg: float) -> None:
     """
     Campos do mesmo grupo viram uma pilha: na ordem em que estão no modelo,
@@ -1478,10 +1510,19 @@ def renderizar(
             }
             planos = []
             fixos: list[tuple[dict[str, Any], dict[str, Any]]] = []
+            # Bloco (agrupado na prévia ou detectado na repetição) com alguma linha
+            # editada: todas as linhas dele são redesenhadas, empilhadas.
+            grupos_editados = {
+                g
+                for campo, _a in itens
+                if (g := _grupo_efetivo(campo, (estilos or {}).get(f"{pidx + 1}:{campo['marcador']}")))
+                and textos is not None
+                and f"{pidx + 1}:{campo['marcador']}" in textos
+            }
             for campo, alvo in itens:
                 if campo.get("somente_se_editado") and not (
                     textos is not None and f"{pidx + 1}:{campo['marcador']}" in textos
-                ):
+                ) and _grupo_efetivo(campo, (estilos or {}).get(f"{pidx + 1}:{campo['marcador']}")) not in grupos_editados:
                     fixos.append((campo, alvo))
                     continue
                 fonte = fontes_cache.get(alvo["xref"])
@@ -1575,14 +1616,19 @@ def renderizar(
                 regiao: Optional[dict[str, Any]] = None
                 chave_estilo = f"{pidx + 1}:{campo['marcador']}"
                 estilo_campo = (estilos or {}).get(chave_estilo) or {}
-                if estilo_campo.get("grupo"):
-                    # Agrupado na prévia: uma pilha com o alinhamento escolhido no
-                    # editor (padrão: desce a partir do topo, cada linha onde estava).
+                grupo_exibido = _grupo_exibido(campo, estilo_campo)
+                if grupo_exibido:
+                    # Bloco: uma pilha com o alinhamento escolhido no editor (padrão:
+                    # o detectado, ou desce a partir do topo, cada linha onde estava).
                     campo = {
                         **campo,
-                        "grupo": f"previa:{estilo_campo['grupo']}",
-                        "grupo_ancora": ancora_de_align_v(estilo_campo.get("align_v")) or "topo",
-                        "grupo_alinhamento": estilo_campo.get("align_h") or "auto",
+                        "grupo": _grupo_efetivo(campo, estilo_campo),
+                        "grupo_ancora": ancora_de_align_v(estilo_campo.get("align_v"))
+                        or campo.get("grupo_ancora")
+                        or "topo",
+                        "grupo_alinhamento": estilo_campo.get("align_h")
+                        or campo.get("grupo_alinhamento")
+                        or "auto",
                     }
                 pos_abs = (
                     estilo_campo.get("x_pt") is not None
@@ -1599,9 +1645,7 @@ def renderizar(
                         "editado": editado,
                         "bloquear_edicao": bool(campo.get("bloquear_edicao")),
                         "fonte": getattr(fonte, "nome", None),
-                        "grupo": estilo_campo.get("grupo"),
-                        "grupo_align_v": estilo_campo.get("align_v") if estilo_campo.get("grupo") else None,
-                        "grupo_align_h": estilo_campo.get("align_h") if estilo_campo.get("grupo") else None,
+                        **_grupo_da_regiao(campo, grupo_exibido),
                         "page_w": largura_pg,
                         "page_h": altura_pg,
                     }
@@ -1826,7 +1870,8 @@ def renderizar(
                         {
                             "pagina": pidx + 1,
                             "marcador": campo["marcador"],
-                            "texto": campo["marcador"],
+                            # Linha juntada (pedaços lado a lado): o texto inteiro.
+                            "texto": campo.get("template") or campo["marcador"],
                             "negrito": [],
                             "template": "",
                             "valores": {},
@@ -1835,6 +1880,7 @@ def renderizar(
                             "page_w": largura_pg,
                             "page_h": altura_pg,
                             "area": _area_relativa(alvo["bbox"], largura_pg, altura_pg),
+                            **_grupo_da_regiao(campo, _grupo_exibido(campo, {})),
                         }
                     )
             ops_linhas = _mover_linhas_acima(

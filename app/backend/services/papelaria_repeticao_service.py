@@ -923,6 +923,137 @@ def resumo_base(ano: int, nro: int) -> Optional[dict[str, Any]]:
     }
 
 
+_ALINHAMENTOS_BLOCO = ("esquerda", "centro", "direita")
+
+
+def _alinhamentos_comuns(a: list[float], b: list[float], tol: float) -> list[str]:
+    """Bordas que coincidem entre duas linhas (bbox em pt)."""
+    pares = {
+        "esquerda": (a[0], b[0]),
+        "centro": ((a[0] + a[2]) / 2.0, (b[0] + b[2]) / 2.0),
+        "direita": (a[2], b[2]),
+    }
+    return [m for m in _ALINHAMENTOS_BLOCO if abs(pares[m][0] - pares[m][1]) <= tol]
+
+
+def _linhas_da_base(textos: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    Pedaços na mesma linha (mesma página, fonte, tamanho e base), lado a lado e
+    sem se sobrepor, viram uma linha só (ex.: «Bloco B» + «- Loja 1 - Térreo»).
+    Linha com pedaços sobrepostos fica fora dos blocos (``bloqueada``).
+    """
+    linhas: list[dict[str, Any]] = []
+    for i in sorted(
+        (i for i, t in enumerate(textos) if t.get("bbox_pt") and t.get("base_pt") is not None),
+        key=lambda i: (textos[i]["pagina"], textos[i]["base_pt"], textos[i]["bbox_pt"][0]),
+    ):
+        t = textos[i]
+        tam = float(t.get("tamanho") or 0)
+        par = next(
+            (
+                ln
+                for ln in linhas
+                if ln["pagina"] == t["pagina"]
+                and ln["fonte"] == t.get("fonte")
+                and abs(ln["tamanho"] - tam) <= 0.05
+                and abs(ln["base"] - float(t["base_pt"])) <= 0.5
+                and float(t["bbox_pt"][0]) - ln["bbox"][2] <= 2.0 * tam
+            ),
+            None,
+        )
+        if par is None:
+            linhas.append(
+                {
+                    "idx": [i],
+                    "pagina": t["pagina"],
+                    "fonte": t.get("fonte"),
+                    "tamanho": tam,
+                    "base": float(t["base_pt"]),
+                    "bbox": list(t["bbox_pt"]),
+                    "texto": t["marcador"],
+                    "bloqueada": False,
+                }
+            )
+            continue
+        folga = float(t["bbox_pt"][0]) - par["bbox"][2]
+        if folga < -0.5:
+            par["bloqueada"] = True
+        par["texto"] += (" " if folga > 0.25 * tam else "") + t["marcador"]
+        par["idx"].append(i)
+        par["bbox"] = [
+            min(par["bbox"][0], t["bbox_pt"][0]),
+            min(par["bbox"][1], t["bbox_pt"][1]),
+            max(par["bbox"][2], t["bbox_pt"][2]),
+            max(par["bbox"][3], t["bbox_pt"][3]),
+        ]
+    return linhas
+
+
+def detectar_blocos(textos: list[dict[str, Any]]) -> tuple[dict[int, dict[str, Any]], set[int]]:
+    """
+    Linhas seguidas da mesma página com a mesma fonte e tamanho, espaçamento
+    regular e um alinhamento em comum (esquerda/centro/direita) formam um bloco
+    — um campo só na prévia. Devolve (índice → ajustes do campo, índices que
+    foram juntados a outro campo da mesma linha).
+    """
+    ajustes: dict[int, dict[str, Any]] = {}
+    juntados: set[int] = set()
+    linhas = _linhas_da_base(textos)
+    for ln in linhas:
+        if len(ln["idx"]) > 1 and not ln["bloqueada"]:
+            cabeca, *resto = ln["idx"]
+            ajustes[cabeca] = {
+                "template": ln["texto"],
+                "juntar": [textos[k]["marcador"] for k in resto],
+            }
+            juntados.update(resto)
+    blocos: list[dict[str, Any]] = []
+    for ln in linhas:
+        if ln["bloqueada"] or ln["tamanho"] <= 0:
+            continue
+        tam = ln["tamanho"]
+        tol = max(1.0, 0.15 * tam)
+        escolha = None
+        for bloco in blocos:
+            ult = bloco["linhas"][-1]
+            if ult["pagina"] != ln["pagina"] or ult["fonte"] != ln["fonte"]:
+                continue
+            if abs(ult["tamanho"] - tam) > 0.05:
+                continue
+            gap = ln["base"] - ult["base"]
+            if not (0.8 * tam <= gap <= 1.6 * tam):
+                continue
+            if bloco["gap"] is not None and abs(gap - bloco["gap"]) > 0.2 * tam:
+                continue
+            # Alinhamentos que valem para todas as linhas do bloco até aqui.
+            modos = [m for m in _alinhamentos_comuns(ult["bbox"], ln["bbox"], tol) if m in bloco["modos"]]
+            if not modos:
+                continue
+            if escolha is None or gap < escolha[1]:
+                escolha = (bloco, gap, modos)
+        if escolha:
+            bloco, gap, modos = escolha
+            bloco["linhas"].append(ln)
+            bloco["gap"], bloco["modos"] = gap, modos
+        else:
+            blocos.append({"linhas": [ln], "gap": None, "modos": list(_ALINHAMENTOS_BLOCO)})
+    n = 0
+    for bloco in blocos:
+        if len(bloco["linhas"]) < 2:
+            continue
+        n += 1
+        tam = bloco["linhas"][0]["tamanho"]
+        entrelinha = round(max(0.8, min(3.0, bloco["gap"] / tam)), 3)
+        for ln in bloco["linhas"]:
+            ajustes.setdefault(ln["idx"][0], {}).update(
+                grupo=f"auto-{n}",
+                grupo_ancora="topo",
+                grupo_alinhamento=bloco["modos"][0],
+                entrelinha=entrelinha,
+            )
+    return ajustes, juntados
+
+
 def campos_editaveis(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], list[str]]:
     """Cada texto da base vira um campo editável na prévia (redesenhado só se editado)."""
     from services.papelaria_prova_pdf_service import analisar_pdf
@@ -941,6 +1072,10 @@ def campos_editaveis(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], list[str]]
         }
         for t in analise["textos"]
     ]
+    ajustes, juntados = detectar_blocos(analise["textos"])
+    for idx, ajuste in ajustes.items():
+        campos[idx].update(ajuste)
+    campos = [c for i, c in enumerate(campos) if i not in juntados]
     avisos = []
     incompletas = [f["nome"] for f in analise.get("fontes") or [] if not (f.get("editavel") and f.get("completa"))]
     if incompletas:

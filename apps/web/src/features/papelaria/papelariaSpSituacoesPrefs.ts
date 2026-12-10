@@ -16,6 +16,28 @@ export function loadPapelariaSpSituacoes(): string[] {
   }
 }
 
+/** Andamentos fora da lista padrão: tudo o mais no setor SEFOC aparece sem configurar nada. */
+export const PAPELARIA_SP_SITUACOES_EXCLUIDAS_PADRAO = [
+  "Entregue",
+  "Cancelado",
+  "Aguard. Aprovação",
+  "Pendência Usuário",
+  "Produção Suspensa",
+] as const;
+
+const normalizar = (s: string) => s.trim().toLocaleLowerCase("pt-BR");
+const EXCLUIDAS = new Set(PAPELARIA_SP_SITUACOES_EXCLUIDAS_PADRAO.map(normalizar));
+
+/** Situações da lista padrão, a partir de todas as situações cadastradas. */
+export function situacoesPadraoPapelaria(todas: readonly string[]): string[] {
+  return todas.filter((s) => s.trim() && !EXCLUIDAS.has(normalizar(s)));
+}
+
+/** Volta à lista padrão (remove a escolha pessoal). */
+export function clearPapelariaSpSituacoes(): void {
+  localStorage.removeItem(PAPELARIA_SP_SITUACOES_KEY);
+}
+
 export function savePapelariaSpSituacoes(situacoes: string[]): void {
   const cleaned = [
     ...new Set(

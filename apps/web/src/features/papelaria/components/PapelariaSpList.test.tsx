@@ -19,17 +19,26 @@ const searchRow = {
   andamento_ponto: "918713",
 };
 
+const searchCalls: { situacao: string[]; setor: string[]; enabled: boolean }[] = [];
+
 vi.mock("@/api/hooks/useOsSearch", () => ({
-  useOsSearch: () => ({
+  useOsSearch: (filters: { situacao: string[]; setor: string[] }, enabled: boolean) => {
+    searchCalls.push({ situacao: filters.situacao, setor: filters.setor, enabled });
+    return {
     data: { data: [searchRow, { ...searchRow, nr_os: 6101, maquina: null }] },
     isLoading: false,
     isError: false,
     refetch: vi.fn(),
-  }),
+    };
+  },
 }));
 
 vi.mock("@/api/hooks/useAuxLookups", () => ({
-  useSituacoesLookup: () => ({ data: ["Em execução"], isLoading: false }),
+  useSituacoesLookup: () => ({
+    data: ["Em execução", "Entregue", "Cancelado", "Aguard. Aprovação", "Pendência Usuário", "Produção Suspensa", "Saída p/"],
+    isLoading: false,
+    isError: false,
+  }),
   useSetoresLookup: () => ({ data: ["SEFOC"], isLoading: false }),
 }));
 
@@ -121,5 +130,24 @@ describe("PapelariaSpList", () => {
     expect(screen.queryByTestId("papelaria-sp-row-6100-2026")).not.toBeInTheDocument();
     expect(screen.getByTestId("papelaria-sp-row-6101-2026")).toBeInTheDocument();
     expect(screen.getByText("1 de 2 SP(s)")).toBeInTheDocument();
+  });
+
+  it("sem preferência salva usa a lista padrão do SEFOC, sem exigir configuração", () => {
+    localStorage.removeItem(PAPELARIA_SP_SITUACOES_KEY);
+    searchCalls.length = 0;
+    renderList();
+    expect(screen.getByTestId("papelaria-sp-row-6100-2026")).toBeInTheDocument();
+    const ultima = searchCalls.at(-1)!;
+    expect(ultima.enabled).toBe(true);
+    expect(ultima.setor).toEqual(["SEFOC"]);
+    expect(ultima.situacao).toEqual(["Em execução", "Saída p/"]);
+  });
+
+  it("Restaurar padrão apaga a escolha pessoal", () => {
+    renderList();
+    fireEvent.click(screen.getByTestId("papelaria-sp-list-settings"));
+    fireEvent.click(screen.getByTestId("papelaria-sp-situacoes-padrao"));
+    expect(localStorage.getItem(PAPELARIA_SP_SITUACOES_KEY)).toBeNull();
+    expect(searchCalls.at(-1)!.situacao).toEqual(["Em execução", "Saída p/"]);
   });
 });

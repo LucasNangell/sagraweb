@@ -9,8 +9,11 @@ import { defaultOsFilters } from "@/features/os/osFiltersStore";
 import type { OsSearchFilters, OsSearchRow } from "@/features/os/types";
 import { sameOsRow } from "../papelariaSelection";
 import {
+  clearPapelariaSpSituacoes,
   loadPapelariaSpSituacoes,
+  PAPELARIA_SP_SITUACOES_EXCLUIDAS_PADRAO,
   savePapelariaSpSituacoes,
+  situacoesPadraoPapelaria,
 } from "../papelariaSpSituacoesPrefs";
 import { PapelariaSpContextMenu } from "./PapelariaSpContextMenu";
 
@@ -71,13 +74,20 @@ export function PapelariaSpList({
 }: Props) {
   const [busca, setBusca] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [situacoes, setSituacoes] = useState<string[]>(() =>
+  /** Escolha pessoal salva; vazia = lista padrão do SEFOC. */
+  const [situacoesSalvas, setSituacoesSalvas] = useState<string[]>(() =>
     loadPapelariaSpSituacoes(),
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [draftSituacoes, setDraftSituacoes] = useState<string[]>(situacoes);
+  const [draftSituacoes, setDraftSituacoes] = useState<string[]>([]);
 
   const situacoesQuery = useSituacoesLookup();
+  const usandoPadrao = situacoesSalvas.length === 0;
+  const situacoesPadrao = useMemo(
+    () => situacoesPadraoPapelaria(situacoesQuery.data ?? []),
+    [situacoesQuery.data],
+  );
+  const situacoes = usandoPadrao ? situacoesPadrao : situacoesSalvas;
   const filters = useMemo(
     () => buildPapelariaSpFilters(situacoes),
     [situacoes],
@@ -102,11 +112,24 @@ export function PapelariaSpList({
     setSettingsOpen(true);
   };
 
-  const saveSettings = () => {
-    savePapelariaSpSituacoes(draftSituacoes);
-    setSituacoes([...draftSituacoes]);
+  const restaurarPadrao = () => {
+    clearPapelariaSpSituacoes();
+    setSituacoesSalvas([]);
     setSettingsOpen(false);
   };
+
+  const saveSettings = () => {
+    // Nada marcado = volta ao padrão, nunca uma lista vazia sem saída.
+    if (draftSituacoes.length === 0) {
+      restaurarPadrao();
+      return;
+    }
+    savePapelariaSpSituacoes(draftSituacoes);
+    setSituacoesSalvas(loadPapelariaSpSituacoes());
+    setSettingsOpen(false);
+  };
+
+  const carregandoSituacoes = usandoPadrao && situacoesQuery.isLoading;
 
   return (
     <section
@@ -121,10 +144,10 @@ export function PapelariaSpList({
         <div className="min-w-0">
           <h2 className="text-xs font-bold text-secondary-blue">SPs — SEFOC</h2>
           <p className="truncate text-[10px] text-neutral-500">
-            {situacoes.length === 0
-              ? "Configure as situações na engrenagem"
-              : searchQuery.isLoading
+            {carregandoSituacoes || searchQuery.isLoading
                 ? "Carregando…"
+                : situacoes.length === 0
+                  ? "Nenhuma situação disponível"
                 : termo
                   ? `${rows.length} de ${allRows.length} SP(s)`
                   : `${allRows.length} SP(s)`}
@@ -181,12 +204,22 @@ export function PapelariaSpList({
         className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto"
         data-papelaria-sp-scroll=""
       >
-        {situacoes.length === 0 ? (
+        {usandoPadrao && situacoesQuery.isError ? (
+          <div className="space-y-2 p-4 text-center text-xs text-sagra-danger">
+            <p>Erro ao carregar as situações da lista.</p>
+            <button
+              type="button"
+              className="rounded border border-red-300 px-2 py-1 text-red-800 hover:bg-red-50"
+              onClick={() => void situacoesQuery.refetch()}
+            >
+              Tentar novamente
+            </button>
+          </div>
+        ) : situacoes.length === 0 && !carregandoSituacoes ? (
           <p className="p-4 text-center text-xs text-neutral-500">
-            Nenhuma situação selecionada. Use a engrenagem para escolher os
-            andamentos que devem aparecer nesta lista.
+            Nenhuma situação disponível para a lista.
           </p>
-        ) : searchQuery.isLoading && rows.length === 0 ? (
+        ) : (carregandoSituacoes || searchQuery.isLoading) && rows.length === 0 ? (
           <p className="flex items-center justify-center gap-2 p-6 text-xs text-neutral-500">
             <Loader2 className="size-4 animate-spin" aria-hidden />
             Carregando SPs…
@@ -376,8 +409,9 @@ export function PapelariaSpList({
                   Situações da lista
                 </h3>
                 <p className="mt-1 text-[11px] text-neutral-500">
-                  Exibe apenas SPs no setor SEFOC cujo andamento atual esteja
-                  entre as situações selecionadas.
+                  {usandoPadrao
+                    ? `Padrão: SPs no setor SEFOC em qualquer andamento, exceto ${PAPELARIA_SP_SITUACOES_EXCLUIDAS_PADRAO.join(", ")}.`
+                    : "Escolha pessoal: SPs no setor SEFOC cujo andamento atual esteja entre as situações marcadas."}
                 </p>
               </div>
               <button
@@ -401,6 +435,16 @@ export function PapelariaSpList({
             />
 
             <div className="mt-4 flex justify-end gap-2">
+              {usandoPadrao ? null : (
+                <button
+                  type="button"
+                  className="sagra-btn sagra-btn--outline sagra-btn--sm mr-auto"
+                  onClick={restaurarPadrao}
+                  data-testid="papelaria-sp-situacoes-padrao"
+                >
+                  Restaurar padrão
+                </button>
+              )}
               <button
                 type="button"
                 className="sagra-btn sagra-btn--outline sagra-btn--sm"

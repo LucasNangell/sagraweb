@@ -42,10 +42,12 @@
   /* Edição — âmbar (histórico de tramitação / ações de editar) */
   --sagra-btn-edit-c: #f59e0b;
   --sagra-btn-edit-edge: #d97706;
-  --sagra-btn-edit-ink: #ffffff;
+  /* Texto escuro: branco sobre âmbar dava 2:1 (ilegível); #451a03 passa de 7:1. */
+  --sagra-btn-edit-ink: #451a03;
 
-  --sagra-btn-add-c: var(--primary-green);
-  --sagra-btn-add-edge: color-mix(in srgb, var(--primary-green) 62%, #000);
+  /* Verde mais fechado: branco sobre o verde da marca dava 2.6:1. */
+  --sagra-btn-add-c: color-mix(in srgb, var(--primary-green) 65%, #000);
+  --sagra-btn-add-edge: color-mix(in srgb, var(--primary-green) 45%, #000);
   --sagra-btn-add-ink: #ffffff;
 
   --sagra-btn-search-c: var(--secondary-blue);
@@ -612,5 +614,14 @@ body {
     transition: none !important;
     animation: none !important;
     translate: none;
+  }
+}
+
+/* Placeholders legíveis: o cinza padrão (#a1a1a1) dava 2.6:1 sobre branco. */
+@layer base {
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-neutral-500, #737373);
+    opacity: 1;
   }
 }

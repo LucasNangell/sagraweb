@@ -127,9 +127,17 @@ export function OsDetailsPanel({
       )}
 
       {selected && detailsQuery.isError && !detailsQuery.isFetching && (
-        <p className="flex flex-1 items-center justify-center p-4 text-sm text-sagra-danger">
-          Erro ao carregar detalhes.
-        </p>
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-sm text-sagra-danger">
+          <p>Erro ao carregar detalhes.</p>
+          <button
+            type="button"
+            onClick={() => void detailsQuery.refetch()}
+            className="sagra-btn sagra-btn--search sagra-btn--sm"
+            data-testid="os-details-retry"
+          >
+            Tentar novamente
+          </button>
+        </div>
       )}
 
       {showDetailsFields && data && (

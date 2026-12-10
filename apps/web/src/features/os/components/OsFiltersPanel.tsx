@@ -9,7 +9,7 @@ import {
   Undo2,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   useOsFilterFormatos,
@@ -121,6 +121,31 @@ export function OsFiltersPanel({
   }, [yearsQuery.data?.data]);
 
   const anosAsStrings = (filters.anos ?? []).map(String);
+
+  // "/" leva ao Nr OS (o filtro mais usado), como a busca de sites conhecidos.
+  const nrOsInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest("input, textarea, select, [contenteditable='true'], [role='dialog']")
+      ) {
+        return;
+      }
+      const input = nrOsInputRef.current;
+      if (!input || input.offsetParent === null) {
+        return;
+      }
+      event.preventDefault();
+      input.focus();
+      input.select();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const activeSummary = getActiveFilterValueSummary(filters).join(" · ");
 
   const defaultSavedFilter = useMemo(
@@ -253,7 +278,7 @@ export function OsFiltersPanel({
           </div>
 
           <div className="@container/os-groups col-span-2 row-start-2 min-w-0 border-t border-sagra-border pt-3 @min-[68rem]/os-filters:col-span-1 @min-[68rem]/os-filters:col-start-2 @min-[68rem]/os-filters:row-start-1 @min-[68rem]/os-filters:border-t-0 @min-[68rem]/os-filters:pt-0">
-          <div className="os-filter-group-grid grid min-w-0 grid-cols-1 gap-3 @min-[34rem]/os-groups:grid-cols-2 @min-[34rem]/os-groups:gap-x-4 @min-[50rem]/os-groups:grid-cols-[minmax(15rem,1fr)_minmax(0,1.45fr)_minmax(0,1.1fr)_minmax(9rem,0.85fr)]">
+          <div className="os-filter-group-grid grid min-w-0 grid-cols-1 gap-3 @min-[34rem]/os-groups:grid-cols-2 @min-[34rem]/os-groups:gap-x-4 @min-[50rem]/os-groups:grid-cols-[minmax(16.5rem,1fr)_minmax(0,1.45fr)_minmax(0,1.1fr)_minmax(9rem,0.85fr)]">
             <FilterGroup title="Ordem de serviço" className={groupDivider}>
               <FilterField label="Nr OS/Ano" labelWidth="os">
                 <div className="flex min-w-0 w-full items-center gap-1.5">
@@ -261,7 +286,9 @@ export function OsFiltersPanel({
                     type="text"
                     inputMode="numeric"
                     placeholder="Ex: 2244, 2250"
-                    title="Vários números: separe por vírgula (ex.: 2244, 2250, 5012)"
+                    title="Vários números: separe por vírgula (ex.: 2244, 2250, 5012). Atalho: /"
+                    ref={nrOsInputRef}
+                    aria-keyshortcuts="/"
                     value={nrOsText}
                     onChange={(e) => {
                       const raw = e.target.value.replace(/[^\d,;\s]/g, "");
@@ -275,7 +302,7 @@ export function OsFiltersPanel({
                         page: 1,
                       });
                     }}
-                    className={cn(inputClass, "min-w-0 flex-1")}
+                    className={cn(inputClass, "min-w-[5rem] flex-1")}
                     aria-label="Nr OS"
                     data-testid={homeTestIds.osFiltersNrOs}
                   />
@@ -290,7 +317,7 @@ export function OsFiltersPanel({
                     hideLabel
                     aria-label="Ano"
                     testId={homeTestIds.osFiltersAno}
-                    className="min-w-[5.5rem] flex-1"
+                    className="min-w-[5rem] flex-1"
                     dropdownClassName="min-w-[8rem]"
                     options={yearOptions}
                     value={anosAsStrings}
@@ -448,6 +475,7 @@ export function OsFiltersPanel({
               <button
                 type="button"
                 title="Limpar filtros"
+                aria-label="Limpar filtros"
                 onClick={() => {
                   setAdvancedOpen(false);
                   onResetFilters();
@@ -570,6 +598,7 @@ export function OsFiltersPanel({
                   onPatchFilters({ papel: e.target.value, page: 1 })
                 }
                 className={cn(inputClass, "min-w-0 flex-1")}
+                aria-label="Papel"
                 data-testid={homeTestIds.osFiltersPapel}
               />
             </FilterField>
@@ -581,6 +610,7 @@ export function OsFiltersPanel({
                   onPatchFilters({ cores: e.target.value, page: 1 })
                 }
                 className={cn(inputClass, "min-w-0 flex-1")}
+                aria-label="Cores"
                 data-testid={homeTestIds.osFiltersCores}
               />
             </FilterField>
@@ -592,6 +622,7 @@ export function OsFiltersPanel({
                   onPatchFilters({ acabamento: e.target.value, page: 1 })
                 }
                 className={cn(inputClass, "min-w-0 flex-1")}
+                aria-label="Acabamento"
                 data-testid={homeTestIds.osFiltersAcabamento}
               />
             </FilterField>
@@ -603,6 +634,7 @@ export function OsFiltersPanel({
                   onPatchFilters({ observacao: e.target.value, page: 1 })
                 }
                 className={cn(inputClass, "min-w-0 flex-1")}
+                aria-label="Observação"
                 data-testid={homeTestIds.osFiltersObservacao}
               />
             </FilterField>

@@ -164,7 +164,7 @@ export function MultiSelect({
         <span
           className={cn(
             "min-w-0 flex-1 truncate",
-            value.length === 0 && "text-neutral-400",
+            value.length === 0 && "text-neutral-500",
           )}
         >
           {summary}
@@ -178,7 +178,7 @@ export function MultiSelect({
       {value.length > 0 && (
         <button
           type="button"
-          className="absolute right-7 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+          className="absolute right-6 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-neutral-500 hover:bg-slate-100 hover:text-neutral-700"
           onClick={(e) => {
             e.stopPropagation();
             onChange([]);

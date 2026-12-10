@@ -42,6 +42,7 @@ vi.mock("@tanstack/react-virtual", () => ({
         key: index,
       })),
     getTotalSize: () => count * 28,
+    scrollToIndex: vi.fn(),
   }),
 }));
 
@@ -94,6 +95,34 @@ function renderTable(extra: Partial<ComponentProps<typeof OsOrdersTable>> = {}) 
     />,
   );
 }
+
+describe("OsOrdersTable teclado", () => {
+  it("setas mudam a OS selecionada e Enter abre a Gerência", () => {
+    const rows: OsSearchRow[] = [
+      row,
+      { nr_os: 2245, ano: 2026, titulo: "Cartão" },
+    ];
+    const onSelectRow = vi.fn();
+    const onOpenGerenciaDetail = vi.fn();
+    renderTable({
+      rows,
+      selectedRow: rows[0],
+      onSelectRow,
+      onOpenGerenciaDetail,
+    });
+    const list = screen.getByLabelText(/Lista de OS: setas/);
+
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    expect(onSelectRow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ nr_os: 2245 }),
+    );
+
+    fireEvent.keyDown(list, { key: "Enter" });
+    expect(onOpenGerenciaDetail).toHaveBeenCalledWith(
+      expect.objectContaining({ nr_os: 2244 }),
+    );
+  });
+});
 
 describe("OsOrdersTable list expand toggle", () => {
   it("não renderiza o toggle sem callback", () => {

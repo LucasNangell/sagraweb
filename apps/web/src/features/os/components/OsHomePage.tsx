@@ -711,7 +711,7 @@ export function OsHomePage() {
               onClick={() => setMobileView("list")}
               data-testid={homeTestIds.osTabLista}
               className={cn(
-                "flex-1 rounded-md px-2 py-1.5 text-[0.65rem] font-semibold transition-colors sm:px-3 sm:text-xs",
+                "min-h-11 flex-1 rounded-md px-2 text-xs font-semibold transition-colors sm:px-3",
                 mobileView === "list"
                   ? "bg-secondary-blue text-white"
                   : "text-neutral-600 hover:bg-slate-50",
@@ -726,7 +726,7 @@ export function OsHomePage() {
               onClick={() => setMobileView("details")}
               data-testid={homeTestIds.osTabDetalhes}
               className={cn(
-                "flex-1 rounded-md px-2 py-1.5 text-[0.65rem] font-semibold transition-colors sm:px-3 sm:text-xs",
+                "min-h-11 flex-1 rounded-md px-2 text-xs font-semibold transition-colors sm:px-3",
                 mobileView === "details"
                   ? "bg-secondary-blue text-white"
                   : "text-neutral-600 hover:bg-slate-50",
@@ -742,7 +742,7 @@ export function OsHomePage() {
               aria-selected={mobileView === "history"}
               onClick={() => setMobileView("history")}
               className={cn(
-                "flex-1 rounded-md px-2 py-1.5 text-[0.65rem] font-semibold transition-colors sm:px-3 sm:text-xs",
+                "min-h-11 flex-1 rounded-md px-2 text-xs font-semibold transition-colors sm:px-3",
                 mobileView === "history"
                   ? "bg-secondary-blue text-white"
                   : "text-neutral-600 hover:bg-slate-50",
@@ -774,6 +774,7 @@ export function OsHomePage() {
                 ? listSource.error.message
                 : undefined
             }
+            onRetry={handleRefresh}
             selectedRow={selected}
             onSelectRow={handleSelectRow}
             selectionLocked={historyEditing}

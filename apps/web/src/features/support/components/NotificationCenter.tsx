@@ -592,7 +592,7 @@ export function NotificationCenter() {
 
           {unreadCount > 0 ? (
 
-            <span className="absolute -right-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-primary-green px-1 text-[10px] font-bold">
+            <span className="absolute -right-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-white px-1 text-[11px] font-bold text-emerald-800">
 
               {unreadCount > 9 ? "9+" : unreadCount}
 

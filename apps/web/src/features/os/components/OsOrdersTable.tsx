@@ -38,6 +38,7 @@ import {
   Settings,
 } from "lucide-react";
 import {
+  type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -364,6 +365,17 @@ function SortableHeaderCell({
       ref={setNodeRef}
       {...attributes}
       {...listeners}
+      // dnd-kit marca o th como "button"; mantém a semântica de cabeçalho para o aria-sort.
+      role="columnheader"
+      aria-sort={
+        !sortable
+          ? undefined
+          : meta.dir === "asc"
+            ? "ascending"
+            : meta.dir === "desc"
+              ? "descending"
+              : "none"
+      }
       className={cn(
         "relative max-w-0 select-none overflow-hidden px-2 py-1.5 text-left text-xs font-semibold",
         sortable ? "cursor-pointer" : "cursor-grab",
@@ -387,7 +399,7 @@ function SortableHeaderCell({
         <span className="inline-flex shrink-0 flex-col items-center justify-center leading-none">
           {meta.badge ? (
             <span
-              className="text-[0.55rem] font-bold leading-none"
+              className="text-[0.65rem] font-bold leading-none"
               data-testid={homeTestIds.osTableSortBadge(header.id)}
             >
               {meta.badge}
@@ -463,6 +475,8 @@ interface OsOrdersTableProps {
   isFetching?: boolean;
   isError: boolean;
   errorMessage?: string;
+  /** Repete a busca quando a lista falha. */
+  onRetry?: () => void;
   selectedRow: OsSearchRow | null;
   onSelectRow: (row: OsSearchRow | null) => void;
   /** Bloqueia seleção/expansão durante criação/edição de andamento. */
@@ -488,6 +502,7 @@ export function OsOrdersTable({
   isFetching = false,
   isError,
   errorMessage,
+  onRetry,
   selectedRow,
   onSelectRow,
   selectionLocked = false,
@@ -993,6 +1008,45 @@ export function OsOrdersTable({
     overscan: 6,
   });
 
+  const handleListKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.target !== event.currentTarget || tableRows.length === 0) {
+        return;
+      }
+      const current = tableRows.findIndex((r) =>
+        isSameOsSelection(selectedRow, r.original),
+      );
+      if (event.key === "Enter" && current >= 0) {
+        event.preventDefault();
+        handleOpenGerenciaDetail(tableRows[current]!.original);
+        return;
+      }
+      const step =
+        event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+      const target =
+        event.key === "Home"
+          ? 0
+          : event.key === "End"
+            ? tableRows.length - 1
+            : step === 0
+              ? null
+              : current < 0
+                ? 0
+                : Math.min(tableRows.length - 1, Math.max(0, current + step));
+      if (target == null) {
+        return;
+      }
+      event.preventDefault();
+      handleSelectRow(tableRows[target]!.original);
+      // Os dois virtualizadores usam o mesmo contêiner; só o visível (tabela ≥ lg) rola.
+      const active = window.matchMedia?.("(min-width: 1024px)").matches
+        ? virtualizer
+        : mobileVirtualizer;
+      active.scrollToIndex(target, { align: "auto" });
+    },
+    [handleOpenGerenciaDetail, handleSelectRow, mobileVirtualizer, selectedRow, tableRows, virtualizer],
+  );
+
   const totalRecords = meta?.total_records;
   const isUpdating = isLoading || isFetching;
   const showLoadingOverlay = isFetching && rows.length > 0;
@@ -1033,8 +1087,11 @@ export function OsOrdersTable({
     >
       <div
         ref={parentRef}
+        tabIndex={0}
+        aria-label="Lista de OS: setas para mudar de OS, Enter para abrir"
+        onKeyDown={handleListKeyDown}
         className={cn(
-          "relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto",
+          "relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-secondary-blue/50",
           selectionLocked && "cursor-not-allowed",
         )}
       >
@@ -1110,7 +1167,17 @@ export function OsOrdersTable({
                   colSpan={visibleColumnCount}
                   className="px-4 py-8 text-center text-sagra-danger"
                 >
-                  {errorMessage ?? "Erro ao carregar ordens de serviço."}
+                  <p>{errorMessage ?? "Erro ao carregar ordens de serviço."}</p>
+                  {onRetry ? (
+                    <button
+                      type="button"
+                      onClick={onRetry}
+                      className="sagra-btn sagra-btn--search sagra-btn--sm mx-auto mt-2"
+                      data-testid="os-table-retry"
+                    >
+                      Tentar novamente
+                    </button>
+                  ) : null}
                 </td>
               </tr>
             )}
@@ -1218,9 +1285,19 @@ export function OsOrdersTable({
         {/* Cards — mobile e tablet (abaixo de 1024px a grade de 10 colunas fica ilegível) */}
         <div className="lg:hidden">
           {isError ? (
-            <p className="px-4 py-8 text-center text-sagra-danger">
-              {errorMessage ?? "Erro ao carregar ordens de serviço."}
-            </p>
+            <div className="px-4 py-8 text-center text-sagra-danger">
+              <p>{errorMessage ?? "Erro ao carregar ordens de serviço."}</p>
+              {onRetry ? (
+                    <button
+                      type="button"
+                      onClick={onRetry}
+                      className="sagra-btn sagra-btn--search sagra-btn--sm mx-auto mt-2"
+                      data-testid="os-table-retry"
+                    >
+                      Tentar novamente
+                    </button>
+                  ) : null}
+            </div>
           ) : null}
           {!isError && isUpdating && rows.length === 0 ? (
             <p className="px-4 py-8 text-center text-neutral-500">Carregando...</p>

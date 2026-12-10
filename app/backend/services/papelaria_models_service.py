@@ -1776,9 +1776,13 @@ def _job_ultima_prova(
             if job:
                 return job
 
+        from services.papelaria_jobs_service import job_somente_corel
+
         for job in list_jobs_for_os(ano, nro, limit=20):
             if (job.get("tipo_job") or "") != TIPO_JOB_CREATE:
                 continue
+            if job_somente_corel(job):
+                continue  # «Gerar Corel» não é prova.
             if job.get("status") in ("failed", "cancelled"):
                 continue
             if exigir_pdf:

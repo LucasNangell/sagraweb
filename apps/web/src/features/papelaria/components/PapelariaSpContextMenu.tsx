@@ -1,4 +1,8 @@
-import { useCallback } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useCallback, useState } from "react";
+
+import { fetchPapelariaCdrPath } from "@/api/papelaria";
+import { queryKeys } from "@/api/query-keys";
 
 import {
   ContextMenu,
@@ -35,7 +39,17 @@ type Props = {
   onSelect: (row: OsSearchRow) => void;
 };
 
-export function buildPapelariaSpMenuItems(row: Pick<OsSearchRow, "produto">): PapelariaSpMenuItem[] {
+/** A SP já tem um arquivo Corel na pasta (o «Gerar Corel» já rodou ou foi feito à mão). */
+export function temCorelNaPasta(
+  data: { filename?: string | null; files?: unknown[] | null } | null | undefined,
+): boolean {
+  return Boolean(data && (data.files?.length || data.filename));
+}
+
+export function buildPapelariaSpMenuItems(
+  row: Pick<OsSearchRow, "produto">,
+  opts: { temCorel?: boolean } = {},
+): PapelariaSpMenuItem[] {
   const timbradoDigital = isTimbradoA4DigitalProduct(row.produto);
   const items: PapelariaSpMenuItem[] = [
     {
@@ -50,12 +64,19 @@ export function buildPapelariaSpMenuItems(row: Pick<OsSearchRow, "produto">): Pa
       action: "print-ficha",
       permission: "ctx_imprimir_ficha",
     },
-    {
-      id: "gerar-corel",
-      label: "Gerar Corel",
-      action: "gerar-corel",
-      separatorBefore: true,
-    },
+    opts.temCorel
+      ? {
+          id: "gerar-prova-corel",
+          label: "Gerar prova do Corel",
+          action: "gerar-prova-corel",
+          separatorBefore: true,
+        }
+      : {
+          id: "gerar-corel",
+          label: "Gerar Corel",
+          action: "gerar-corel",
+          separatorBefore: true,
+        },
     {
       id: "abrir-corel",
       label: "Abrir Corel",
@@ -83,9 +104,27 @@ export function buildPapelariaSpMenuItems(row: Pick<OsSearchRow, "produto">): Pa
 export function PapelariaSpContextMenu({ row, children, onSelect }: Props) {
   const { can, isReady } = useAccessControl();
   const setSelected = useOsSelectionStore((s) => s.setSelected);
+  const [aberto, setAberto] = useState(false);
+  // Mesma consulta do painel da SP (cache de 30 s): só ao abrir o menu.
+  const cdrQuery = useQuery({
+    queryKey: queryKeys.papelaria.cdrPath(row.ano, row.nr_os),
+    queryFn: async () => {
+      try {
+        return await fetchPapelariaCdrPath(row.ano, row.nr_os);
+      } catch {
+        return null;
+      }
+    },
+    enabled: aberto,
+    staleTime: 30_000,
+    retry: false,
+  });
   const items = isReady
-    ? buildPapelariaSpMenuItems(row).filter((item) => !item.permission || can(item.permission))
+    ? buildPapelariaSpMenuItems(row, { temCorel: temCorelNaPasta(cdrQuery.data) }).filter(
+        (item) => !item.permission || can(item.permission),
+      )
     : [];
+  const verificandoCorel = aberto && cdrQuery.isLoading;
 
   const handleAction = useCallback(
     (item: PapelariaSpMenuItem) => {
@@ -113,7 +152,7 @@ export function PapelariaSpContextMenu({ row, children, onSelect }: Props) {
   }
 
   return (
-    <ContextMenu>
+    <ContextMenu onOpenChange={setAberto}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent data-testid="papelaria-sp-context-menu">
         <ContextMenuLabel>
@@ -123,12 +162,18 @@ export function PapelariaSpContextMenu({ row, children, onSelect }: Props) {
         {items.map((item) => (
           <span key={item.id}>
             {item.separatorBefore ? <ContextMenuSeparator /> : null}
-            <ContextMenuItem
-              data-testid={`papelaria-sp-ctx-${item.id}`}
-              onSelect={() => handleAction(item)}
-            >
-              {item.label}
-            </ContextMenuItem>
+            {item.id === "gerar-corel" && verificandoCorel ? (
+              <ContextMenuItem disabled data-testid="papelaria-sp-ctx-corel-verificando">
+                Verificando Corel…
+              </ContextMenuItem>
+            ) : (
+              <ContextMenuItem
+                data-testid={`papelaria-sp-ctx-${item.id}`}
+                onSelect={() => handleAction(item)}
+              >
+                {item.label}
+              </ContextMenuItem>
+            )}
           </span>
         ))}
       </ContextMenuContent>

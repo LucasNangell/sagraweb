@@ -48,6 +48,16 @@ MANTER_DADOS_COREL_KEY = "__manter_dados_corel"
 # worker importa no CorelDRAW. Definido só pelo servidor.
 PDF_FONTE_COREL_DADOS_KEY = "__pdf_fonte_corel"
 ARTEFATOS_DADOS_KEY = "__artefatos"
+# «Gerar Corel»: o job só grava o .cdr na pasta da OS — não vira prova
+# (sem ProvaN, sem aprovação). Definido só pelo servidor.
+SOMENTE_COREL_DADOS_KEY = "__somente_corel"
+PROVA_MODO_SOMENTE_COREL = "somente_corel"
+
+
+def job_somente_corel(job: Optional[dict[str, Any]]) -> bool:
+    """Job do «Gerar Corel»: gera só o arquivo Corel, não é prova."""
+    dados = (job or {}).get("dados")
+    return isinstance(dados, dict) and str(dados.get(SOMENTE_COREL_DADOS_KEY) or "") == "1"
 
 OBS_ENVIAR_TIMBRADO_DIGITAL = "Enviar Timbrado Digital"
 SITUACAO_ENCAM_DOCUM = "Encam. de Docum."
@@ -590,6 +600,7 @@ def create_job(
         from services import papelaria_prova_pdf_service as prova_pdf_svc
 
         prova_pdf_servidor = False
+        dados_clean[SOMENTE_COREL_DADOS_KEY] = "1"
         corel_do_pdf = (
             "__composicao" in dados_clean
             or "__repeticao" in dados_clean
@@ -730,6 +741,8 @@ def create_job(
         return job
 
     append_job_log(job_id, "Job criado e aguardando processamento.", "info")
+    if gerar_corel:
+        append_job_log(job_id, "Gerar Corel: só o arquivo .cdr — nenhuma prova é criada.", "info")
     if pdf_fonte_corel is not None:
         append_job_log(
             job_id,
@@ -3238,6 +3251,7 @@ def build_worker_job_payload(job_id: int) -> dict[str, Any]:
     input_cdr_rel = dados.pop(INPUT_CDR_DADOS_KEY, None)
     base_cdr_rel = dados.pop(BASE_CDR_DADOS_KEY, None)
     manter_dados_corel = str(dados.pop(MANTER_DADOS_COREL_KEY, "") or "") == "1"
+    somente_corel = str(dados.pop(SOMENTE_COREL_DADOS_KEY, "") or "") == "1"
     pdf_fonte_corel_nome = str(dados.pop(PDF_FONTE_COREL_DADOS_KEY, "") or "").strip()
     from services.papelaria_campos_produto import (
         CHAVE_CAMPOS_PRODUTO,
@@ -3398,6 +3412,9 @@ def build_worker_job_payload(job_id: int) -> dict[str, Any]:
     if modo == MODO_PROVA_PDF:
         # Job que caiu no worker (modelo sem PDF): mesmo fluxo da Prova WEB.
         modo = MODO_PROVA_WEB
+    if somente_corel:
+        # Nem Prova WEB nem e-mail: o worker não arquiva ProvaN nem carimba.
+        modo = PROVA_MODO_SOMENTE_COREL
     payload["prova_modo"] = modo
     prova_job_types = (TIPO_JOB_CREATE, TIPO_JOB_EXPORT_EXISTING_CDR)
     if job["tipo_job"] in prova_job_types and modo == MODO_PROVA_EMAIL:
@@ -3624,14 +3641,17 @@ def complete_job(
         if not os.path.isfile(path):
             raise FileNotFoundError(f"Arquivo não encontrado no destino: {os.path.basename(path)}")
 
+    somente_corel = job_somente_corel(job)
     prova_revisao = (
         PROVA_REVISAO_NA
-        if tipo_job == TIPO_JOB_IMPOSICAO
+        if tipo_job == TIPO_JOB_IMPOSICAO or somente_corel
         else PROVA_REVISAO_PENDING
     )
     default_msg = (
         "JDF enviado ao Apogee."
         if tipo_job == TIPO_JOB_IMPOSICAO
+        else "Corel gerado na pasta da SP (sem prova)."
+        if somente_corel
         else "Geração concluída com sucesso. Aguardando aprovação do técnico."
     )
 

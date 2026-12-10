@@ -80,7 +80,7 @@ export function provaAprovadaTravada(
       j.status === "completed" &&
       j.tipo_job !== "imposicao" &&
       j.tipo_job !== "timbrado_a4_digital" &&
-      (j.prova_revisao || "").trim() !== "discarded" &&
+      !["discarded", "n_a"].includes((j.prova_revisao || "").trim()) &&
       Number(j.versao) > aprovada,
   );
 }

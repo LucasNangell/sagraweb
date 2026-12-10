@@ -2832,7 +2832,7 @@ class TestCriarProvaComCorelDaPasta:
 
         assert svc._is_backup_cdr_filename(name) is expected
 
-    def _run_create(self, monkeypatch, cdrs, manter=False):
+    def _run_create(self, monkeypatch, cdrs, manter=False, gerar_corel=False):
         from services import papelaria_jobs_service as svc
 
         inserted: dict = {}
@@ -2882,6 +2882,7 @@ class TestCriarProvaComCorelDaPasta:
                 },
                 solicitado_por="918713",
                 manter_dados_corel=manter,
+                gerar_corel=gerar_corel,
             )
         return json.loads(inserted["dados"]), logs
 
@@ -3018,3 +3019,62 @@ class TestManterDadosDoCorel:
         assert payload["manter_dados_corel"] is True
         assert payload["base_cdr_path"].endswith("x_Base.cdr")
         assert svc.MANTER_DADOS_COREL_KEY not in payload["dados"]
+
+
+class TestGerarCorelSemProva:
+    """«Gerar Corel» grava só o .cdr: sem ProvaN, sem aprovação, fora da «última prova»."""
+
+    def test_create_marca_somente_corel(self, monkeypatch):
+        from services import papelaria_jobs_service as svc
+
+        monkeypatch.setattr("services.papelaria_prova_pdf_service.tem_modelo_pdf", lambda mid: False)
+        helper = TestCriarProvaComCorelDaPasta()
+        dados, logs = helper._run_create(monkeypatch, [], gerar_corel=True)
+        assert dados[svc.SOMENTE_COREL_DADOS_KEY] == "1"
+        assert any("nenhuma prova" in msg for msg in logs)
+
+        dados, _ = helper._run_create(monkeypatch, [])
+        assert svc.SOMENTE_COREL_DADOS_KEY not in dados
+
+    def test_payload_sem_nome_de_prova(self, monkeypatch, tmp_path):
+        from services import papelaria_jobs_service as svc
+
+        sefoc = tmp_path / "Sefoc"
+        sefoc.mkdir()
+        job = {
+            "id": 90,
+            "ano_protocolo": 2026,
+            "nro_protocolo": 5954,
+            "tipo_job": svc.TIPO_JOB_CREATE,
+            "produto": "Ct Visita",
+            "modelo_id": 1,
+            "arquivo_modelo": "CtVisitaFV.cdr",
+            "dados": {svc.SOMENTE_COREL_DADOS_KEY: "1", "nome_deputado": "Fulano"},
+            "tentativas": 0,
+        }
+        monkeypatch.setattr(svc, "get_job", lambda job_id: job)
+        monkeypatch.setattr(svc, "resolve_os_papelaria_dir", lambda ano, nro, create=False: str(sefoc))
+        monkeypatch.setattr(svc, "get_os_folder_basename", lambda ano, nro: "05024-Nome")
+        monkeypatch.setattr("services.papelaria_prova_modo.get_modo", lambda: "prova_web")
+        nomes: list = []
+        monkeypatch.setattr(svc, "build_prova_web_pdf_name", lambda ano, nro: nomes.append(1) or "x-Prova2.pdf")
+        monkeypatch.setattr(svc.db, "execute_query", lambda *a, **k: None)
+        with patch("services.papelaria_models_service.get_modelo_by_id", return_value=MODEL_SAMPLE):
+            payload = svc.build_worker_job_payload(90)
+        assert payload["prova_modo"] == svc.PROVA_MODO_SOMENTE_COREL
+        assert "prova_web_pdf_name" not in payload
+        assert "prova_email_pdf_name" not in payload
+        assert svc.SOMENTE_COREL_DADOS_KEY not in payload["dados"]
+        assert nomes == []
+
+    def test_ultima_prova_ignora_somente_corel(self, monkeypatch):
+        from services import papelaria_jobs_service as jobs
+        from services import papelaria_models_service as models
+
+        lista = [
+            {"id": 9, "tipo_job": "create", "status": "completed", "tem_arquivo_pdf": True,
+             "dados": {jobs.SOMENTE_COREL_DADOS_KEY: "1"}},
+            {"id": 8, "tipo_job": "create", "status": "completed", "tem_arquivo_pdf": True, "dados": {}},
+        ]
+        monkeypatch.setattr(jobs, "list_jobs_for_os", lambda ano, nro, limit=20: lista)
+        assert models._job_ultima_prova(2026, 5954)["id"] == 8

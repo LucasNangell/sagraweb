@@ -91,6 +91,23 @@ export async function createPapelariaJob(
   });
 }
 
+/** Prova a partir do .cdr da pasta da SP, exportado sem alterar nada nele. */
+export async function gerarProvaDoCorelPapelariaOs(payload: {
+  ano: number;
+  nro: number;
+  modelo_id: number;
+  lancar_andamento: boolean;
+}): Promise<PapelariaJob> {
+  return apiFetch<PapelariaJob>(
+    `/papelaria/os/${payload.ano}/${payload.nro}/gerar-prova-cdr-existente`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...payload, dados: {} }),
+    },
+  );
+}
+
 /** Pede ao worker a leitura dos textos do Corel já existente na pasta da SP. */
 export async function iniciarComparacaoCorelPapelariaOs(
   ano: number,

@@ -3,6 +3,7 @@
 export type PapelariaPendingSpAction =
   | "abrir-pasta"
   | "gerar-corel"
+  | "gerar-prova-corel"
   | "abrir-corel"
   | "imposicao"
   | "timbrado-digital"

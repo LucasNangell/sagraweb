@@ -44,7 +44,8 @@ export function isClienteAlteracaoPendente(
         job.status === "completed" &&
         job.tipo_job !== "imposicao" &&
         job.tipo_job !== "timbrado_a4_digital" &&
-        (job.prova_revisao || "").trim() !== "discarded",
+        // «Gerar Corel» (n_a) não é prova.
+        !["discarded", "n_a"].includes((job.prova_revisao || "").trim()),
     )
     .sort((a, b) => b.id - a.id)[0];
   if (!latest) return true;

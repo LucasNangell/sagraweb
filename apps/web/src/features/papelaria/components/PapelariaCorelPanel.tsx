@@ -9,6 +9,7 @@ import {
   abrirCorelPapelariaOs,
   cancelPapelariaJob,
   createPapelariaJob,
+  gerarProvaDoCorelPapelariaOs,
   createPapelariaTimbradoA4DigitalJob,
   criarPapelariaImposicaoJob,
   discardPapelariaJobProva,
@@ -257,7 +258,7 @@ export function PapelariaCorelPanel({
   );
   const [corelEditMode, setCorelEditMode] = useState(false);
   const [andamentoModal, setAndamentoModal] = useState<
-    "gerar" | "digital" | "corel" | null
+    "gerar" | "digital" | "corel" | "prova_corel" | null
   >(null);
   const [folderGateAction, setFolderGateAction] = useState<
     "gerar" | "digital" | "corel" | "imposicao" | null
@@ -534,6 +535,7 @@ export function PapelariaCorelPanel({
           j.tipo_job !== "imposicao" &&
           j.tipo_job !== "timbrado_a4_digital" &&
           j.prova_revisao !== "discarded" &&
+          j.prova_revisao !== "n_a" &&
           Boolean(j.tem_arquivo_pdf || j.arquivo_pdf),
       )
       .sort((a, b) => b.id - a.id)[0];
@@ -587,9 +589,7 @@ export function PapelariaCorelPanel({
     });
   }, [queryClient]);
 
-  const createJobMutation = useMutation({
-    mutationFn: createPapelariaJob,
-    onSuccess: (job) => {
+  const onJobDeProvaCriado = (job: PapelariaJob | null | undefined) => {
       invalidateSpStatusResumo();
       if (!job?.id) {
         setFormError("Job criado, mas a resposta da API veio inválida. Atualize a página.");
@@ -611,9 +611,21 @@ export function PapelariaCorelPanel({
       void queryClient.invalidateQueries({
         queryKey: queryKeys.email.proofFiles(anoNum, nroNum),
       });
-    },
+  };
+
+  const createJobMutation = useMutation({
+    mutationFn: createPapelariaJob,
+    onSuccess: onJobDeProvaCriado,
     onError: (err: Error) => {
       setFormError(err.message || "Erro ao criar solicitação.");
+    },
+  });
+
+  const gerarProvaCorelMutation = useMutation({
+    mutationFn: gerarProvaDoCorelPapelariaOs,
+    onSuccess: onJobDeProvaCriado,
+    onError: (err: Error) => {
+      setFormError(err.message || "Não foi possível gerar a prova do Corel.");
     },
   });
 
@@ -1232,6 +1244,15 @@ export function PapelariaCorelPanel({
     return true;
   };
 
+  /** «Gerar Corel» só grava o .cdr: não pergunta o andamento «Preparando Prova». */
+  const abrirAndamentoOuGerar = (action: "gerar" | "digital" | "corel") => {
+    if (action === "gerar" && gerarCorelRef.current) {
+      runGerarArquivo(false);
+      return;
+    }
+    setAndamentoModal(action);
+  };
+
   const ensureOsFolderThen = async (
     action: "gerar" | "digital" | "corel",
   ) => {
@@ -1244,7 +1265,7 @@ export function PapelariaCorelPanel({
         setFolderGateAction(action);
         return;
       }
-      setAndamentoModal(action);
+      abrirAndamentoOuGerar(action);
     } catch (e) {
       setFormError(
         e instanceof Error
@@ -1724,6 +1745,13 @@ export function PapelariaCorelPanel({
       runTimbradoA4Digital(lancarAndamento);
     } else if (action === "corel") {
       runAbrirCorel(lancarAndamento);
+    } else if (action === "prova_corel" && selectedModelId) {
+      gerarProvaCorelMutation.mutate({
+        ano: anoNum,
+        nro: nroNum,
+        modelo_id: selectedModelId,
+        lancar_andamento: lancarAndamento,
+      });
     }
   };
 
@@ -1778,6 +1806,16 @@ export function PapelariaCorelPanel({
       return;
     }
     void ensureOsFolderThen("gerar");
+  };
+
+  /** Prova a partir do Corel da pasta, sem aplicar formulário nem prévia. */
+  const handleGerarProvaCorel = () => {
+    if (!selectedModelId) {
+      setFormError("Selecione um modelo para registrar a prova.");
+      return;
+    }
+    setFormError(null);
+    setAndamentoModal("prova_corel");
   };
 
   const handleTimbradoA4Digital = () => {
@@ -1913,6 +1951,7 @@ export function PapelariaCorelPanel({
   const spMenuHandlersRef = useRef({
     handleAbrirPasta,
     handleGerarCorel,
+    handleGerarProvaCorel,
     handleAbrirCorel,
     handleImposicao,
     handleTimbradoA4Digital,
@@ -1920,6 +1959,7 @@ export function PapelariaCorelPanel({
   spMenuHandlersRef.current = {
     handleAbrirPasta,
     handleGerarCorel,
+    handleGerarProvaCorel,
     handleAbrirCorel,
     handleImposicao,
     handleTimbradoA4Digital,
@@ -1937,6 +1977,9 @@ export function PapelariaCorelPanel({
           break;
         case "gerar-corel":
           h.handleGerarCorel();
+          break;
+        case "gerar-prova-corel":
+          h.handleGerarProvaCorel();
           break;
         case "abrir-corel":
           h.handleAbrirCorel();
@@ -1977,8 +2020,27 @@ export function PapelariaCorelPanel({
       activeJob.tipo_job !== "timbrado_a4_digital" &&
       activeJob.tipo_job !== "imposicao" &&
       activeJob.prova_revisao !== "discarded" &&
+      activeJob.prova_revisao !== "n_a" &&
       (activeJob.tem_arquivo_pdf || activeJob.arquivo_pdf),
   );
+
+  // «Gerar Corel» concluído: só o .cdr na pasta — o menu passa a «Gerar prova do Corel».
+  const corelAvisadoRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      !activeJob ||
+      activeJob.status !== "completed" ||
+      activeJob.tipo_job !== "create" ||
+      activeJob.prova_revisao !== "n_a" ||
+      corelAvisadoRef.current === activeJob.id
+    ) {
+      return;
+    }
+    corelAvisadoRef.current = activeJob.id;
+    void queryClient.invalidateQueries({ queryKey: queryKeys.papelaria.cdrPath(anoNum, nroNum) });
+    setViewMode("previa");
+    toast.success("Corel gerado na pasta da SP. Para a prova, use «Gerar prova do Corel» no menu da lista.");
+  }, [activeJob, anoNum, nroNum, queryClient]);
   const hasJobImposicaoPdf = isReadyImposicaoPdf(activeJob);
   const listWaitingApogeeJob = useMemo(() => {
     if (!jobsQuery.data?.length) return null;
@@ -2089,6 +2151,7 @@ export function PapelariaCorelPanel({
 
   const mutationGenerating =
     createJobMutation.isPending ||
+    gerarProvaCorelMutation.isPending ||
     createDigitalJobMutation.isPending ||
     imposicaoMutation.isPending ||
     finalizeCorelMutation.isPending;
@@ -2654,6 +2717,7 @@ export function PapelariaCorelPanel({
                 type="button"
                 disabled={
                   createJobMutation.isPending ||
+                  gerarProvaCorelMutation.isPending ||
                   createDigitalJobMutation.isPending ||
                                 abrirCorelMutation.isPending
                 }
@@ -2666,6 +2730,7 @@ export function PapelariaCorelPanel({
                 type="button"
                 disabled={
                   createJobMutation.isPending ||
+                  gerarProvaCorelMutation.isPending ||
                   createDigitalJobMutation.isPending ||
                                 abrirCorelMutation.isPending
                 }
@@ -2707,7 +2772,7 @@ export function PapelariaCorelPanel({
             return;
           }
           if (action) {
-            setAndamentoModal(action);
+            abrirAndamentoOuGerar(action);
           }
         }}
       />

@@ -148,7 +148,7 @@ export function OsDetailsPanel({
             "@min-[24rem]/os-details:grid-cols-2",
             "@min-[48rem]/os-details:grid-cols-[minmax(0,9fr)_minmax(0,9fr)_minmax(0,9fr)_minmax(0,13fr)]",
             "@min-[48rem]/os-details:grid-rows-[auto_minmax(0,1fr)]",
-            "@min-[48rem]/os-details:overflow-hidden",
+            // Sem overflow-hidden: em telas baixas rola em vez de cortar a Especificação.
           )}
         >
           <div className="flex min-w-0 flex-col gap-1.5 @min-[24rem]/os-details:col-span-2 @min-[48rem]/os-details:col-span-3">
@@ -238,7 +238,8 @@ export function OsDetailsPanel({
                   label={label}
                   value={value}
                   fill
-                  className="min-h-[4.5rem] h-full @min-[48rem]/os-details:min-h-0"
+                  // ~4 linhas: papel, cores, acabamento e obs costumam ter várias linhas.
+                  className="min-h-[5.5rem] h-full"
                 >
                   <ReadonlyTextarea value={value} fill testId={homeTestIds.osDetails(key)} />
                 </Field>

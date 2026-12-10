@@ -1495,6 +1495,40 @@ export async function excluirPapelariaPartidoLogo(
   );
 }
 
+export interface PapelariaFonte {
+  arquivo: string;
+  /** Nome PostScript (o que aparece no PDF). */
+  nome: string;
+  nome_exibido: string;
+  tamanho_kb: number;
+}
+
+export async function fetchPapelariaFontes(): Promise<{ fontes: PapelariaFonte[] }> {
+  return apiFetch("/papelaria/admin/fontes");
+}
+
+export async function uploadPapelariaFonte(file: File): Promise<{ fontes: PapelariaFonte[] }> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(apiUrl("/papelaria/admin/fontes"), { method: "POST", body: form, credentials: "include" });
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    let message = text || `Envio falhou (${res.status})`;
+    try {
+      const data = JSON.parse(text) as { detail?: unknown };
+      if (typeof data.detail === "string") message = data.detail;
+    } catch {
+      /* texto puro */
+    }
+    throw new Error(message);
+  }
+  return res.json();
+}
+
+export async function excluirPapelariaFonte(arquivo: string): Promise<{ fontes: PapelariaFonte[] }> {
+  return apiFetch(`/papelaria/admin/fontes/${encodeURIComponent(arquivo)}/excluir`, { method: "POST" });
+}
+
 /** Partido (e logos) que corresponde ao texto do campo «partido» da prova. */
 export async function resolverPapelariaPartido(
   valor: string,

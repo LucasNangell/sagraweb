@@ -1077,7 +1077,13 @@ def campos_editaveis(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], list[str]]
         campos[idx].update(ajuste)
     campos = [c for i, c in enumerate(campos) if i not in juntados]
     avisos = []
-    incompletas = [f["nome"] for f in analise.get("fontes") or [] if not (f.get("editavel") and f.get("completa"))]
+    from services.papelaria_fontes_service import buscar as fonte_na_biblioteca
+
+    incompletas = [
+        f["nome"]
+        for f in analise.get("fontes") or []
+        if not (f.get("editavel") and f.get("completa")) and fonte_na_biblioteca(f["nome"]) is None
+    ]
     if incompletas:
         avisos.append(
             "Algumas fontes da prova antiga estão incorporadas só com os caracteres usados "

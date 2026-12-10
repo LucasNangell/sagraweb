@@ -384,6 +384,35 @@ def _cores_originais_por_texto(doc: Any, page: Any) -> dict[str, str]:
     return out
 
 
+def _fonte_da_biblioteca(
+    doc: Any,
+    page: Any,
+    nome: str,
+    texto: str,
+    cache: dict[str, Optional[tuple[int, str, FonteEmbutida]]],
+) -> Optional[tuple[int, str, FonteEmbutida]]:
+    """
+    Fonte inteira da biblioteca (Configurações → Papelaria → Fontes) para a
+    fonte ``nome`` do PDF, embutida uma vez por documento. None se não houver
+    ou se também faltarem letras do texto nela.
+    """
+    from services import papelaria_fontes_service as fontes_svc
+
+    caminho = fontes_svc.buscar(nome)
+    if caminho is None:
+        return None
+    chave = str(caminho)
+    if chave not in cache:
+        recurso = f"SGFB{len(cache) + 1}"
+        xref = page.insert_font(fontname=recurso, fontbuffer=caminho.read_bytes())
+        emb = ler_fonte_embutida(doc, xref)
+        cache[chave] = (xref, recurso, emb) if emb else None
+    achada = cache[chave]
+    if achada is None or achada[2].faltando(texto):
+        return None
+    return achada
+
+
 def garantir_recurso_fonte(doc: Any, page: Any, recurso: str, xref_fonte: int) -> None:
     """Recoloca a fonte nos recursos da página (a remoção do texto pode tirá-la)."""
     tipo, valor = doc.xref_get_key(page.xref, "Resources")
@@ -1502,6 +1531,7 @@ def renderizar(
             raise ProvaPdfError("Nenhum campo configurado foi encontrado no PDF do modelo.")
 
         fontes_cache: dict[int, FonteEmbutida] = {}
+        biblioteca: dict[str, Optional[tuple[int, str, FonteEmbutida]]] = {}
         for pidx, itens in por_pagina.items():
             page = doc[pidx]
             largura_pg, altura_pg = page.rect.width, page.rect.height
@@ -1569,22 +1599,30 @@ def renderizar(
                         bold_xref, bold_recurso, fonte_bold = resolvida
                 faltam = fonte.faltando(texto)
                 if faltam:
-                    raise ProvaPdfError(
-                        f"A fonte {fonte.nome} do PDF não tem os caracteres {' '.join(faltam)} "
-                        f"(campo «{campo['marcador']}»). Exporte o PDF com a fonte inteira "
-                        "(sem subconjunto)."
-                    )
+                    inteira = _fonte_da_biblioteca(doc, page, fonte.nome, texto, biblioteca)
+                    if inteira is None:
+                        raise ProvaPdfError(
+                            f"A fonte {fonte.nome} do PDF não tem os caracteres {' '.join(faltam)} "
+                            f"(campo «{campo['marcador']}»). Envie a fonte inteira em Configurações → "
+                            "Papelaria → Fontes, ou exporte o PDF com a fonte inteira (sem subconjunto)."
+                        )
+                    xref_i, recurso_i, fonte = inteira
+                    alvo = {**alvo, "xref": xref_i, "recurso": recurso_i}
                 if fonte_bold is not None:
                     negrito_txt = "".join(
                         texto[a:b] for a, b in ranges_negrito if 0 <= a < b <= len(texto)
                     )
                     faltam_b = fonte_bold.faltando(negrito_txt)
                     if faltam_b:
-                        raise ProvaPdfError(
-                            f"A fonte negrito {fonte_bold.nome} não tem os caracteres "
-                            f"{' '.join(faltam_b)} (campo «{campo['marcador']}»). "
-                            "Exporte o PDF com a fonte Bold inteira (sem subconjunto)."
-                        )
+                        inteira = _fonte_da_biblioteca(doc, page, fonte_bold.nome, negrito_txt, biblioteca)
+                        if inteira is None:
+                            raise ProvaPdfError(
+                                f"A fonte negrito {fonte_bold.nome} não tem os caracteres "
+                                f"{' '.join(faltam_b)} (campo «{campo['marcador']}»). Envie a fonte "
+                                "inteira em Configurações → Papelaria → Fontes, ou exporte o PDF com a "
+                                "fonte Bold inteira (sem subconjunto)."
+                            )
+                        bold_xref, bold_recurso, fonte_bold = inteira
                 planos.append(
                     (campo, alvo, fonte, texto, ranges_negrito, fonte_bold, bold_xref, bold_recurso, editado)
                 )

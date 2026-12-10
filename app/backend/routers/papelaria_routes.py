@@ -642,6 +642,42 @@ def _partidos_erro(fn, *args, **kwargs) -> Dict[str, Any]:
     return _partidos_resposta()
 
 
+def _fontes_erro(fn, *args):
+    from services import papelaria_fontes_service as fontes_svc
+
+    try:
+        fn(*args)
+    except fontes_svc.FontesError as e:
+        raise HTTPException(400, str(e))
+    return {"fontes": fontes_svc.listar()}
+
+
+@router.get("/admin/fontes")
+def listar_fontes(_session: SessionData = Depends(_require_import_access)):
+    """Fontes inteiras (TTF/OTF) usadas quando a fonte do PDF vem em subconjunto."""
+    from services import papelaria_fontes_service as fontes_svc
+
+    return {"fontes": fontes_svc.listar()}
+
+
+@router.post("/admin/fontes")
+async def enviar_fonte(
+    file: UploadFile = File(...),
+    _session: SessionData = Depends(_require_import_access),
+):
+    from services import papelaria_fontes_service as fontes_svc
+
+    conteudo = await file.read(fontes_svc.TAMANHO_MAX + 1)
+    return _fontes_erro(fontes_svc.salvar, file.filename or "", conteudo)
+
+
+@router.post("/admin/fontes/{arquivo}/excluir")
+def excluir_fonte(arquivo: str, _session: SessionData = Depends(_require_import_access)):
+    from services import papelaria_fontes_service as fontes_svc
+
+    return _fontes_erro(fontes_svc.remover, arquivo)
+
+
 @router.get("/admin/partidos")
 def listar_partidos(_session: SessionData = Depends(_require_import_access)):
     """Partidos (sigla, nome, siglas alternativas, ativo) e suas logos."""

@@ -32,6 +32,7 @@ import { GerenciaSettingsSection } from "./GerenciaSettingsSection";
 import { OrcamentoSettingsSection } from "./OrcamentoSettingsSection";
 import { PapelariaProdutosAdminSection } from "./PapelariaProdutosAdminSection";
 import { PapelariaPartidosSection } from "./PapelariaPartidosSection";
+import { PapelariaFontesSection } from "./PapelariaFontesSection";
 import { PapelariaRedesSection } from "./PapelariaRedesSection";
 import { PapelariaVariaveisSection } from "./PapelariaVariaveisSection";
 import { PapelariaWorkerQueueSection } from "./PapelariaWorkerQueueSection";
@@ -182,7 +183,7 @@ export function ConfiguracoesPage({ initialTab }: { initialTab?: string } = {}) 
     email: <EmailTemplatesSection />,
     gerencia: <GerenciaSettingsSection />,
     cotas_graf: <CotasGrafSettingsSection />,
-    papelaria: <><PapelariaProdutosAdminSection /><PapelariaWorkerQueueSection /></>,
+    papelaria: <><PapelariaProdutosAdminSection /><PapelariaFontesSection /><PapelariaWorkerQueueSection /></>,
     variaveis: <PapelariaVariaveisSection />,
     redes_sociais: (
       <>

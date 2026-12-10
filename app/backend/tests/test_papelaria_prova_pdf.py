@@ -1225,3 +1225,50 @@ def test_detectar_blocos_linha_com_pedacos_sobrepostos_fica_de_fora():
     # A linha bagunçada não entra; as de baixo seguem formando um bloco (à direita).
     assert "Blo" not in grupos and "B" not in grupos and "ck    - Shop 1 - Ground Floor" not in grupos
     assert grupos["Iguatemi Business Center"] == grupos["Path of the Trees"] is not None
+
+
+def test_biblioteca_de_fontes_completa_o_subconjunto(tmp_path, monkeypatch):
+    """Fonte do PDF em subconjunto + fonte inteira na biblioteca: a edição sai sem erro."""
+    import shutil
+
+    from services import papelaria_fontes_service as fontes_svc
+    from services import papelaria_prova_pdf_service as svc
+
+    doc = fitz.open()
+    page = doc.new_page(width=200, height=100)
+    page.insert_font(fontname="F1", fontfile=_FONTE)
+    page.insert_text((20, 40), "abc", fontname="F1", fontsize=10)
+    # Subconjunto como o do Corel: o mapa de letras só tem «abc».
+    xref = page.get_fonts()[0][0]
+    emb = svc.ler_fonte_embutida(doc, xref)
+    pares = "".join(f"<{emb.uni_cid[c]:04X}> <{ord(c):04X}>\n" for c in "abc")
+    tu = int(doc.xref_get_key(xref, "ToUnicode")[1].split()[0])
+    doc.update_stream(tu, (
+        "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
+        "1 begincodespacerange <0000> <FFFF> endcodespacerange\n"
+        f"3 beginbfchar\n{pares}endbfchar\nendcmap end end\n"
+    ).encode())
+    base = doc.tobytes()
+    doc.close()
+    campos = [{**c, "template": c["marcador"], "somente_se_editado": True}
+              for c in svc.analisar_pdf(base)["textos"]]
+    campos = [svc._normalizar_campo(c, {"abc"}) for c in campos]
+    edit = {"1:abc": "Xyzção"}
+
+    monkeypatch.setattr(fontes_svc, "raiz", lambda: tmp_path)
+    with pytest.raises(svc.ProvaPdfError, match="Configurações"):
+        svc.renderizar(base, campos, {}, textos=edit)
+
+    assert fontes_svc.nome_postscript(open(_FONTE, "rb").read()) == "ArialMT"
+    info = fontes_svc.salvar("arial.ttf", open(_FONTE, "rb").read())
+    assert info["arquivo"] == "ArialMT.ttf" and [f["nome"] for f in fontes_svc.listar()] == ["ArialMT"]
+    saida = svc.renderizar(base, campos, {}, textos=edit)
+    assert "Xyzção" in _textos(saida)
+
+    with pytest.raises(fontes_svc.FontesError):
+        fontes_svc.salvar("x.ttf", b"nao e fonte")
+    with pytest.raises(fontes_svc.FontesError):
+        fontes_svc.remover("../config.json")
+    fontes_svc.remover("ArialMT.ttf")
+    assert fontes_svc.listar() == []
+    shutil.rmtree(tmp_path, ignore_errors=True)

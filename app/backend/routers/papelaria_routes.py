@@ -1851,7 +1851,7 @@ def gerar_imposicao_os(
             (int(j["ano"]), int(j["nro"])) for j in (juntada_os or [])
         ]
         with _sp_activity(alvos, "imposicao", "Gerando imposição", session):
-            return jobs_svc.create_imposicao_job(
+            job = jobs_svc.create_imposicao_job(
                 ano=payload.ano,
                 nro=payload.nro,
                 solicitado_por=str(session.ponto),
@@ -1866,6 +1866,15 @@ def gerar_imposicao_os(
                 juntada_os=juntada_os,
                 slot_os=slot_os,
             )
+        # Imposição criada: lança Em Execução/SEFOC em todas as SPs do lote.
+        for a_ano, a_nro in dict.fromkeys(alvos):
+            try:
+                jobs_svc.register_preparando_prova_andamento(
+                    a_ano, a_nro, str(session.ponto), "Preparando imposição"
+                )
+            except Exception:
+                logger.exception("Andamento Preparando imposição %s/%s", a_nro, a_ano)
+        return job
     except LookupError as e:
         raise HTTPException(404, str(e))
     except FileNotFoundError as e:

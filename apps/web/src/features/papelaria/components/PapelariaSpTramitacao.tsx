@@ -56,6 +56,19 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
   const [selectedHistory, setSelectedHistory] = useState<OsHistoryRow | null>(null);
   const [editing, setEditing] = useState(false);
   const lastAutoKeyRef = useRef<string | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  // Como o histórico da home: ao carregar/ganhar andamento, rola até o último.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!row || !list || historyQuery.isPending || historyQuery.isFetching || rows.length === 0) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      list.scrollTop = list.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [row, historyQuery.isPending, historyQuery.isFetching, rows.length]);
 
   useEffect(() => {
     setSelectedHistory(null);
@@ -152,6 +165,7 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @lg:flex-row @lg:overflow-hidden">
           <div
+            ref={listRef}
             className={cn(
               "relative max-h-40 min-h-[96px] min-w-0 shrink-0 overflow-x-hidden overflow-y-auto overscroll-contain border-b border-sagra-border @lg:max-h-none @lg:h-auto @lg:w-[44%] @lg:border-r @lg:border-b-0",
               editing && "cursor-not-allowed",

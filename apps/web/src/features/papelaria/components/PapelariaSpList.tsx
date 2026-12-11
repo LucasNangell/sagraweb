@@ -5,6 +5,7 @@ import { cn } from "@sagra/ui";
 import { useOsSearch } from "@/api/hooks/useOsSearch";
 import { useSituacoesLookup } from "@/api/hooks/useAuxLookups";
 import { MultiSelect } from "@/components/ui/multi-select";
+import { useOsRealtimeSync } from "@/features/os/hooks/useOsRealtimeSync";
 import { defaultOsFilters } from "@/features/os/osFiltersStore";
 import type { OsSearchFilters, OsSearchRow } from "@/features/os/types";
 import { sameOsRow } from "../papelariaSelection";
@@ -98,6 +99,12 @@ export function PapelariaSpList({
       ?.querySelector(`[data-testid="papelaria-sp-row-${selectedKey}"]`)
       ?.scrollIntoView?.({ block: "nearest" });
   }, [selectedKey]);
+  // Mesmo comportamento da home: WS reaplica os filtros e atualiza a lista.
+  useOsRealtimeSync({
+    filters,
+    selected,
+    onSelectedRowPatched: onSelect,
+  });
 
   const openSettings = () => {
     setDraftSituacoes(situacoes);

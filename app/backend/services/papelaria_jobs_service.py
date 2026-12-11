@@ -5355,8 +5355,10 @@ def discard_job_prova(job_id: int, descartado_por: str) -> dict[str, Any]:
     return updated
 
 
-def register_preparando_prova_andamento(ano: int, nro: int, ponto: str) -> str:
-    """Registra andamento Em Execução / Preparando Prova (SEFOC)."""
+def register_preparando_prova_andamento(
+    ano: int, nro: int, ponto: str, obs: str = "Preparando Prova"
+) -> str:
+    """Registra andamento Em Execução (SEFOC); obs padrão «Preparando Prova»."""
     ensure_papelaria_jobs_tables()
     _validate_os_exists(ano, nro)
     ponto_clean = (ponto or "").strip()
@@ -5367,7 +5369,7 @@ def register_preparando_prova_andamento(ano: int, nro: int, ponto: str) -> str:
         from routers.analise_routes import add_movement_internal
 
         return add_movement_internal(
-            cursor, nro, ano, "Em Execução", "SEFOC", ponto_clean, "Preparando Prova"
+            cursor, nro, ano, "Em Execução", "SEFOC", ponto_clean, obs
         )
 
     cod_status = db.execute_transaction([_tx])[0]

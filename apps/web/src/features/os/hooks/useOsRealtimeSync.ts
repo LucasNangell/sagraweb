@@ -17,6 +17,9 @@ import type { OsSearchFilters, OsSearchRow } from "../types";
 interface UseOsRealtimeSyncOptions {
   filters: OsSearchFilters;
   onForceRefresh?: () => void;
+  /** Seleção própria (ex.: Papelaria); sem ela usa a seleção da home. */
+  selected?: OsSearchRow | null;
+  onSelectedRowPatched?: (row: OsSearchRow) => void;
 }
 
 function toOptionalNumber(value: unknown): number | null {
@@ -43,6 +46,8 @@ function normalizeSystemUpdate(
 export function useOsRealtimeSync({
   filters,
   onForceRefresh,
+  selected: selectedOverride,
+  onSelectedRowPatched: onPatchedOverride,
 }: UseOsRealtimeSyncOptions) {
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
@@ -54,8 +59,8 @@ export function useOsRealtimeSync({
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
 
-  const selectedRef = useRef(selected);
-  selectedRef.current = selected;
+  const selectedRef = useRef(selectedOverride !== undefined ? selectedOverride : selected);
+  selectedRef.current = selectedOverride !== undefined ? selectedOverride : selected;
 
   const pendingRefreshRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastRefreshAtRef = useRef(0);
@@ -116,9 +121,9 @@ export function useOsRealtimeSync({
 
   const onSelectedRowPatched = useCallback(
     (row: OsSearchRow) => {
-      setSelected(row);
+      (onPatchedOverride ?? setSelected)(row);
     },
-    [setSelected],
+    [onPatchedOverride, setSelected],
   );
 
   const handleSystemUpdate = useCallback(

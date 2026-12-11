@@ -61,6 +61,7 @@ import {
 } from "../compareVersionsPath";
 import type {
   AnaliseComponente,
+  AnaliseFileReview,
   AnaliseSearchParams,
   AnaliseSelectedItem,
   ProblemaPadrao,
@@ -83,10 +84,11 @@ import { AnaliseFormattingToolbar } from "./AnaliseFormattingToolbar";
 import { AnaliseHtmlEditor } from "./AnaliseHtmlEditor";
 import { AnaliseHtmlViewer } from "./AnaliseHtmlViewer";
 import {
+  buildFileReview,
   isItemFromOlderVersion,
   normalizeComponenteOrigem,
 } from "../analiseItemsTree";
-import { versionNeedsCapaMioloPrompt } from "../versionPdfClassify";
+import { classifyVersionPdfFiles, versionNeedsCapaMioloPrompt } from "../versionPdfClassify";
 import { AnaliseItemsTree } from "./AnaliseItemsTree";
 import {
   PageDivergenceModal,
@@ -169,6 +171,7 @@ export function AnalisePage({ search }: AnalisePageProps) {
   const [readOnlyReason, setReadOnlyReason] = useState<string | null>(null);
 
   const [items, setItems] = useState<AnaliseSelectedItem[]>([]);
+  const [fileReviews, setFileReviews] = useState<AnaliseFileReview[]>([]);
   const [selectedItemId, setSelectedItemId] = useState<number | null>(null);
   const [versaoKey, setVersaoKey] = useState("");
   const [componente, setComponente] = useState<AnaliseComponente>("Capa");
@@ -233,6 +236,7 @@ export function AnalisePage({ search }: AnalisePageProps) {
     setPageDivergenceModalOpen(false);
     setCapaMioloChoiceByVersion({});
     setVersaoKey("");
+    setFileReviews([]);
     setCompareSelecting(false);
     setCompareSlots([null, null]);
   }, [ano, osId]);
@@ -422,6 +426,8 @@ export function AnalisePage({ search }: AnalisePageProps) {
     () => versaoLabelFromKey(versaoKey, versionsQuery.data?.versions ?? []),
     [versaoKey, versionsQuery.data?.versions],
   );
+  const activeVersionIndex = osVersions.findIndex((version) => `v${version.version}` === versaoKey);
+  const activeVersionPdfLoading = versionPdfPageQueries[activeVersionIndex]?.isPending;
 
   const preAnaliseAbortRef = useRef<AbortController | null>(null);
   const preAnaliseSnapshotLoadRef = useRef<AbortController | null>(null);
@@ -783,6 +789,7 @@ export function AnalisePage({ search }: AnalisePageProps) {
       }
 
       const full = await fetchAnaliseFull(ano, osId);
+      setFileReviews(full.revisoesArquivos ?? []);
       if (full.exists) {
         setAnalysisId(full.id ?? null);
         const fallbackVersao = full.versao?.trim() || "";
@@ -1174,6 +1181,22 @@ export function AnalisePage({ search }: AnalisePageProps) {
     }
   };
 
+  const currentFileReview = (versionItems: AnaliseSelectedItem[]) => {
+    const version = osVersions[activeVersionIndex];
+    const files = versionPdfPerFile[versaoKey];
+    if (!version || !files) return undefined;
+
+    return buildFileReview(
+      version.path,
+      classifyVersionPdfFiles(files, {
+        versionLabel: version.label,
+        produto,
+        tratarComoCapaMiolo: capaMioloChoiceByVersion[versaoKey],
+      }),
+      versionItems,
+    );
+  };
+
   const completeFinish = async (
     mode: "default" | "encam" | "keep_current",
   ) => {
@@ -1184,13 +1207,15 @@ export function AnalisePage({ search }: AnalisePageProps) {
     const hasUncorrectedClientItems = activeClientItems.length > 0;
     const isPtSituation = lastAnalysisStatus === "Problemas Técnicos";
     const versionLabel = versaoLabel || versaoKey.replace(/^v/, "v");
+    const review = currentFileReview(versionItems);
+    const generateLink = () => generateAnaliseLink(ano, osId, versionLabel, ponto, review);
 
     setFinishing(true);
     try {
       await updateAnaliseMeta(ano, osId, { versao: versionLabel, componente });
 
       if (mode === "keep_current") {
-        await generateAnaliseLink(ano, osId, versionLabel, ponto);
+        await generateLink();
       } else if (mode === "encam") {
         await registerPtvDispatch({
           os_id: osId,
@@ -1202,9 +1227,9 @@ export function AnalisePage({ search }: AnalisePageProps) {
               ? buildPtMovementObsWithCorrecoes(versionItems, versionLabel)
               : undefined,
         });
-        await generateAnaliseLink(ano, osId, versionLabel, ponto);
+        await generateLink();
       } else if (hasCorrections && hasUncorrectedClientItems) {
-        const linkRes = await generateAnaliseLink(ano, osId, versionLabel, ponto);
+        const linkRes = await generateLink();
         await registerLinkMovement({
           os_id: osId,
           ano,
@@ -1220,9 +1245,9 @@ export function AnalisePage({ search }: AnalisePageProps) {
           usuario: ponto,
           versao: versionLabel,
         });
-        await generateAnaliseLink(ano, osId, versionLabel, ponto);
+        await generateLink();
       } else {
-        const linkRes = await generateAnaliseLink(ano, osId, versionLabel, ponto);
+        const linkRes = await generateLink();
         await registerLinkMovement({
           os_id: osId,
           ano,
@@ -1291,6 +1316,7 @@ export function AnalisePage({ search }: AnalisePageProps) {
         ano,
         observacao: obsText.trim(),
         ponto,
+        revisao_arquivos: currentFileReview(itemsForAnaliseVersion(items, osVersions, versaoKey)),
       });
       setShowObsModal(false);
       setObsModalMode("empty");
@@ -1451,7 +1477,7 @@ export function AnalisePage({ search }: AnalisePageProps) {
           ) : null}
           <button
             type="button"
-            disabled={finishing || readOnlyMode}
+            disabled={finishing || readOnlyMode || detailsQuery.isPending || activeVersionPdfLoading}
             onClick={() => void handleFinish()}
             className="sagra-btn sagra-btn--primary sagra-btn--md sm:w-auto"
           >
@@ -1580,6 +1606,7 @@ export function AnalisePage({ search }: AnalisePageProps) {
             <AnaliseItemsTree
               versions={osVersions}
               items={items}
+              fileReviews={fileReviews}
               versionPdfPerFile={versionPdfPerFile}
               produto={produto}
               capaMioloChoiceByVersion={capaMioloChoiceByVersion}
@@ -1627,9 +1654,10 @@ export function AnalisePage({ search }: AnalisePageProps) {
                 );
                 scheduleItemUpdate(itemId, { obs });
               }}
-              onOpenVersionFile={(comp) => {
+              onOpenVersionFile={(comp, versionKey) => {
                 if ((ANALISE_COMPONENTES as readonly string[]).includes(comp)) {
                   setComponente(comp);
+                  if (!readOnlyMode) setVersaoKey(versionKey);
                 }
               }}
               onMoveItemToComponent={(itemId, targetComponent, versionKey) => {

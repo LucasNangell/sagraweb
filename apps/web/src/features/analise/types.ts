@@ -28,6 +28,16 @@ export interface AnaliseFullResponse {
   versao?: string;
   componente?: string;
   items?: AnaliseSelectedItem[];
+  revisoesArquivos?: AnaliseFileReview[];
+}
+
+export interface AnaliseFileReview {
+  pasta: string;
+  arquivos: {
+    nome: string;
+    componente: "Capa" | "Miolo";
+    semProblemas: boolean;
+  }[];
 }
 
 export interface OsVersionItem {

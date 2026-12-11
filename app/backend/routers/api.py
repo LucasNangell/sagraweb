@@ -858,6 +858,12 @@ def startup_init():
         logger.error("Erro ao garantir schema de upload do portal PT: %s", exc)
 
     try:
+        from services.analise_file_reviews import ensure_analise_file_reviews_schema
+        ensure_analise_file_reviews_schema()
+    except Exception as exc:
+        logger.error("Erro ao garantir schema de arquivos revisados na análise: %s", exc)
+
+    try:
         from os_sub_os_schema import ensure_os_sub_os_schema
         ensure_os_sub_os_schema()
     except Exception as exc:

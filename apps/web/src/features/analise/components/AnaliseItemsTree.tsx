@@ -19,25 +19,28 @@ import {
   LockOpen,
   ScanSearch,
   Trash2,
+  TriangleAlert,
   Wrench,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import {
   allAnaliseTreeNodeKeys,
   analiseComponentDropId,
   analiseItemDragId,
   buildAnaliseItemsTree,
+  filesRequiringReview,
   normalizeComponenteOrigem,
 } from "../analiseItemsTree";
 import { openPathLocally } from "@/lib/sagraLocalOpener";
-import type { AnaliseComponente, AnaliseSelectedItem, OsVersionItem } from "../types";
+import type { AnaliseComponente, AnaliseFileReview, AnaliseSelectedItem, OsVersionItem } from "../types";
 import type { VersionPdfFile } from "../versionPdfClassify";
 import { toast } from "@/components/ui/toastStore";
 
 interface AnaliseItemsTreeProps {
   versions: OsVersionItem[];
   items: AnaliseSelectedItem[];
+  fileReviews: AnaliseFileReview[];
   /** PDFs por versão (chave vN), com caminho completo para abrir localmente. */
   versionPdfPerFile?: Record<string, { name: string; path: string; pages: number }[]>;
   produto?: string | null;
@@ -54,8 +57,8 @@ interface AnaliseItemsTreeProps {
   onCorrecaoObsChange?: (itemId: number, obs: string) => void;
   onDeleteItem: (item: AnaliseSelectedItem) => void;
   onObsChange: (itemId: number, obs: string) => void;
-  /** Sincroniza o combo «Componente / Arquivo» ao abrir PDF da versão. */
-  onOpenVersionFile?: (componente: AnaliseComponente) => void;
+  /** Sincroniza a seleção da versão e do componente ao abrir o PDF. */
+  onOpenVersionFile?: (componente: AnaliseComponente, versionKey: string) => void;
   /** Move item para outro componente (mesma versão). */
   onMoveItemToComponent?: (
     itemId: number,
@@ -76,6 +79,7 @@ interface AnaliseItemsTreeProps {
 export function AnaliseItemsTree({
   versions,
   items,
+  fileReviews,
   versionPdfPerFile,
   produto,
   capaMioloChoiceByVersion,
@@ -111,6 +115,10 @@ export function AnaliseItemsTree({
         capaMioloChoiceByVersion,
       ),
     [versions, items, versionPdfPerFile, produto, capaMioloChoiceByVersion],
+  );
+  const pendingFiles = useMemo(
+    () => filesRequiringReview(versions, tree, fileReviews),
+    [versions, tree, fileReviews],
   );
 
   const [collapsedNodes, setCollapsedNodes] = useState<Set<string>>(() => new Set());
@@ -182,6 +190,9 @@ export function AnaliseItemsTree({
 
       {tree.map((versionNode) => {
         const versionCollapsed = collapsedNodes.has(versionNode.key);
+        const versionHasPendingFiles = versionNode.components.some(
+          ({ versionFiles }) => versionFiles?.some((file) => pendingFiles.has(file)),
+        );
         const showPreAnalise =
           Boolean(activeVersaoKey) && versionNode.key === activeVersaoKey;
 
@@ -189,6 +200,7 @@ export function AnaliseItemsTree({
           <div key={versionNode.key}>
             <button
               type="button"
+              aria-expanded={!versionCollapsed}
               onClick={() => toggleNode(versionNode.key)}
               className="flex w-full items-center justify-between border-l-4 border-secondary-blue bg-slate-100 px-3 py-2 text-left text-xs font-bold text-slate-700 hover:bg-slate-200/80"
             >
@@ -207,6 +219,7 @@ export function AnaliseItemsTree({
               </span>
             </button>
 
+            {versionCollapsed && versionHasPendingFiles ? <FileReviewAlert /> : null}
             {!versionCollapsed ? (
               <>
                 {showPreAnalise ? (
@@ -233,6 +246,7 @@ export function AnaliseItemsTree({
                     <div key={componentKey} className="border-l-2 border-slate-200">
                       <button
                         type="button"
+                        aria-expanded={!componentCollapsed}
                         onClick={() => toggleNode(componentKey)}
                         className="flex w-full items-center justify-between bg-slate-50 px-3 py-1.5 pl-5 text-left text-[11px] font-bold uppercase tracking-wide text-slate-600 hover:bg-slate-100"
                       >
@@ -254,6 +268,9 @@ export function AnaliseItemsTree({
                         </span>
                       </button>
 
+                      {componentCollapsed && componentNode.versionFiles?.some((file) => pendingFiles.has(file))
+                        ? <FileReviewAlert />
+                        : null}
                       {!componentCollapsed ? (
                         <ComponentItemsDropZone
                           versionKey={versionNode.key}
@@ -269,20 +286,22 @@ export function AnaliseItemsTree({
                                 componente={pdfFile.componente}
                               />
                             ) : (
-                              <VersionPdfOpenRow
-                                key={pdfFile.path || pdfFile.name}
-                                file={pdfFile}
-                                onOpen={onOpenVersionFile}
-                                compareMode={compareMode}
-                                compareSlot={
-                                  compareSelectedPaths[0] === pdfFile.path
-                                    ? "A"
-                                    : compareSelectedPaths[1] === pdfFile.path
-                                      ? "B"
-                                      : null
-                                }
-                                onToggleCompare={onToggleCompareFile}
-                              />
+                              <Fragment key={pdfFile.path || pdfFile.name}>
+                                {pendingFiles.has(pdfFile) ? <FileReviewAlert fileName={pdfFile.name} /> : null}
+                                <VersionPdfOpenRow
+                                  file={pdfFile}
+                                  onOpen={() => onOpenVersionFile?.(pdfFile.componente, versionNode.key)}
+                                  compareMode={compareMode}
+                                  compareSlot={
+                                    compareSelectedPaths[0] === pdfFile.path
+                                      ? "A"
+                                      : compareSelectedPaths[1] === pdfFile.path
+                                        ? "B"
+                                        : null
+                                  }
+                                  onToggleCompare={onToggleCompareFile}
+                                />
+                              </Fragment>
                             ),
                           )}
                           {componentNode.items.map((item) => (
@@ -315,6 +334,21 @@ export function AnaliseItemsTree({
       })}
       </div>
     </DndContext>
+  );
+}
+
+function FileReviewAlert({ fileName }: { fileName?: string }) {
+  return (
+    <div className="mx-3 my-1.5 flex gap-2 rounded-md border border-amber-500 bg-amber-100 px-2.5 py-2 text-xs leading-relaxed text-amber-950">
+      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <div className="min-w-0">
+        {fileName ? <p className="mb-0.5 break-all font-semibold">{fileName}</p> : null}
+        <p>
+          <strong>Novo arquivo detectado, requer nova análise.</strong>{" "}
+          Caso haja alterações, certifique-se de garantir a utilização do arquivo correto
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -366,13 +400,13 @@ function VersionPdfOpenRow({
   onToggleCompare,
 }: {
   file: VersionPdfFile;
-  onOpen?: (componente: AnaliseComponente) => void;
+  onOpen?: () => void;
   compareMode?: boolean;
   compareSlot?: "A" | "B" | null;
   onToggleCompare?: (file: { name: string; path: string }) => void;
 }) {
   const handleOpen = async () => {
-    onOpen?.(file.componente);
+    onOpen?.();
     const ok = await openPathLocally(file.path, "file");
     if (!ok) {
       toast.error(`Não foi possível abrir o arquivo localmente.\n\nVerifique se o serviço SAGRA Folder Opener está em execução.\n\n${file.name}`,);

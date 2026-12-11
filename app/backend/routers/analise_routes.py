@@ -26,6 +26,7 @@ import io
 import re
 
 from services import portal_pt_uploads
+from services.analise_file_reviews import AnaliseFileReview, load_file_reviews, save_file_review
 from services.portal_pt_pdf import (
     MAX_FILES,
     MAX_UPLOAD_BYTES,
@@ -363,7 +364,7 @@ def _require_portal_os(cursor, os_id, ano):
         raise HTTPException(status_code=404, detail="OS não encontrada.")
 
 
-def _issue_client_pt_link(os_id, ano, id_analise, versao, relatorio):
+def _issue_client_pt_link(os_id, ano, id_analise, versao, relatorio, file_review=None):
     """Reutiliza o link em aberto da revisão e abre outra rodada após novos problemas."""
     version = _resolve_version_display_label(ano, os_id, versao) if versao else ""
     if not version or version == "—":
@@ -371,6 +372,8 @@ def _issue_client_pt_link(os_id, ano, id_analise, versao, relatorio):
 
     def issue(cursor):
         _require_portal_os(cursor, os_id, ano)
+        if file_review is not None:
+            save_file_review(cursor, id_analise, file_review)
         rows = _portal_upload_items(id_analise, version, ano, os_id, cursor=cursor)
         item_ids = {row["item_id"] for row in rows}
         pending_ids = {row["item_id"] for row in rows if not row["desconsiderado"] and not row["resolver"]}
@@ -1192,7 +1195,14 @@ def get_full_analysis(ano: int, os_id: int):
     for item in items or []:
         if item.get("html"):
             item["html"] = _clean_item_html_snapshot(item.get("html"), item.get("titulo"))
-    return {"exists": True, "id": anl_id, "versao": header[0]['Versao'], "componente": header[0]['Componente'], "items": items}
+    return {
+        "exists": True,
+        "id": anl_id,
+        "versao": header[0]["Versao"],
+        "componente": header[0]["Componente"],
+        "items": items,
+        "revisoesArquivos": load_file_reviews(anl_id),
+    }
 
 
 def _lookup_analise_context_by_item(item_id: int) -> Optional[dict]:
@@ -1411,6 +1421,7 @@ def log_debug(item: dict):
 class GenerateLinkRequest(BaseModel):
     versao: Optional[str] = None
     usuario: Optional[str] = None
+    revisao_arquivos: AnaliseFileReview | None = None
 
 
 def _persist_analise_meta(
@@ -1691,7 +1702,9 @@ def generate_client_link(ano: int, os_id: int, request: Request, body: GenerateL
 
     # --- FIM NOVA LÓGICA ---
 
-    token = _issue_client_pt_link(os_id, ano, id_analise, versao, html_final)
+    token = _issue_client_pt_link(
+        os_id, ano, id_analise, versao, html_final, body.revisao_arquivos if body else None
+    )
 
     # 4. Construir URL para portal do cliente (intranet cgrafsysvm; auth por token)
     from services.activation_email_service import resolve_link_web_base
@@ -2407,6 +2420,7 @@ class ExecutionMovementRequest(BaseModel):
     ano: int
     observacao: str
     ponto: str
+    revisao_arquivos: AnaliseFileReview | None = None
 
 @router.post("/analise/start")
 def start_analysis_mark(req: StartAnalysisRequest):
@@ -2481,6 +2495,12 @@ def register_execution_movement(req: ExecutionMovementRequest):
         cod = add_movement_internal(
             cursor, req.os_id, req.ano, "Em Execução", "SEFOC", req.ponto, req.observacao
         )
+        if req.revisao_arquivos is not None:
+            cursor.execute("SELECT ID FROM tabAnalises WHERE OS=%s AND Ano=%s", (req.os_id, req.ano))
+            analise = cursor.fetchone()
+            if not analise:
+                raise HTTPException(status_code=404, detail="Análise não encontrada.")
+            save_file_review(cursor, analise["ID"], req.revisao_arquivos)
         return {
             "status": "success",
             "message": "Andamento registrado com sucesso",

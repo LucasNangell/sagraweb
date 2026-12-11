@@ -1,6 +1,7 @@
 import { apiFetch, apiUrl } from "@/api/client";
 
 import type {
+  AnaliseFileReview,
   AnaliseFullResponse,
   AnaliseSelectedItem,
   OsVersionsResponse,
@@ -194,11 +195,12 @@ export async function generateAnaliseLink(
   osId: number,
   versao: string,
   usuario?: string,
+  revisaoArquivos?: AnaliseFileReview,
 ): Promise<{ url: string }> {
   return apiFetch(`/analise/${ano}/${osId}/generate-link`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ versao, usuario }),
+    body: JSON.stringify({ versao, usuario, revisao_arquivos: revisaoArquivos }),
   });
 }
 
@@ -236,6 +238,7 @@ export async function registerExecutionMovement(payload: {
   ano: number;
   observacao: string;
   ponto: string;
+  revisao_arquivos?: AnaliseFileReview;
 }): Promise<{ status: string; message?: string }> {
   return apiFetch("/analise/register-execution-movement", {
     method: "POST",

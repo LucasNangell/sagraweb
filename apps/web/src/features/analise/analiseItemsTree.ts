@@ -1,4 +1,9 @@
-import type { AnaliseComponente, AnaliseSelectedItem, OsVersionItem } from "./types";
+import type {
+  AnaliseComponente,
+  AnaliseFileReview,
+  AnaliseSelectedItem,
+  OsVersionItem,
+} from "./types";
 import { ANALISE_COMPONENTES } from "./types";
 import type { VersionPdfFile } from "./versionPdfClassify";
 import {
@@ -216,6 +221,69 @@ export function buildAnaliseItemsTree(
       itemCount: versionItems.length,
     };
   });
+}
+
+function reviewFolder(path: string): string {
+  return (path.split(/[\\/]/).pop() ?? "").toLowerCase();
+}
+
+export function buildFileReview(
+  versionPath: string,
+  files: VersionPdfFile[],
+  items: AnaliseSelectedItem[],
+): AnaliseFileReview | undefined {
+  const pasta = reviewFolder(versionPath);
+  const pendingComponents = new Set(
+    items
+      .filter((item) => !item.corrigidoSefoc)
+      .map((item) => normalizeComponenteOrigem(item.componenteOrigem)),
+  );
+  const arquivos = files.flatMap(({ name, componente, ausente }) => {
+    if (ausente || (componente !== "Capa" && componente !== "Miolo")) return [];
+    return [
+      {
+        nome: name,
+        componente,
+        semProblemas: !pendingComponents.has(componente) && !pendingComponents.has("Outros"),
+      },
+    ];
+  });
+  return pasta && arquivos.length ? { pasta, arquivos } : undefined;
+}
+
+export function filesRequiringReview(
+  versions: OsVersionItem[],
+  tree: AnaliseTreeVersionNode[],
+  reviews: AnaliseFileReview[],
+): Set<VersionPdfFile> {
+  const pending = new Set<VersionPdfFile>();
+  const reviewByFolder = new Map(
+    reviews.map((review) => [review.pasta.toLowerCase(), review.arquivos]),
+  );
+  const nodes = new Map(tree.map((node) => [node.key, node]));
+  const lastResult = new Map<AnaliseComponente, boolean>();
+
+  for (const version of [...versions].sort((a, b) => a.version - b.version)) {
+    const reviewed = reviewByFolder.get(reviewFolder(version.path)) ?? [];
+    const node = nodes.get(`v${version.version}`);
+    for (const component of node?.components ?? []) {
+      for (const file of component.versionFiles ?? []) {
+        if (
+          !file.ausente &&
+          lastResult.get(file.componente) &&
+          !reviewed.some(
+            ({ componente, nome }) =>
+              componente === file.componente && nome.toLowerCase() === file.name.toLowerCase(),
+          )
+        ) {
+          pending.add(file);
+        }
+      }
+    }
+    for (const file of reviewed) lastResult.set(file.componente, file.semProblemas);
+  }
+
+  return pending;
 }
 
 export function analiseItemDragId(itemId: number): string {

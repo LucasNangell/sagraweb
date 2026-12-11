@@ -14,7 +14,12 @@ from datetime import date, datetime
 from typing import Any, Dict, Iterable, List, Optional
 
 from database import db
-from services.cliente_cota_service import is_deputado_categoria
+from services.cliente_cota_service import (
+    CGRAF_EXPR,
+    SEMESTRE_EXPR,
+    from_protocolos_validos,
+    is_deputado_categoria,
+)
 from services.deputados_camara_service import normalizar_nome
 
 TOTAL_DEPUTADOS_PADRAO = 513
@@ -460,26 +465,14 @@ def montar_dashboard(
     }
 
 
-_SEM_EXPR = "(YEAR(p.DataEntrada) * 10 + IF(MONTH(p.DataEntrada) <= 6, 1, 2))"
-# DebitarCGRAF só vale para OS (< 5000): nas SPs ele vem marcado por padrão e a SP
-# sempre consome a cota de SP do solicitante.
-_CGRAF_EXPR = "(p.NroProtocolo < 5000 AND COALESCE(TRIM(p.DebitarCGRAF), '0') IN ('1', '-1'))"
+# Regras de consumo compartilhadas com o controle de saldo (cliente_cota_service).
+_SEM_EXPR = SEMESTRE_EXPR
+_CGRAF_EXPR = CGRAF_EXPR
+_from_validas = from_protocolos_validos
+
 _JOIN_DETALHES = """
 LEFT JOIN tabDetalhesServico AS d
     ON d.NroProtocoloLinkDet = p.NroProtocolo AND d.AnoProtocoloLinkDet = p.AnoProtocolo"""
-
-
-def _from_validas(join: str = "") -> str:
-    """OS válida para cota: com data e CotaRepro, e não cancelada (campo ou último andamento)."""
-    return f"""
-FROM tabProtocolos AS p
-LEFT JOIN tab_os_ultimo_andamento_operacional AS ua
-    ON ua.nro_protocolo = p.NroProtocolo AND ua.ano_protocolo = p.AnoProtocolo{join}
-WHERE p.DataEntrada >= %(inicio)s AND p.DataEntrada < %(fim)s
-  AND p.CotaRepro > 0
-  AND NULLIF(TRIM(p.CancelamentoData), '') IS NULL
-  AND (ua.situacao IS NULL OR ua.situacao NOT LIKE 'Cancelad%%')
-"""
 
 
 _SQL_LIMITES = "SELECT Ano, NumeroSemestre, LimiteOsDeputado, LimiteSpDeputado FROM tabCotaSemestre"

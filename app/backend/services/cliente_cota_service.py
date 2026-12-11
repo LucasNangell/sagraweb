@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from database import db
@@ -216,6 +216,28 @@ def obter_semestre_aberto_info() -> Optional[Dict[str, Any]]:
     }
 
 
+# --- Regras de consumo (fonte única: tabProtocolos.CotaRepro) ---------------------
+# Consome cota a OP com data e CotaRepro > 0, não cancelada (campo de cancelamento ou
+# último andamento "Cancelad*"). OS (< 5000) com DebitarCGRAF é da CGRAF, não do
+# solicitante; nas SPs (>= 5000) esse campo é ignorado. A cota é do semestre em que a OP
+# foi aberta (DataEntrada).
+CGRAF_EXPR = "(p.NroProtocolo < 5000 AND COALESCE(TRIM(p.DebitarCGRAF), '0') IN ('1', '-1'))"
+SEMESTRE_EXPR = "(YEAR(p.DataEntrada) * 10 + IF(MONTH(p.DataEntrada) <= 6, 1, 2))"
+
+
+def from_protocolos_validos(join: str = "") -> str:
+    """FROM/WHERE das OPs que consomem cota no período %(inicio)s <= DataEntrada < %(fim)s."""
+    return f"""
+FROM tabProtocolos AS p
+LEFT JOIN tab_os_ultimo_andamento_operacional AS ua
+    ON ua.nro_protocolo = p.NroProtocolo AND ua.ano_protocolo = p.AnoProtocolo{join}
+WHERE p.DataEntrada >= %(inicio)s AND p.DataEntrada < %(fim)s
+  AND p.CotaRepro > 0
+  AND NULLIF(TRIM(p.CancelamentoData), '') IS NULL
+  AND (ua.situacao IS NULL OR ua.situacao NOT LIKE 'Cancelad%%')
+"""
+
+
 def obter_saldo_cota_atual(
     *,
     cod_usuario: Optional[str] = None,
@@ -293,8 +315,9 @@ def _fetch_protocolos_periodo(
     data_inicio: date,
     data_fim: date,
 ) -> List[Dict[str, Any]]:
+    """OPs do período que consomem cota do solicitante (sem canceladas e sem OS da CGRAF)."""
     return db.execute_query(
-        """
+        f"""
         SELECT
             p.NroProtocolo,
             p.AnoProtocolo,
@@ -304,13 +327,11 @@ def _fetch_protocolos_periodo(
             p.NomeUsuario,
             p.GabSalaUsuario,
             p.CotaRepro
-        FROM tabProtocolos AS p
-        WHERE p.DataEntrada IS NOT NULL
-          AND DATE(p.DataEntrada) >= %s
-          AND DATE(p.DataEntrada) <= %s
+        {from_protocolos_validos()}
+          AND NOT {CGRAF_EXPR}
         ORDER BY p.DataEntrada ASC, p.AnoProtocolo ASC, p.NroProtocolo ASC
         """,
-        (data_inicio, data_fim),
+        {"inicio": data_inicio, "fim": data_fim + timedelta(days=1)},
     ) or []
 
 

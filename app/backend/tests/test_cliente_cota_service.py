@@ -94,3 +94,16 @@ def test_obter_saldo_cota_atual_com_consumo():
             nro_protocolo=6000,
         )
     assert saldo == 9900
+
+
+def test_fetch_protocolos_periodo_ignora_canceladas_e_os_da_cgraf():
+    from services.cliente_cota_service import _fetch_protocolos_periodo
+
+    with patch("services.cliente_cota_service.db") as mock_db:
+        mock_db.execute_query.return_value = []
+        _fetch_protocolos_periodo(date(2026, 7, 1), date(2026, 12, 31))
+    sql, params = mock_db.execute_query.call_args[0]
+    assert "NULLIF(TRIM(p.CancelamentoData), '') IS NULL" in sql
+    assert "NOT LIKE 'Cancelad%%'" in sql
+    assert "AND NOT (p.NroProtocolo < 5000 AND" in sql  # DebitarCGRAF só em OS
+    assert params == {"inicio": date(2026, 7, 1), "fim": date(2027, 1, 1)}

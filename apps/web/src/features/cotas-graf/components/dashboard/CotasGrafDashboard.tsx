@@ -2,6 +2,7 @@ import type { ChartConfiguration, TooltipItem } from "chart.js";
 import {
   AlertTriangle,
   Gauge,
+  Landmark,
   Layers,
   Loader2,
   OctagonAlert,
@@ -422,7 +423,7 @@ export function CotasGrafDashboard() {
 
   const { kpis, semestre, comparado } = data;
   const comp = kpis.comparado;
-  const emAndamento = semestre.status === "aberto" && semestre.dias_decorridos < semestre.dias_total;
+  const emAndamento = semestre.atual && semestre.dias_decorridos < semestre.dias_total;
   const selectClass =
     "rounded border border-slate-300 bg-white px-2 py-1.5 text-sm text-secondary-blue focus:outline-none focus:ring-2 focus:ring-primary-green/40";
 
@@ -442,7 +443,7 @@ export function CotasGrafDashboard() {
             {data.semestres.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.rotulo}
-                {s.atual ? " (atual)" : s.status === "aberto" ? " (aberto)" : ""}
+                {s.atual ? " (atual)" : ""}
               </option>
             ))}
           </select>
@@ -489,17 +490,7 @@ export function CotasGrafDashboard() {
         </p>
       </div>
 
-      {data.aviso_semestre ? (
-        <div
-          role="status"
-          className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-        >
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-          {data.aviso_semestre}
-        </div>
-      ) : null}
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <Kpi
           icone={<Gauge className="size-4" />}
           rotulo="Cota de OS usada"
@@ -528,12 +519,21 @@ export function CotasGrafDashboard() {
           icone={<Layers className="size-4" />}
           rotulo="Consumo total (todas as categorias)"
           valor={formatCompacto(kpis.consumo_total_os + kpis.consumo_total_sp)}
-          detalhe={`${formatInteiro(kpis.qtd_os)} OS · ${formatInteiro(kpis.qtd_sp)} SP${
-            kpis.consumo_grafica_rapida ? ` · Gráfica Rápida ${formatCompacto(kpis.consumo_grafica_rapida)}` : ""
-          }`}
+          detalhe={`${formatInteiro(kpis.qtd_os)} OS · ${formatInteiro(kpis.qtd_sp)} SP debitadas dos solicitantes`}
           delta={
             comp
               ? `${comp.rotulo}: ${formatCompacto(comp.consumo_os + comp.consumo_sp)}`
+              : null
+          }
+        />
+        <Kpi
+          icone={<Landmark className="size-4" />}
+          rotulo="Cota debitada da CGRAF"
+          valor={formatCompacto(kpis.consumo_cgraf_os + kpis.consumo_cgraf_sp)}
+          detalhe={`OS ${formatCompacto(kpis.consumo_cgraf_os)} · SP ${formatCompacto(kpis.consumo_cgraf_sp)} · ${formatInteiro(kpis.qtd_cgraf)} pedido(s) com "Debitar CGRAF"`}
+          delta={
+            comp && kpis.consumo_cgraf_comparado != null
+              ? `${comp.rotulo}: ${formatCompacto(kpis.consumo_cgraf_comparado)}`
               : null
           }
         />
@@ -648,7 +648,7 @@ export function CotasGrafDashboard() {
 
       <p className="text-xs text-neutral-500">
         Unidade: cota estimada (CotaRepro). A cota total considera {data.total_deputados} deputados × limite do semestre;
-        órgãos e Mesa não têm limite. A Gráfica Rápida só existe nos semestres em que foi importada.
+        órgãos e Mesa não têm limite. Fonte: tabProtocolos, sem OSs canceladas; OSs com "Debitar CGRAF" contam só no KPI da CGRAF.
         {data.deputados_sem_vinculo
           ? ` ${data.deputados_sem_vinculo} deputado(s) com consumo não foram encontrados na base da Câmara (sem partido/UF).`
           : ""}

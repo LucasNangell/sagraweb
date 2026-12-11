@@ -14,12 +14,12 @@ vi.mock("./CotasChart", () => ({
 
 import { CotasGrafDashboard } from "./CotasGrafDashboard";
 
-const semestre = (id: number, rotulo: string, status: string) => ({
+const semestre = (id: number, rotulo: string, atual: boolean) => ({
   id,
   rotulo,
   ano: 2026,
   numero: 1,
-  status,
+  atual,
   data_inicio: "2026-01-01",
   data_fim: "2026-06-30",
   limite_os: 120000,
@@ -30,13 +30,12 @@ const semestre = (id: number, rotulo: string, status: string) => ({
 
 const data: Dashboard = {
   tipo: "ambos",
-  semestre: semestre(2, "2026/1", "aberto"),
-  comparado: semestre(1, "2025/2", "fechado"),
+  semestre: semestre(2, "2026/1", true),
+  comparado: semestre(1, "2025/2", false),
   semestres: [
-    { id: 2, rotulo: "2026/1", status: "aberto", atual: true },
-    { id: 1, rotulo: "2025/2", status: "fechado", atual: false },
+    { id: 2, rotulo: "2026/1", atual: true },
+    { id: 1, rotulo: "2025/2", atual: false },
   ],
-  aviso_semestre: null,
   total_deputados: 513,
   deputados_sem_vinculo: 3,
   kpis: {
@@ -50,7 +49,10 @@ const data: Dashboard = {
     projecao_pct_sp: 14.9,
     consumo_total_os: 28_880_960,
     consumo_total_sp: 378_853,
-    consumo_grafica_rapida: 220_024,
+    consumo_cgraf_os: 763_463,
+    consumo_cgraf_sp: 386_888,
+    qtd_cgraf: 1158,
+    consumo_cgraf_comparado: 900_000,
     qtd_os: 1052,
     qtd_sp: 975,
     deputados_usuarios: 415,
@@ -94,6 +96,8 @@ describe("CotasGrafDashboard", () => {
     expect(screen.getByText("415 de 513 deputados")).toBeInTheDocument();
     expect(screen.getByText("Projeção ao fim do semestre")).toBeInTheDocument();
     expect(screen.getByText(/67 esgotada/)).toBeInTheDocument();
+    expect(screen.getByText("Cota debitada da CGRAF")).toBeInTheDocument();
+    expect(screen.getByText(/1\.158 pedido/)).toBeInTheDocument();
     expect(screen.getByText("Sem consumo de deputados no período.")).toBeInTheDocument();
     expect(screen.getByText(/3 deputado\(s\) com consumo/)).toBeInTheDocument();
   });
@@ -106,17 +110,6 @@ describe("CotasGrafDashboard", () => {
     expect(useCotasGrafDashboard).toHaveBeenLastCalledWith(
       expect.objectContaining({ tipo: "sp" }),
     );
-  });
-
-  it("avisa quando o semestre do calendário não foi iniciado", () => {
-    useCotasGrafDashboard.mockReturnValue({
-      data: { ...data, aviso_semestre: "O semestre 2026/2 ainda não foi iniciado." },
-      isLoading: false,
-      isError: false,
-      isFetching: false,
-    });
-    render(<CotasGrafDashboard />);
-    expect(screen.getByRole("status")).toHaveTextContent("2026/2 ainda não foi iniciado");
   });
 
   it("mostra erro quando a API falha", () => {

@@ -1,7 +1,9 @@
-"""Dashboard de Cotas Gráficas: agrega tabCotaMovimento/tabCotaCliente por semestre.
+"""Dashboard de Cotas Gráficas, calculado direto de tabProtocolos (CotaRepro).
 
-A cota total da gráfica é a dos deputados (bancada × limite do semestre); Órgãos e
-Mesa não têm limite e entram só em valores absolutos.
+Semestres seguem o calendário (jan–jun, jul–dez). Consome cota a OS não cancelada com
+CotaRepro > 0; a cota é do deputado só na categoria Deputado, e OS com DebitarCGRAF
+é debitada da CGRAF (KPI próprio), não do solicitante. A cota total da gráfica é a dos
+deputados (bancada × limite); Órgãos e Mesa não têm limite e entram em valores absolutos.
 """
 
 from __future__ import annotations
@@ -16,6 +18,9 @@ from services.cliente_cota_service import is_deputado_categoria
 from services.deputados_camara_service import normalizar_nome
 
 TOTAL_DEPUTADOS_PADRAO = 513
+LIMITE_OS_PADRAO = 120_000
+LIMITE_SP_PADRAO = 10_000
+SEMESTRES_HISTORICO = 12  # atual + 11 anteriores
 TIPOS_VALIDOS = ("os", "sp", "ambos")
 FAIXAS_USO = (
     ("0%", None, 0.0),
@@ -57,6 +62,36 @@ def _valor_tipo(os_val: int, sp_val: int, tipo: str) -> int:
     return os_val + sp_val
 
 
+def semestre_id(ano: int, numero: int) -> int:
+    return ano * 10 + numero
+
+
+def semestres_calendario(
+    hoje: date,
+    limites: Iterable[Dict[str, Any]] = (),
+    quantidade: int = SEMESTRES_HISTORICO,
+) -> List[Dict[str, Any]]:
+    """Últimos semestres do calendário até o atual; limites de tabCotaSemestre quando houver."""
+    por_chave = {(_int(r.get("Ano")), _int(r.get("NumeroSemestre"))): r for r in limites}
+    ano, numero = hoje.year, 1 if hoje.month <= 6 else 2
+    result: List[Dict[str, Any]] = []
+    for _ in range(quantidade):
+        lim = por_chave.get((ano, numero), {})
+        result.append(
+            {
+                "ID": semestre_id(ano, numero),
+                "Ano": ano,
+                "NumeroSemestre": numero,
+                "DataInicio": date(ano, 1, 1) if numero == 1 else date(ano, 7, 1),
+                "DataFim": date(ano, 6, 30) if numero == 1 else date(ano, 12, 31),
+                "LimiteOsDeputado": _int(lim.get("LimiteOsDeputado")) or LIMITE_OS_PADRAO,
+                "LimiteSpDeputado": _int(lim.get("LimiteSpDeputado")) or LIMITE_SP_PADRAO,
+            }
+        )
+        ano, numero = (ano, 1) if numero == 2 else (ano - 1, 2)
+    return list(reversed(result))
+
+
 def _rotulo(sem: Dict[str, Any]) -> str:
     return f"{_int(sem.get('Ano'))}/{_int(sem.get('NumeroSemestre'))}"
 
@@ -65,16 +100,13 @@ def _semestre_info(sem: Dict[str, Any], hoje: date) -> Dict[str, Any]:
     inicio = _as_date(sem.get("DataInicio")) or hoje
     fim = _as_date(sem.get("DataFim")) or hoje
     dias_total = max(1, (fim - inicio).days + 1)
-    if str(sem.get("Status") or "") == "fechado":
-        decorridos = dias_total
-    else:
-        decorridos = min(dias_total, max(0, (hoje - inicio).days + 1))
+    decorridos = min(dias_total, max(0, (hoje - inicio).days + 1))
     return {
         "id": _int(sem.get("ID")),
         "rotulo": _rotulo(sem),
         "ano": _int(sem.get("Ano")),
         "numero": _int(sem.get("NumeroSemestre")),
-        "status": str(sem.get("Status") or ""),
+        "atual": inicio <= hoje <= fim,
         "data_inicio": inicio.isoformat(),
         "data_fim": fim.isoformat(),
         "limite_os": _int(sem.get("LimiteOsDeputado")),
@@ -169,7 +201,7 @@ def _evolucao(
         for row in diario:
             if _int(row.get("SemestreID")) != info["id"] or row.get("Tipo") != tipo:
                 continue
-            if not _int(row.get("deputado")):
+            if not _int(row.get("deputado")) or _int(row.get("cgraf")):
                 continue
             dia = _as_date(row.get("DataEntrada"))
             if dia is None:
@@ -216,30 +248,11 @@ def montar_dashboard(
     infos = {_int(s.get("ID")): _semestre_info(s, hoje) for s in semestres}
     ordem = sorted(infos.values(), key=lambda s: (s["ano"], s["numero"]))
     if not ordem:
-        raise ValueError("Nenhum semestre de cotas cadastrado.")
-
-    # "Atual" é o semestre do calendário; o aberto pode estar defasado se ninguém iniciou o novo.
-    do_calendario = next(
-        (s for s in ordem if date.fromisoformat(s["data_inicio"]) <= hoje <= date.fromisoformat(s["data_fim"])),
-        None,
-    )
-    abertos = [s for s in ordem if s["status"] == "aberto"]
-    aviso_semestre = None
-    if do_calendario is None:
-        rotulo_hoje = f"{hoje.year}/{1 if hoje.month <= 6 else 2}"
-        aberto_txt = (
-            f" O semestre aberto é o {abertos[-1]['rotulo']}, encerrado em "
-            f"{date.fromisoformat(abertos[-1]['data_fim']).strftime('%d/%m/%Y')}."
-            if abertos
-            else ""
-        )
-        aviso_semestre = (
-            f"O semestre {rotulo_hoje} ainda não foi iniciado no controle de cotas.{aberto_txt} "
-            "Inicie o novo semestre nas configurações de Cotas Graf para registrar o consumo atual."
-        )
+        raise ValueError("Nenhum semestre informado.")
 
     if semestre_id not in infos:
-        semestre_id = (do_calendario or (abertos or ordem)[-1])["id"]
+        atuais = [s for s in ordem if s["atual"]]
+        semestre_id = (atuais or ordem)[-1]["id"]
     sem = infos[semestre_id]
 
     if comparar_com not in infos or comparar_com == semestre_id:
@@ -260,16 +273,21 @@ def montar_dashboard(
         else None
     )
 
-    # Quantidades e Gráfica Rápida a partir dos movimentos diários.
+    # Quantidades e cota debitada da CGRAF (DebitarCGRAF) a partir do diário.
     qtd = {"os": 0, "sp": 0}
-    grafica_rapida = 0
+    cgraf = {"os": 0, "sp": 0, "qtd": 0}
+    cgraf_comp = 0
     for row in diario:
-        if _int(row.get("SemestreID")) != sem["id"]:
-            continue
-        if _int(row.get("grafica_rapida")):
-            grafica_rapida += _int(row.get("valor"))
-        else:
-            qtd[str(row.get("Tipo"))] = qtd.get(str(row.get("Tipo")), 0) + _int(row.get("qtd"))
+        tipo_row = str(row.get("Tipo"))
+        sem_row = _int(row.get("SemestreID"))
+        if _int(row.get("cgraf")):
+            if comparado and sem_row == comparado["id"]:
+                cgraf_comp += _int(row.get("valor"))
+            if sem_row == sem["id"]:
+                cgraf[tipo_row] = cgraf.get(tipo_row, 0) + _int(row.get("valor"))
+                cgraf["qtd"] += _int(row.get("qtd"))
+        elif sem_row == sem["id"]:
+            qtd[tipo_row] = qtd.get(tipo_row, 0) + _int(row.get("qtd"))
 
     fator = sem["dias_total"] / sem["dias_decorridos"] if sem["dias_decorridos"] else 0.0
     deputados = _deputados_por_cod(clientes_sem)
@@ -292,7 +310,10 @@ def montar_dashboard(
         "projecao_pct_sp": round(resumo["pct_sp"] * fator, 2),
         "consumo_total_os": resumo["consumo_os"],
         "consumo_total_sp": resumo["consumo_sp"],
-        "consumo_grafica_rapida": grafica_rapida,
+        "consumo_cgraf_os": cgraf["os"],
+        "consumo_cgraf_sp": cgraf["sp"],
+        "qtd_cgraf": cgraf["qtd"],
+        "consumo_cgraf_comparado": cgraf_comp if comparado else None,
         "qtd_os": qtd.get("os", 0),
         "qtd_sp": qtd.get("sp", 0),
         "deputados_usuarios": resumo["deputados_usuarios"],
@@ -415,15 +436,8 @@ def montar_dashboard(
         "semestre": publico(sem),
         "comparado": publico(comparado),
         "semestres": [
-            {
-                "id": s["id"],
-                "rotulo": s["rotulo"],
-                "status": s["status"],
-                "atual": do_calendario is not None and s["id"] == do_calendario["id"],
-            }
-            for s in reversed(ordem)
+            {"id": s["id"], "rotulo": s["rotulo"], "atual": s["atual"]} for s in reversed(ordem)
         ],
-        "aviso_semestre": aviso_semestre,
         "total_deputados": total_deputados,
         "deputados_sem_vinculo": sem_vinculo,
         "kpis": kpis,
@@ -439,47 +453,66 @@ def montar_dashboard(
     }
 
 
-_SQL_SEMESTRES = """
-SELECT ID, Ano, NumeroSemestre, DataInicio, DataFim,
-       LimiteOsDeputado, LimiteSpDeputado, Status
-FROM tabCotaSemestre
-ORDER BY Ano, NumeroSemestre
-"""
-
-_SQL_CLIENTES = """
-SELECT SemestreID, CodUsuarioLink, CategoriaLink, NomeUsuario,
-       SolicitanteExibicao, ConsumoOs, ConsumoSp
-FROM tabCotaCliente
-"""
-
-_SQL_DIARIO = """
-SELECT
-    m.SemestreID,
-    m.DataEntrada,
-    m.Tipo,
-    CASE WHEN LOWER(TRIM(m.CategoriaLink)) LIKE 'deputad%%' THEN 1 ELSE 0 END AS deputado,
-    CASE WHEN m.Origem = 'grafica_rapida' THEN 1 ELSE 0 END AS grafica_rapida,
-    SUM(m.ValorCota) AS valor,
-    COUNT(*) AS qtd
-FROM tabCotaMovimento AS m
-WHERE m.SemestreID IN ({placeholders})
-GROUP BY m.SemestreID, m.DataEntrada, m.Tipo, deputado, grafica_rapida
-"""
-
-_SQL_PRODUTOS = """
-SELECT
-    COALESCE(NULLIF(TRIM(d.TipoPublicacaoLink), ''), NULLIF(TRIM(m.ProdutoExterno), '')) AS produto,
-    m.Tipo,
-    SUM(m.ValorCota) AS valor,
-    COUNT(*) AS qtd
-FROM tabCotaMovimento AS m
+_SEM_EXPR = "(YEAR(p.DataEntrada) * 10 + IF(MONTH(p.DataEntrada) <= 6, 1, 2))"
+_CGRAF_EXPR = "COALESCE(TRIM(p.DebitarCGRAF), '0') IN ('1', '-1')"
+_JOIN_DETALHES = """
 LEFT JOIN tabDetalhesServico AS d
-    ON m.Origem = 'backfill'
-   AND m.NroProtocolo > 0
-   AND d.NroProtocoloLinkDet = m.NroProtocolo
-   AND d.AnoProtocoloLinkDet = m.AnoProtocolo
-WHERE m.SemestreID = %s
-GROUP BY produto, m.Tipo
+    ON d.NroProtocoloLinkDet = p.NroProtocolo AND d.AnoProtocoloLinkDet = p.AnoProtocolo"""
+
+
+def _from_validas(join: str = "") -> str:
+    """OS válida para cota: com data e CotaRepro, e não cancelada (campo ou último andamento)."""
+    return f"""
+FROM tabProtocolos AS p
+LEFT JOIN tab_os_ultimo_andamento_operacional AS ua
+    ON ua.nro_protocolo = p.NroProtocolo AND ua.ano_protocolo = p.AnoProtocolo{join}
+WHERE p.DataEntrada >= %(inicio)s AND p.DataEntrada < %(fim)s
+  AND p.CotaRepro > 0
+  AND NULLIF(TRIM(p.CancelamentoData), '') IS NULL
+  AND (ua.situacao IS NULL OR ua.situacao NOT LIKE 'Cancelad%%')
+"""
+
+
+_SQL_LIMITES = "SELECT Ano, NumeroSemestre, LimiteOsDeputado, LimiteSpDeputado FROM tabCotaSemestre"
+
+_SQL_CLIENTES = f"""
+SELECT
+    {_SEM_EXPR} AS SemestreID,
+    p.CodUsuarioLink,
+    p.CategoriaLink,
+    p.NomeUsuario,
+    p.NomeUsuario AS SolicitanteExibicao,
+    SUM(CASE WHEN p.NroProtocolo < 5000 THEN p.CotaRepro ELSE 0 END) AS ConsumoOs,
+    SUM(CASE WHEN p.NroProtocolo >= 5000 THEN p.CotaRepro ELSE 0 END) AS ConsumoSp
+{_from_validas()}
+  AND NOT {_CGRAF_EXPR}
+GROUP BY SemestreID, p.CodUsuarioLink, p.CategoriaLink, p.NomeUsuario
+"""
+
+_SQL_DIARIO = f"""
+SELECT
+    {_SEM_EXPR} AS SemestreID,
+    DATE(p.DataEntrada) AS DataEntrada,
+    IF(p.NroProtocolo >= 5000, 'sp', 'os') AS Tipo,
+    IF(LOWER(TRIM(p.CategoriaLink)) LIKE 'deputad%%', 1, 0) AS deputado,
+    IF({_CGRAF_EXPR}, 1, 0) AS cgraf,
+    SUM(p.CotaRepro) AS valor,
+    COUNT(*) AS qtd
+{_from_validas()}
+  AND {_SEM_EXPR} IN %(ids)s
+GROUP BY SemestreID, DATE(p.DataEntrada), Tipo, deputado, cgraf
+"""
+
+_SQL_PRODUTOS = f"""
+SELECT
+    NULLIF(TRIM(d.TipoPublicacaoLink), '') AS produto,
+    IF(p.NroProtocolo >= 5000, 'sp', 'os') AS Tipo,
+    SUM(p.CotaRepro) AS valor,
+    COUNT(*) AS qtd
+{_from_validas(_JOIN_DETALHES)}
+  AND NOT {_CGRAF_EXPR}
+  AND {_SEM_EXPR} = %(sem)s
+GROUP BY produto, Tipo
 """
 
 _SQL_DEPUTADOS_CAMARA = """
@@ -494,8 +527,13 @@ def carregar_dashboard(
     comparar_com: Optional[int] = None,
     tipo: str = "ambos",
 ) -> Dict[str, Any]:
-    semestres = db.execute_query(_SQL_SEMESTRES) or []
-    # Resolve os semestres antes de ler movimentos, para filtrar o diário por ID.
+    hoje = date.today()
+    try:
+        limites = db.execute_query(_SQL_LIMITES) or []
+    except Exception:  # noqa: BLE001 - sem a tabela, valem os limites padrão
+        limites = []
+    semestres = semestres_calendario(hoje, limites)
+    # Resolve semestre e comparação antes de ler o diário e os produtos.
     previa = montar_dashboard(
         semestres=semestres,
         clientes=[],
@@ -505,23 +543,24 @@ def carregar_dashboard(
         semestre_id=semestre_id,
         comparar_com=comparar_com,
         tipo=tipo,
+        hoje=hoje,
     )
     sem_id = previa["semestre"]["id"]
     comp_id = previa["comparado"]["id"] if previa["comparado"] else None
-    ids = [sem_id] + ([comp_id] if comp_id else [])
-
-    diario_sql = _SQL_DIARIO.format(placeholders=", ".join(["%s"] * len(ids)))
+    periodo = {"inicio": semestres[0]["DataInicio"], "fim": date(hoje.year + 1, 1, 1)}
     try:
         deputados_camara = db.execute_query(_SQL_DEPUTADOS_CAMARA) or []
     except Exception:  # noqa: BLE001 - tabela da Câmara ausente não impede o dashboard
         deputados_camara = []
+    ids = tuple(i for i in (sem_id, comp_id) if i)
     return montar_dashboard(
         semestres=semestres,
-        clientes=db.execute_query(_SQL_CLIENTES) or [],
-        diario=db.execute_query(diario_sql, tuple(ids)) or [],
-        produtos=db.execute_query(_SQL_PRODUTOS, (sem_id,)) or [],
+        clientes=db.execute_query(_SQL_CLIENTES, periodo) or [],
+        diario=db.execute_query(_SQL_DIARIO, {**periodo, "ids": ids}) or [],
+        produtos=db.execute_query(_SQL_PRODUTOS, {**periodo, "sem": sem_id}) or [],
         deputados_camara=deputados_camara,
         semestre_id=sem_id,
         comparar_com=comp_id,
         tipo=tipo,
+        hoje=hoje,
     )

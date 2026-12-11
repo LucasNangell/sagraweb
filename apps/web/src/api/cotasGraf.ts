@@ -155,7 +155,7 @@ export interface CotasGrafDashboardSemestre {
   rotulo: string;
   ano: number;
   numero: number;
-  status: string;
+  atual: boolean;
   data_inicio: string;
   data_fim: string;
   limite_os: number;
@@ -188,8 +188,7 @@ export interface CotasGrafDashboard {
   tipo: CotasGrafDashboardTipo;
   semestre: CotasGrafDashboardSemestre;
   comparado: CotasGrafDashboardSemestre | null;
-  semestres: { id: number; rotulo: string; status: string; atual: boolean }[];
-  aviso_semestre: string | null;
+  semestres: { id: number; rotulo: string; atual: boolean }[];
   total_deputados: number;
   deputados_sem_vinculo: number;
   kpis: {
@@ -203,7 +202,10 @@ export interface CotasGrafDashboard {
     projecao_pct_sp: number;
     consumo_total_os: number;
     consumo_total_sp: number;
-    consumo_grafica_rapida: number;
+    consumo_cgraf_os: number;
+    consumo_cgraf_sp: number;
+    qtd_cgraf: number;
+    consumo_cgraf_comparado: number | null;
     qtd_os: number;
     qtd_sp: number;
     deputados_usuarios: number;

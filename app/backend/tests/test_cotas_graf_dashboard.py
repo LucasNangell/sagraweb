@@ -5,10 +5,10 @@ import pytest
 from fastapi import HTTPException
 
 from routers.cotas_graf_routes import get_cotas_graf_dashboard
-from services.cotas_graf_dashboard_service import montar_dashboard
+from services.cotas_graf_dashboard_service import montar_dashboard, semestres_calendario
 
 
-def _sem(id_, ano, numero, status="fechado", limite_os=120000, limite_sp=10000):
+def _sem(id_, ano, numero, limite_os=120000, limite_sp=10000):
     inicio = date(ano, 1 if numero == 1 else 7, 1)
     fim = date(ano, 6, 30) if numero == 1 else date(ano, 12, 31)
     return {
@@ -19,7 +19,6 @@ def _sem(id_, ano, numero, status="fechado", limite_os=120000, limite_sp=10000):
         "DataFim": fim,
         "LimiteOsDeputado": limite_os,
         "LimiteSpDeputado": limite_sp,
-        "Status": status,
     }
 
 
@@ -45,7 +44,7 @@ CAMARA = [
 
 def _dashboard(**kwargs):
     base = dict(
-        semestres=[_sem(1, 2025, 2), _sem(2, 2026, 1, status="aberto", limite_os=1000, limite_sp=100)],
+        semestres=[_sem(1, 2025, 2), _sem(2, 2026, 1, limite_os=1000, limite_sp=100)],
         clientes=[
             # Mesmo deputado em duas chaves: conta uma vez na adesão.
             _cli(2, "Dep-1", "Deputado", "ANA SILVA", os_=600, sp=10),
@@ -57,10 +56,10 @@ def _dashboard(**kwargs):
             _cli(1, "Dep-1", "Deputado", "ANA SILVA", os_=100000),
         ],
         diario=[
-            {"SemestreID": 2, "DataEntrada": date(2026, 1, 2), "Tipo": "os", "deputado": 1, "grafica_rapida": 0, "valor": 1300, "qtd": 3},
-            {"SemestreID": 2, "DataEntrada": date(2026, 1, 10), "Tipo": "os", "deputado": 1, "grafica_rapida": 1, "valor": 70, "qtd": 2},
-            {"SemestreID": 2, "DataEntrada": date(2026, 1, 3), "Tipo": "sp", "deputado": 1, "grafica_rapida": 0, "valor": 60, "qtd": 2},
-            {"SemestreID": 1, "DataEntrada": date(2025, 7, 2), "Tipo": "os", "deputado": 1, "grafica_rapida": 0, "valor": 100000, "qtd": 1},
+            {"SemestreID": 2, "DataEntrada": date(2026, 1, 2), "Tipo": "os", "deputado": 1, "cgraf": 0, "valor": 1300, "qtd": 3},
+            {"SemestreID": 2, "DataEntrada": date(2026, 1, 10), "Tipo": "os", "deputado": 1, "cgraf": 1, "valor": 70, "qtd": 2},
+            {"SemestreID": 2, "DataEntrada": date(2026, 1, 3), "Tipo": "sp", "deputado": 1, "cgraf": 0, "valor": 60, "qtd": 2},
+            {"SemestreID": 1, "DataEntrada": date(2025, 7, 2), "Tipo": "os", "deputado": 1, "cgraf": 0, "valor": 100000, "qtd": 1},
         ],
         produtos=[
             {"produto": "Livro", "Tipo": "os", "valor": 900, "qtd": 2},
@@ -77,7 +76,7 @@ def _dashboard(**kwargs):
     return montar_dashboard(**base)
 
 
-def test_dashboard_resolve_semestre_aberto_e_compara_com_anterior():
+def test_dashboard_resolve_semestre_atual_e_compara_com_anterior():
     d = _dashboard()
     assert d["semestre"]["rotulo"] == "2026/1"
     assert d["comparado"]["rotulo"] == "2025/2"
@@ -97,7 +96,9 @@ def test_dashboard_kpis_usam_bancada_e_limite_do_semestre():
     assert k["pct_adesao"] == 75.0
     assert k["deputados_esgotados"] == 1  # Dep-1 usou 110% da OS
     assert k["qtd_os"] == 3 and k["qtd_sp"] == 2
-    assert k["consumo_grafica_rapida"] == 70
+    # OS com DebitarCGRAF vai para o KPI da CGRAF, não para o deputado.
+    assert k["consumo_cgraf_os"] == 70 and k["qtd_cgraf"] == 2
+    assert k["consumo_cgraf_comparado"] == 0
     assert k["projecao_pct_os"] == pytest.approx(32.5 * 181 / 90, abs=0.01)
     assert k["comparado"]["pct_os"] == pytest.approx(100000 * 100 / 480000, abs=0.01)
 
@@ -134,7 +135,7 @@ def test_dashboard_filtro_sp():
 def test_dashboard_evolucao_acumula_por_semana():
     ev = _dashboard()["evolucao"]
     assert ev["atual_os"][0] == 32.5
-    assert ev["atual_os"][1] == 34.25  # Gráfica Rápida na 2ª semana
+    assert ev["atual_os"][1] == 32.5  # a OS da CGRAF da 2ª semana não entra
     assert ev["atual_os"][-1] is None  # semanas futuras do semestre aberto
     assert ev["comparado_os"][0] == pytest.approx(20.83, abs=0.01)
     assert ev["ritmo_linear"][-1] == 100.0
@@ -161,25 +162,22 @@ def test_route_dashboard_repassa_filtros():
     m.assert_called_once_with(semestre_id=3, comparar_com=2, tipo="os")
 
 
-def test_script_semestres_entre():
-    from scripts.semestres_cotas_historico import semestres_entre
-
-    assert semestres_entre((2024, 2), (2025, 2)) == [(2024, 2), (2025, 1), (2025, 2)]
-
-
-def test_dashboard_avisa_quando_semestre_do_calendario_nao_foi_iniciado():
-    d = _dashboard(hoje=date(2026, 12, 11))
-    assert d["semestre"]["rotulo"] == "2026/1"  # cai no aberto
-    assert "2026/2 ainda não foi iniciado" in d["aviso_semestre"]
-    assert "30/06/2026" in d["aviso_semestre"]
-    assert not any(s["atual"] for s in d["semestres"])
+def test_semestres_calendario_ate_o_atual_com_limites_cadastrados():
+    sems = semestres_calendario(
+        date(2026, 12, 11),
+        [{"Ano": 2026, "NumeroSemestre": 1, "LimiteOsDeputado": 150000, "LimiteSpDeputado": 12000}],
+        quantidade=3,
+    )
+    assert [(s["Ano"], s["NumeroSemestre"]) for s in sems] == [(2025, 2), (2026, 1), (2026, 2)]
+    assert sems[1]["LimiteOsDeputado"] == 150000
+    assert sems[2]["LimiteOsDeputado"] == 120000  # 2026/2 sem cadastro: padrão
+    assert sems[2]["ID"] == 20262
 
 
 def test_dashboard_usa_semestre_do_calendario_por_padrao():
-    semestres = [_sem(1, 2025, 2), _sem(2, 2026, 1), _sem(3, 2026, 2, status="aberto")]
+    semestres = semestres_calendario(date(2026, 12, 11), quantidade=3)
     d = _dashboard(semestres=semestres, hoje=date(2026, 12, 11))
     assert d["semestre"]["rotulo"] == "2026/2"
     assert d["comparado"]["rotulo"] == "2026/1"
-    assert d["aviso_semestre"] is None
     assert [s["rotulo"] for s in d["semestres"] if s["atual"]] == ["2026/2"]
     assert d["semestre"]["dias_decorridos"] == 164

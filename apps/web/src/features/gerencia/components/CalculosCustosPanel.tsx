@@ -1,5 +1,12 @@
 import { cn } from "@sagra/ui";
-import { useId } from "react";
+import { History } from "lucide-react";
+import { useId, useState } from "react";
+
+import {
+  acumularGerenciaCotaAnterior,
+  fetchGerenciaCotaAnterior,
+  type GerenciaCotaAnterior,
+} from "@/api/os";
 
 import type { GerenciaFormState, GerenciaFormUpdater } from "../types";
 import {
@@ -28,6 +35,11 @@ const CALC_FIELD_BY_TIPO: Record<
   MIOLO: { color: "calc_miolo_color", pb: "calc_miolo_pb" },
   ENCARTE: { color: "calc_encarte_color", pb: "calc_encarte_pb" },
 };
+
+/** Semestre corrente pela data: jan–jun = 1, jul–dez = 2 (ex.: "2026/2"). */
+export function semestreCorrenteRotulo(hoje: Date = new Date()): string {
+  return `${hoje.getFullYear()}/${hoje.getMonth() < 6 ? 1 : 2}`;
+}
 
 interface CalculosCustosPanelProps {
   form: GerenciaFormState;
@@ -58,6 +70,56 @@ export function CalculosCustosPanel({
   const totals = sumRows(rows);
   const hasOutras = rows.some((r) => r.outras > 0);
   const tiragemFinalId = useId();
+  const cotaAtualId = useId();
+  const rotuloCota = `Cota ${semestreCorrenteRotulo()}`;
+  const [acumuloAberto, setAcumuloAberto] = useState(false);
+  const [anterior, setAnterior] = useState<GerenciaCotaAnterior | null>(null);
+  const [acumuloStatus, setAcumuloStatus] = useState<"idle" | "loading" | "saving" | "error">(
+    "idle",
+  );
+  const [acumuloErro, setAcumuloErro] = useState("");
+  const cliente = {
+    categoria: form.req_categoria,
+    nome_usuario: form.req_solicitante,
+    nro_os: Number.parseInt(form.op_os, 10) || 0,
+  };
+  const podeAcumular = !readOnly && form.req_solicitante.trim().length >= 2;
+
+  const aplicarSaldo = (saldo: number) =>
+    update((prev) => {
+      const merged = { ...prev, op_cota_atual: formatCotaEstimada(saldo) };
+      return { op_cota_atual: merged.op_cota_atual, ...patchTiragemMaximaFromCota(merged, calcOpts) };
+    });
+
+  const alternarAcumulo = async () => {
+    if (acumuloAberto) {
+      setAcumuloAberto(false);
+      return;
+    }
+    setAcumuloAberto(true);
+    setAcumuloStatus("loading");
+    try {
+      const res = await fetchGerenciaCotaAnterior(cliente);
+      setAnterior(res.anterior);
+      setAcumuloStatus("idle");
+    } catch (e) {
+      setAcumuloErro(e instanceof Error ? e.message : "Falha ao consultar a cota anterior.");
+      setAcumuloStatus("error");
+    }
+  };
+
+  const confirmarAcumulo = async () => {
+    setAcumuloStatus("saving");
+    try {
+      const res = await acumularGerenciaCotaAnterior(cliente);
+      setAnterior(res.anterior);
+      aplicarSaldo(res.anterior.saldo_atual);
+      setAcumuloStatus("idle");
+    } catch (e) {
+      setAcumuloErro(e instanceof Error ? e.message : "Falha ao acumular a cota.");
+      setAcumuloStatus("error");
+    }
+  };
   const calcOpts = { techSpec };
 
   const setCalc = (field: keyof GerenciaFormState, value: string) => {
@@ -144,8 +206,26 @@ export function CalculosCustosPanel({
 
       <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:gap-4">
         <div className="grid min-w-0 flex-1 grid-cols-2 items-end gap-2 sm:grid-cols-4">
-          <Field label="Cota atual" className="min-w-0">
+          <div className="min-w-0">
+            <div className="flex min-h-[1rem] items-center justify-between gap-1">
+              <label htmlFor={cotaAtualId} className="text-xs font-semibold text-slate-600">
+                {rotuloCota}
+              </label>
+              {podeAcumular ? (
+                <button
+                  type="button"
+                  onClick={() => void alternarAcumulo()}
+                  aria-expanded={acumuloAberto}
+                  className="flex shrink-0 items-center gap-0.5 text-[0.6rem] font-semibold leading-none text-secondary-blue underline-offset-2 hover:underline"
+                  title="Acumular a cota restante do semestre anterior"
+                >
+                  <History className="size-3" aria-hidden />
+                  Acumular
+                </button>
+              ) : null}
+            </div>
             <input
+              id={cotaAtualId}
               readOnly
               tabIndex={-1}
               inputMode="decimal"
@@ -155,9 +235,9 @@ export function CalculosCustosPanel({
                 "min-w-0 bg-slate-50 text-slate-700",
               )}
               placeholder="—"
-              title="Saldo de cota do semestre (CotasGraf)"
+              title="Cota disponível do solicitante no semestre, calculada pelo sistema"
             />
-          </Field>
+          </div>
           <Field label="Tiragem máxima" className="min-w-0">
             <input
               readOnly
@@ -331,6 +411,52 @@ export function CalculosCustosPanel({
           />
         </div>
       </div>
+
+      {acumuloAberto ? (
+        <div
+          role="region"
+          aria-label="Cota do semestre anterior"
+          className="rounded-md border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700"
+        >
+          {acumuloStatus === "loading" ? (
+            <p>Consultando a cota do semestre anterior…</p>
+          ) : acumuloStatus === "error" ? (
+            <p className="text-red-700">{acumuloErro}</p>
+          ) : !anterior ? (
+            <p>Só deputados têm cota para acumular.</p>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <ul className="space-y-0.5">
+                <li>
+                  Restante de {anterior.semestre} ({anterior.tipo.toUpperCase()}):{" "}
+                  <strong className="tabular-nums">{formatCotaEstimada(anterior.restante)}</strong>
+                  <span className="text-slate-500">
+                    {" "}
+                    (limite {formatCotaEstimada(anterior.limite)} − consumo{" "}
+                    {formatCotaEstimada(anterior.consumo)})
+                  </span>
+                </li>
+                <li>
+                  Já acumulado em {anterior.semestre_atual}:{" "}
+                  <strong className="tabular-nums">{formatCotaEstimada(anterior.acumulado)}</strong>
+                </li>
+              </ul>
+              <button
+                type="button"
+                disabled={anterior.restante <= 0 || acumuloStatus === "saving" || anterior.acumulado === anterior.restante}
+                onClick={() => void confirmarAcumulo()}
+                className="rounded-md bg-secondary-blue px-2.5 py-1 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {acumuloStatus === "saving"
+                  ? "Acumulando…"
+                  : anterior.acumulado === anterior.restante && anterior.restante > 0
+                    ? "Acumulado"
+                    : `Acumular em ${anterior.semestre_atual}`}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

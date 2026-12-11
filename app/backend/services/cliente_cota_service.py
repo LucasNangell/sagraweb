@@ -238,6 +238,110 @@ WHERE p.DataEntrada >= %(inicio)s AND p.DataEntrada < %(fim)s
 """
 
 
+def _semestre_anterior(ano: int, numero: int) -> Tuple[int, int]:
+    return (ano, 1) if numero == 2 else (ano - 1, 2)
+
+
+def _cliente_chave(cod_usuario: Optional[str], categoria: str, nome: str) -> str:
+    """Código do solicitante (estável); sem ele, o último código usado pelo nome, ou o nome."""
+    cod = _normalize_cod_usuario(cod_usuario)
+    if cod:
+        return cod
+    rows = db.execute_query(
+        f"""
+        SELECT TRIM(CodUsuarioLink) AS cod FROM tabProtocolos
+        WHERE {_collate_param_eq('TRIM(NomeUsuario)', 'nome')}
+          AND {_collate_param_eq('TRIM(CategoriaLink)', 'categoria')}
+          AND NULLIF(TRIM(CodUsuarioLink), '') IS NOT NULL
+        ORDER BY DataEntrada DESC LIMIT 1
+        """,
+        {"nome": nome, "categoria": categoria},
+    ) or []
+    return _normalize_cod_usuario((rows[0] if rows else {}).get("cod")) or nome
+
+
+def _filtro_cliente(chave: str) -> str:
+    coluna = "p.NomeUsuario" if not chave.lower().startswith(("dep-", "org-", "mes-")) else "p.CodUsuarioLink"
+    return f"AND {_collate_param_eq(f'TRIM({coluna})', 'chave')}"
+
+
+def cota_semestre_cliente(
+    *,
+    cod_usuario: Optional[str] = None,
+    categoria: Optional[str] = None,
+    nome_usuario: Optional[str] = None,
+    nro_protocolo: Optional[int] = None,
+    ano: Optional[int] = None,
+    numero_semestre: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Cota do deputado no semestre (padrão: o do calendário), calculada ao vivo de tabProtocolos
+    com as regras do dashboard: limite + saldo acumulado - consumo. None se não há limite.
+    """
+    nome = _normalize_text(nome_usuario)
+    cat = _normalize_text(categoria)
+    if not nome or not is_deputado_categoria(cat):
+        return None
+    if ano is None or numero_semestre is None:
+        ano, numero_semestre = semestre_from_date()
+    tipo = "sp" if is_papelaria_os(int(nro_protocolo or 0)) else "os"
+    chave = _cliente_chave(cod_usuario, cat, nome)
+    inicio, fim = _semestre_bounds(ano, numero_semestre)
+
+    lim = db.execute_query(
+        "SELECT LimiteOsDeputado, LimiteSpDeputado FROM tabCotaSemestre "
+        "WHERE Ano = %s AND NumeroSemestre = %s LIMIT 1",
+        (ano, numero_semestre),
+    ) or []
+    lim_row = lim[0] if lim else {}
+    limite = (
+        int(lim_row.get("LimiteSpDeputado") or LIMITE_SP_DEPUTADO_PADRAO)
+        if tipo == "sp"
+        else int(lim_row.get("LimiteOsDeputado") or LIMITE_OS_DEPUTADO_PADRAO)
+    )
+
+    consumo_rows = db.execute_query(
+        f"""
+        SELECT COALESCE(SUM(p.CotaRepro), 0) AS consumo
+        {from_protocolos_validos()}
+          AND p.NroProtocolo {'>=' if tipo == 'sp' else '<'} 5000
+          AND NOT {CGRAF_EXPR}
+          AND {_collate_param_eq('TRIM(p.CategoriaLink)', 'categoria')}
+          {_filtro_cliente(chave)}
+        """,
+        {
+            "inicio": inicio,
+            "fim": fim + timedelta(days=1),
+            "categoria": cat,
+            "chave": chave,
+        },
+    ) or []
+    consumo = int((consumo_rows[0] if consumo_rows else {}).get("consumo") or 0)
+
+    acumulo_rows = db.execute_query(
+        f"""
+        SELECT COALESCE(SUM(Valor), 0) AS acumulado FROM tabCotaAcumulo
+        WHERE Ano = %(ano)s AND NumeroSemestre = %(numero)s AND Tipo = %(tipo)s
+          AND {_collate_param_eq('CategoriaLink', 'categoria')}
+          AND {_collate_param_eq('ClienteChave', 'chave')}
+        """,
+        {"ano": ano, "numero": numero_semestre, "tipo": tipo, "categoria": cat, "chave": chave},
+    ) or []
+    acumulado = int((acumulo_rows[0] if acumulo_rows else {}).get("acumulado") or 0)
+
+    return {
+        "ano": ano,
+        "numero_semestre": numero_semestre,
+        "rotulo": f"{ano}/{numero_semestre}",
+        "tipo": tipo,
+        "cliente_chave": chave,
+        "limite": limite,
+        "acumulado": acumulado,
+        "consumo": consumo,
+        "saldo": max(0, limite + acumulado - consumo),
+    }
+
+
 def obter_saldo_cota_atual(
     *,
     cod_usuario: Optional[str] = None,
@@ -245,70 +349,67 @@ def obter_saldo_cota_atual(
     nome_usuario: Optional[str] = None,
     nro_protocolo: Optional[int] = None,
 ) -> Optional[int]:
-    """
-    Saldo restante (limite - consumo) do semestre aberto para OS ou SP.
-    Retorna None quando não há limite aplicável ao cliente.
-    """
-    nome = _normalize_text(nome_usuario)
-    if not nome:
-        return None
-
-    semestre_id = resolver_semestre_ativo_id()
-    is_sp = is_papelaria_os(int(nro_protocolo or 0))
-    cod = _normalize_cod_usuario(cod_usuario)
-    cat = _normalize_text(categoria)
-
-    params: Dict[str, Any] = {"semestre_id": semestre_id, "nome_usuario": nome}
-    filters = f"cc.SemestreID = %(semestre_id)s AND {_collate_param_eq('cc.NomeUsuario', 'nome_usuario')}"
-    if cod:
-        params["cod_usuario"] = cod
-        filters += f" AND {_collate_param_eq('cc.CodUsuarioLink', 'cod_usuario')}"
-    if cat:
-        params["categoria"] = cat
-        filters += f" AND {_collate_param_eq('cc.CategoriaLink', 'categoria')}"
-
-    rows = db.execute_query(
-        f"""
-        SELECT cc.ConsumoOs, cc.ConsumoSp, cc.LimiteOs, cc.LimiteSp,
-               s.LimiteOsDeputado, s.LimiteSpDeputado
-        FROM tabCotaCliente AS cc
-        INNER JOIN tabCotaSemestre AS s ON s.ID = cc.SemestreID
-        WHERE {filters}
-        LIMIT 1
-        """,
-        params,
+    """Disponível do deputado no semestre do calendário (OS ou SP). None se não há limite."""
+    cota = cota_semestre_cliente(
+        cod_usuario=cod_usuario,
+        categoria=categoria,
+        nome_usuario=nome_usuario,
+        nro_protocolo=nro_protocolo,
     )
+    return None if cota is None else int(cota["saldo"])
 
-    if rows:
-        row = rows[0]
-        if is_sp:
-            limite = row.get("LimiteSp")
-            consumo = int(row.get("ConsumoSp") or 0)
-            if limite is None:
-                return None
-            return max(0, int(limite) - consumo)
-        limite = row.get("LimiteOs")
-        consumo = int(row.get("ConsumoOs") or 0)
-        if limite is None:
-            return None
-        return max(0, int(limite) - consumo)
 
-    if not is_deputado_categoria(categoria):
+def cota_semestre_anterior(**cliente: Any) -> Optional[Dict[str, Any]]:
+    """Cota restante do semestre anterior ao do calendário e quanto já foi acumulado."""
+    ano, numero = semestre_from_date()
+    ano_ant, numero_ant = _semestre_anterior(ano, numero)
+    anterior = cota_semestre_cliente(**cliente, ano=ano_ant, numero_semestre=numero_ant)
+    if anterior is None:
         return None
+    atual = cota_semestre_cliente(**cliente, ano=ano, numero_semestre=numero)
+    return {
+        "semestre": anterior["rotulo"],
+        "semestre_atual": atual["rotulo"],
+        "tipo": anterior["tipo"],
+        "limite": anterior["limite"],
+        "consumo": anterior["consumo"],
+        "restante": anterior["saldo"],
+        "acumulado": atual["acumulado"],
+        "saldo_atual": atual["saldo"],
+    }
 
-    semestre_rows = db.execute_query(
+
+def acumular_cota_semestre_anterior(*, ponto: Optional[int] = None, **cliente: Any) -> Dict[str, Any]:
+    """Acumula no semestre do calendário o restante do anterior (recalculado no servidor)."""
+    info = cota_semestre_anterior(**cliente)
+    if info is None:
+        raise ValueError("Só deputados têm cota para acumular.")
+    if info["restante"] <= 0:
+        raise ValueError(f"Não há cota restante em {info['semestre']} para acumular.")
+    ano, numero = (int(x) for x in info["semestre_atual"].split("/"))
+    cat = _normalize_text(cliente.get("categoria"))
+    nome = _normalize_text(cliente.get("nome_usuario"))
+    # Reacumular só substitui pelo restante atual: o acúmulo nunca soma duas vezes.
+    db.execute_query(
         """
-        SELECT LimiteOsDeputado, LimiteSpDeputado
-        FROM tabCotaSemestre WHERE ID = %s LIMIT 1
+        INSERT INTO tabCotaAcumulo (
+            Ano, NumeroSemestre, Tipo, ClienteChave, CategoriaLink, NomeUsuario, Valor, CriadoPorPonto
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        ON DUPLICATE KEY UPDATE Valor = VALUES(Valor), NomeUsuario = VALUES(NomeUsuario),
+            CriadoPorPonto = VALUES(CriadoPorPonto)
         """,
-        (semestre_id,),
+        (
+            ano,
+            numero,
+            info["tipo"],
+            _cliente_chave(cliente.get("cod_usuario"), cat, nome),
+            cat,
+            nome,
+            int(info["restante"]),
+            ponto,
+        ),
     )
-    if not semestre_rows:
-        return None
-    sem = semestre_rows[0]
-    if is_sp:
-        return int(sem.get("LimiteSpDeputado") or LIMITE_SP_DEPUTADO_PADRAO)
-    return int(sem.get("LimiteOsDeputado") or LIMITE_OS_DEPUTADO_PADRAO)
+    return cota_semestre_anterior(**cliente) or info
 
 
 def _fetch_protocolos_periodo(

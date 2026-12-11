@@ -57,43 +57,79 @@ def test_backfill_data_inicio():
     assert BACKFILL_DATA_INICIO == date(2026, 1, 1)
 
 
-def test_obter_saldo_cota_atual_deputado_sem_registro():
-    with patch("services.cliente_cota_service.resolver_semestre_ativo_id", return_value=1), patch(
-        "services.cliente_cota_service.db"
-    ) as mock_db:
-        mock_db.execute_query.side_effect = [
-            [],
-            [{"LimiteOsDeputado": 120000, "LimiteSpDeputado": 10000}],
-        ]
-        saldo = obter_saldo_cota_atual(
-            categoria="Deputado",
-            nome_usuario="João",
-            nro_protocolo=100,
-        )
-    assert saldo == 120000
+class _FakeCotaDb:
+    """Responde às consultas de cota por trecho de SQL; consumo e acúmulo por semestre."""
+
+    def __init__(self, consumo, acumulado=None):
+        self.consumo = consumo  # {(inicio_iso): valor}
+        self.acumulado = dict(acumulado or {})  # {(ano, numero, tipo): valor}
+        self.inserts = []
+
+    def execute_query(self, sql, params=None):
+        if "ORDER BY DataEntrada DESC" in sql:
+            return [{"cod": "Dep-00012"}]
+        if "FROM tabCotaSemestre" in sql:
+            return []
+        if "SUM(p.CotaRepro)" in sql:
+            return [{"consumo": self.consumo.get(params["inicio"].isoformat(), 0)}]
+        if "INSERT INTO tabCotaAcumulo" in sql:
+            self.inserts.append(params)
+            self.acumulado[(params[0], params[1], params[2])] = params[6]
+            return None
+        if "FROM tabCotaAcumulo" in sql:
+            key = (params["ano"], params["numero"], params["tipo"])
+            return [{"acumulado": self.acumulado.get(key, 0)}]
+        raise AssertionError(sql)
 
 
-def test_obter_saldo_cota_atual_com_consumo():
-    with patch("services.cliente_cota_service.resolver_semestre_ativo_id", return_value=1), patch(
-        "services.cliente_cota_service.db"
-    ) as mock_db:
-        mock_db.execute_query.return_value = [
-            {
-                "ConsumoOs": 5000,
-                "ConsumoSp": 100,
-                "LimiteOs": 120000,
-                "LimiteSp": 10000,
-                "LimiteOsDeputado": 120000,
-                "LimiteSpDeputado": 10000,
-            }
-        ]
-        saldo = obter_saldo_cota_atual(
-            cod_usuario="Dep-1",
-            categoria="Deputado",
-            nome_usuario="João",
-            nro_protocolo=6000,
+def _patch_cota(fake):
+    return (
+        patch("services.cliente_cota_service.db", fake),
+        patch("services.cliente_cota_service.semestre_from_date", return_value=(2026, 2)),
+    )
+
+
+def test_obter_saldo_cota_atual_semestre_do_calendario():
+    fake = _FakeCotaDb({"2026-07-01": 30_000, "2026-01-01": 100_000})
+    p1, p2 = _patch_cota(fake)
+    with p1, p2:
+        saldo = obter_saldo_cota_atual(categoria="Deputado", nome_usuario="João", nro_protocolo=100)
+    assert saldo == 90_000
+
+
+def test_obter_saldo_cota_atual_nao_deputado():
+    assert obter_saldo_cota_atual(categoria="Orgao", nome_usuario="DEAPA", nro_protocolo=100) is None
+
+
+def test_cota_semestre_anterior_e_acumulo():
+    from services.cliente_cota_service import acumular_cota_semestre_anterior, cota_semestre_anterior
+
+    fake = _FakeCotaDb({"2026-07-01": 30_000, "2026-01-01": 100_000})
+    p1, p2 = _patch_cota(fake)
+    with p1, p2:
+        info = cota_semestre_anterior(categoria="Deputado", nome_usuario="João", nro_protocolo=100)
+        assert (info["semestre"], info["semestre_atual"]) == ("2026/1", "2026/2")
+        assert info["restante"] == 20_000 and info["acumulado"] == 0
+        depois = acumular_cota_semestre_anterior(
+            ponto=918713, categoria="Deputado", nome_usuario="João", nro_protocolo=100
         )
-    assert saldo == 9900
+        # reacumular substitui o valor, não soma de novo
+        acumular_cota_semestre_anterior(categoria="Deputado", nome_usuario="João", nro_protocolo=100)
+    assert depois["acumulado"] == 20_000
+    assert depois["saldo_atual"] == 110_000  # 120.000 + 20.000 - 30.000
+    assert fake.inserts[0][:4] == (2026, 2, "os", "Dep-00012")
+    assert fake.acumulado[(2026, 2, "os")] == 20_000
+
+
+def test_acumular_sem_restante_recusa():
+    import pytest
+    from services.cliente_cota_service import acumular_cota_semestre_anterior
+
+    fake = _FakeCotaDb({"2026-01-01": 130_000})
+    p1, p2 = _patch_cota(fake)
+    with p1, p2, pytest.raises(ValueError):
+        acumular_cota_semestre_anterior(categoria="Deputado", nome_usuario="João", nro_protocolo=100)
+    assert fake.inserts == []
 
 
 def test_fetch_protocolos_periodo_ignora_canceladas_e_os_da_cgraf():
@@ -124,3 +160,25 @@ def test_rebuild_cliente_agregados_soma_so_protocolos():
         rebuild_cliente_agregados(1)
     sql, params = mock_db.execute_query.call_args_list[1][0]
     assert "Origem = %s" in sql and params == (1, "backfill")  # sem Gráfica Rápida
+
+
+def test_rota_acumular_devolve_400_sem_restante():
+    from fastapi.testclient import TestClient
+    from fastapi import FastAPI
+    from routers import os_routes
+    from types import SimpleNamespace
+    from security.session_auth import require_session
+
+    app = FastAPI()
+    app.include_router(os_routes.router)
+    app.dependency_overrides[require_session] = lambda: SimpleNamespace(ponto="918713")
+    with patch(
+        "services.cliente_cota_service.acumular_cota_semestre_anterior",
+        side_effect=ValueError("Não há cota restante em 2026/1 para acumular."),
+    ) as acumular:
+        r = TestClient(app).post(
+            "/gerencia/cota-acumular",
+            json={"categoria": "Deputado", "nome_usuario": "João", "nro_os": 100},
+        )
+    assert r.status_code == 400
+    assert acumular.call_args.kwargs["ponto"] == 918713

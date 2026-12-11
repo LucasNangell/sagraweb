@@ -1,9 +1,16 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+
+const cotaApi = vi.hoisted(() => ({
+  fetchGerenciaCotaAnterior: vi.fn(),
+  acumularGerenciaCotaAnterior: vi.fn(),
+}));
+vi.mock("@/api/os", () => cotaApi);
 
 import { createEmptyGerenciaForm } from "../defaults";
 import { createEmptyTechSpec } from "../techSpec";
-import { CalculosCustosPanel } from "./CalculosCustosPanel";
+import { formatCotaEstimada } from "../utils";
+import { CalculosCustosPanel, semestreCorrenteRotulo } from "./CalculosCustosPanel";
 
 function documentOrder(earlier: HTMLElement, later: HTMLElement) {
   return Boolean(
@@ -23,7 +30,7 @@ describe("CalculosCustosPanel", () => {
     );
 
     const pagesHeading = screen.getByText("Páginas por componente");
-    const cotaAtual = screen.getByLabelText("Cota atual");
+    const cotaAtual = screen.getByLabelText(`Cota ${semestreCorrenteRotulo()}`);
     const tiragemMax = screen.getByLabelText("Tiragem máxima");
     const tiragemFinal = screen.getByLabelText("Tiragem final");
     const modelos = screen.getByLabelText("Qt. Modelos");
@@ -140,5 +147,69 @@ describe("CalculosCustosPanel", () => {
     const next = updater(form);
     expect(next.calc_cota_total).not.toBe("999");
     expect(next.calc_cota_total).toBeTruthy();
+  });
+
+  it("rotula o semestre corrente pela data", () => {
+    expect(semestreCorrenteRotulo(new Date(2026, 11, 11))).toBe("2026/2");
+    expect(semestreCorrenteRotulo(new Date(2027, 0, 2))).toBe("2027/1");
+    expect(semestreCorrenteRotulo(new Date(2026, 5, 30))).toBe("2026/1");
+  });
+
+  it("lista a cota restante do semestre anterior e acumula", async () => {
+    const anterior = {
+      semestre: "2026/1",
+      semestre_atual: "2026/2",
+      tipo: "os" as const,
+      limite: 120_000,
+      consumo: 100_000,
+      restante: 20_000,
+      acumulado: 0,
+      saldo_atual: 90_000,
+    };
+    cotaApi.fetchGerenciaCotaAnterior.mockResolvedValue({ anterior });
+    cotaApi.acumularGerenciaCotaAnterior.mockResolvedValue({
+      anterior: { ...anterior, acumulado: 20_000, saldo_atual: 110_000 },
+    });
+    const update = vi.fn();
+    const form = {
+      ...createEmptyGerenciaForm(),
+      req_categoria: "Deputado",
+      req_solicitante: "João",
+      op_os: "123",
+    };
+    render(
+      <CalculosCustosPanel
+        form={form}
+        update={update}
+        techSpec={createEmptyTechSpec()}
+        readOnly={false}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Acumular$/ }));
+    expect(await screen.findByText(/Restante de 2026\/1/)).toBeInTheDocument();
+    expect(cotaApi.fetchGerenciaCotaAnterior).toHaveBeenCalledWith({
+      categoria: "Deputado",
+      nome_usuario: "João",
+      nro_os: 123,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Acumular em 2026/2" }));
+    await waitFor(() => expect(cotaApi.acumularGerenciaCotaAnterior).toHaveBeenCalled());
+    await screen.findByRole("button", { name: "Acumulado" });
+    const updater = update.mock.calls.at(-1)![0] as (prev: typeof form) => { op_cota_atual: string };
+    expect(updater(form).op_cota_atual).toBe(formatCotaEstimada(110_000));
+  });
+
+  it("não oferece acúmulo em modo leitura", () => {
+    render(
+      <CalculosCustosPanel
+        form={{ ...createEmptyGerenciaForm(), req_categoria: "Deputado", req_solicitante: "João" }}
+        update={vi.fn()}
+        techSpec={createEmptyTechSpec()}
+        readOnly
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /Acumular/ })).not.toBeInTheDocument();
   });
 });

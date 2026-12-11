@@ -1851,20 +1851,82 @@ def get_gerencia_cota_atual(
     cod_usuario: str = Query(""),
     nro_os: int = Query(0, ge=0),
 ):
-    """Saldo de cota do semestre aberto para o solicitante (gerência)."""
+    """Disponível do solicitante no semestre do calendário (gerência)."""
     try:
-        from services.cliente_cota_service import obter_saldo_cota_atual
+        from services.cliente_cota_service import cota_semestre_cliente
 
-        saldo = obter_saldo_cota_atual(
+        cota = cota_semestre_cliente(
             cod_usuario=cod_usuario or None,
             categoria=categoria or None,
             nome_usuario=nome_usuario or None,
             nro_protocolo=nro_os or None,
         )
-        return {"saldo": saldo}
+        if cota is None:
+            return {"saldo": None, "semestre": None}
+        return {**cota, "semestre": cota["rotulo"]}
     except Exception as exc:
         logger.error("Erro ao consultar cota atual: %s", exc)
         raise HTTPException(status_code=500, detail="Erro ao consultar cota atual.") from exc
+
+
+@router.get("/gerencia/cota-anterior")
+def get_gerencia_cota_anterior(
+    categoria: str = Query(""),
+    nome_usuario: str = Query(""),
+    cod_usuario: str = Query(""),
+    nro_os: int = Query(0, ge=0),
+):
+    """Cota restante do semestre anterior e quanto dela já foi acumulado no atual."""
+    try:
+        from services.cliente_cota_service import cota_semestre_anterior
+
+        return {
+            "anterior": cota_semestre_anterior(
+                cod_usuario=cod_usuario or None,
+                categoria=categoria or None,
+                nome_usuario=nome_usuario or None,
+                nro_protocolo=nro_os or None,
+            )
+        }
+    except Exception as exc:
+        logger.error("Erro ao consultar cota do semestre anterior: %s", exc)
+        raise HTTPException(status_code=500, detail="Erro ao consultar cota do semestre anterior.") from exc
+
+
+class GerenciaCotaAcumularRequest(BaseModel):
+    categoria: str = Field(min_length=1, max_length=128)
+    nome_usuario: str = Field(min_length=2, max_length=255)
+    cod_usuario: Optional[str] = Field(default=None, max_length=64)
+    nro_os: int = Field(default=0, ge=0)
+
+
+@router.post("/gerencia/cota-acumular")
+def post_gerencia_cota_acumular(
+    body: GerenciaCotaAcumularRequest,
+    session: SessionData = Depends(require_session),
+):
+    """Acumula no semestre atual a cota restante do anterior (valor recalculado no servidor)."""
+    from services.cliente_cota_service import acumular_cota_semestre_anterior
+
+    try:
+        ponto = int(session.ponto) if session.ponto else None
+    except (TypeError, ValueError):
+        ponto = None
+    try:
+        return {
+            "anterior": acumular_cota_semestre_anterior(
+                ponto=ponto,
+                cod_usuario=body.cod_usuario,
+                categoria=body.categoria,
+                nome_usuario=body.nome_usuario,
+                nro_protocolo=body.nro_os or None,
+            )
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.error("Erro ao acumular cota: %s", exc)
+        raise HTTPException(status_code=500, detail="Erro ao acumular cota.") from exc
 
 
 @router.get("/gerencia/coef-a4-produtos")

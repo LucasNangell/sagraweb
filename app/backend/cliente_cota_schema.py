@@ -102,6 +102,24 @@ CREATE TABLE IF NOT EXISTS tabCotaImportLote (
 """
 
 
+# Saldo do semestre anterior acumulado no semestre (exceção à regra do semestre da OP).
+_CREATE_ACUMULO_SQL = """
+CREATE TABLE IF NOT EXISTS tabCotaAcumulo (
+    ID INT AUTO_INCREMENT PRIMARY KEY,
+    Ano INT NOT NULL,
+    NumeroSemestre TINYINT NOT NULL,
+    Tipo VARCHAR(2) NOT NULL,
+    ClienteChave VARCHAR(255) NOT NULL,
+    CategoriaLink VARCHAR(128) NOT NULL DEFAULT '',
+    NomeUsuario VARCHAR(255) NOT NULL DEFAULT '',
+    Valor BIGINT NOT NULL,
+    CriadoPorPonto INT NULL,
+    CriadoEm TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_cota_acumulo (Ano, NumeroSemestre, Tipo, CategoriaLink, ClienteChave(128))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
+
 def ensure_cliente_cota_schema() -> None:
     """Cria tabelas de cotas por cliente/semestre (idempotente)."""
     db = Database()
@@ -111,6 +129,7 @@ def ensure_cliente_cota_schema() -> None:
             cursor.execute(_CREATE_CLIENTE_SQL)
             cursor.execute(_CREATE_MOVIMENTO_SQL)
             cursor.execute(_CREATE_IMPORT_LOTE_SQL)
+            cursor.execute(_CREATE_ACUMULO_SQL)
             _migrate_movimento_externo_columns(cursor)
             _migrate_cliente_solicitante_column(cursor)
             _migrate_movimento_unique_key(cursor)

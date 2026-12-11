@@ -438,6 +438,50 @@ export async function fetchGerenciaCotaAtual(params: {
   return apiFetch<{ saldo: number | null }>(`/gerencia/cota-atual?${qs.toString()}`);
 }
 
+export interface GerenciaCotaAnterior {
+  semestre: string;
+  semestre_atual: string;
+  tipo: "os" | "sp";
+  limite: number;
+  consumo: number;
+  restante: number;
+  acumulado: number;
+  saldo_atual: number;
+}
+
+export interface GerenciaCotaClienteParams {
+  categoria: string;
+  nome_usuario: string;
+  nro_os?: number;
+}
+
+/** Cota restante do semestre anterior e quanto dela já foi acumulado no atual. */
+export async function fetchGerenciaCotaAnterior(
+  params: GerenciaCotaClienteParams,
+): Promise<{ anterior: GerenciaCotaAnterior | null }> {
+  const qs = new URLSearchParams({
+    categoria: params.categoria.trim(),
+    nome_usuario: params.nome_usuario.trim(),
+    nro_os: String(params.nro_os ?? 0),
+  });
+  return apiFetch(`/gerencia/cota-anterior?${qs.toString()}`);
+}
+
+/** Acumula no semestre atual a cota restante do anterior (valor calculado no servidor). */
+export async function acumularGerenciaCotaAnterior(
+  params: GerenciaCotaClienteParams,
+): Promise<{ anterior: GerenciaCotaAnterior }> {
+  return apiFetch("/gerencia/cota-acumular", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      categoria: params.categoria.trim(),
+      nome_usuario: params.nome_usuario.trim(),
+      nro_os: params.nro_os ?? 0,
+    }),
+  });
+}
+
 export interface GerenciaCoefA4ProdutoItem {
   produto: string;
   coeficiente: number;

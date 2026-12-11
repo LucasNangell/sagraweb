@@ -95,6 +95,8 @@ def test_dashboard_kpis_usam_bancada_e_limite_do_semestre():
     assert k["deputados_usuarios"] == 3  # Dep-1 deduplicado
     assert k["pct_adesao"] == 75.0
     assert k["deputados_esgotados"] == 1  # Dep-1 usou 110% da OS
+    assert k["deputados_saldo_acumulado"] == 1
+    assert k["excedente_saldo_acumulado"] == 100  # 1100 - 1000
     assert k["qtd_os"] == 3 and k["qtd_sp"] == 2
     # OS com DebitarCGRAF vai para o KPI da CGRAF, não para o deputado.
     assert k["consumo_cgraf_os"] == 70 and k["qtd_cgraf"] == 2
@@ -122,7 +124,7 @@ def test_dashboard_faixas_somam_bancada():
     por = {f["faixa"]: f["deputados"] for f in faixas}
     assert por["0%"] == 2  # Dep-9 só tem SP; Dora/Caio não usaram
     assert por["1–25%"] == 1  # Bruno 20%
-    assert por["> 100%"] == 1
+    assert por["> 100% (saldo acumulado)"] == 1
 
 
 def test_dashboard_filtro_sp():

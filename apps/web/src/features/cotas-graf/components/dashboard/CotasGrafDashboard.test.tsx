@@ -59,6 +59,8 @@ const data: Dashboard = {
     pct_adesao: 80.9,
     deputados_alerta: 73,
     deputados_esgotados: 67,
+    deputados_saldo_acumulado: 26,
+    excedente_saldo_acumulado: 1_500_000,
     comparado: {
       rotulo: "2025/2",
       consumo_os: 1,
@@ -97,6 +99,7 @@ describe("CotasGrafDashboard", () => {
     expect(screen.getByText("Projeção ao fim do semestre")).toBeInTheDocument();
     expect(screen.getByText(/67 esgotada/)).toBeInTheDocument();
     expect(screen.getByText("Cota debitada da CGRAF")).toBeInTheDocument();
+    expect(screen.getByText(/26 acima da cota por saldo acumulado/)).toBeInTheDocument();
     expect(screen.getByText(/1\.158 pedido/)).toBeInTheDocument();
     expect(screen.getByText("Sem consumo de deputados no período.")).toBeInTheDocument();
     expect(screen.getByText(/3 deputado\(s\) com consumo/)).toBeInTheDocument();

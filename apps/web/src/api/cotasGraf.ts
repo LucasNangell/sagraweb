@@ -212,6 +212,8 @@ export interface CotasGrafDashboard {
     pct_adesao: number;
     deputados_alerta: number;
     deputados_esgotados: number;
+    deputados_saldo_acumulado: number;
+    excedente_saldo_acumulado: number;
     comparado: CotasGrafDashboardResumo | null;
   };
   evolucao: {

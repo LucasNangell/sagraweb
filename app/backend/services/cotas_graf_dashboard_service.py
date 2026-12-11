@@ -28,7 +28,7 @@ FAIXAS_USO = (
     ("25–50%", 25.0, 50.0),
     ("50–75%", 50.0, 75.0),
     ("75–100%", 75.0, 100.0),
-    ("> 100%", 100.0, None),
+    ("> 100% (saldo acumulado)", 100.0, None),
 )
 TOP_DEPUTADOS = 15
 TOP_ORGAOS = 15
@@ -320,6 +320,13 @@ def montar_dashboard(
         "pct_adesao": resumo["pct_adesao"],
         "deputados_alerta": sum(1 for d in deputados.values() if 80.0 <= pct_dep(d) < 100.0),
         "deputados_esgotados": sum(1 for d in deputados.values() if pct_dep(d) >= 100.0),
+        # A OS consome a cota do semestre em que foi aberta; passar de 100% só por exceção
+        # (uso de saldo acumulado de semestres anteriores).
+        "deputados_saldo_acumulado": sum(1 for d in deputados.values() if pct_dep(d) > 100.0),
+        "excedente_saldo_acumulado": sum(
+            max(0, d["consumo_sp"] - limite_sp) if tipo == "sp" else max(0, d["consumo_os"] - limite_os)
+            for d in deputados.values()
+        ),
         "comparado": resumo_comp,
     }
 

@@ -2,6 +2,7 @@ import type { ChartConfiguration, TooltipItem } from "chart.js";
 import {
   AlertTriangle,
   Gauge,
+  History,
   Landmark,
   Layers,
   Loader2,
@@ -561,6 +562,13 @@ export function CotasGrafDashboard() {
                 <AlertTriangle className="size-3.5" aria-hidden />
                 {kpis.deputados_alerta} em alerta (80–100%)
               </span>
+              {kpis.deputados_saldo_acumulado ? (
+                <span className="flex items-center gap-1 text-violet-700">
+                  <History className="size-3.5" aria-hidden />
+                  {kpis.deputados_saldo_acumulado} acima da cota por saldo acumulado (+
+                  {formatCompacto(kpis.excedente_saldo_acumulado)})
+                </span>
+              ) : null}
             </span>
           }
         />
@@ -647,7 +655,8 @@ export function CotasGrafDashboard() {
       </Painel>
 
       <p className="text-xs text-neutral-500">
-        Unidade: cota estimada (CotaRepro). A cota total considera {data.total_deputados} deputados × limite do semestre;
+        Unidade: cota estimada (CotaRepro). A OS consome a cota do semestre em que foi aberta; acima de 100%
+        só por exceção, com saldo acumulado de semestres anteriores. A cota total considera {data.total_deputados} deputados × limite do semestre;
         órgãos e Mesa não têm limite. Fonte: tabProtocolos, sem OSs canceladas; OSs com "Debitar CGRAF" contam só no KPI da CGRAF.
         {data.deputados_sem_vinculo
           ? ` ${data.deputados_sem_vinculo} deputado(s) com consumo não foram encontrados na base da Câmara (sem partido/UF).`

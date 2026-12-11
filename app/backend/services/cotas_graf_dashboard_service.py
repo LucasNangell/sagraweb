@@ -1,8 +1,8 @@
 """Dashboard de Cotas Gráficas, calculado direto de tabProtocolos (CotaRepro).
 
 Semestres seguem o calendário (jan–jun, jul–dez). Consome cota a OS não cancelada com
-CotaRepro > 0; a cota é do deputado só na categoria Deputado, e OS com DebitarCGRAF
-é debitada da CGRAF (KPI próprio), não do solicitante. A cota total da gráfica é a dos
+CotaRepro > 0 (OS < 5000, SP >= 5000); a cota é do deputado só na categoria Deputado.
+OS com DebitarCGRAF é debitada da CGRAF (KPI próprio), não do solicitante; SP não. A cota total da gráfica é a dos
 deputados (bancada × limite); Órgãos e Mesa não têm limite e entram em valores absolutos.
 """
 
@@ -461,7 +461,9 @@ def montar_dashboard(
 
 
 _SEM_EXPR = "(YEAR(p.DataEntrada) * 10 + IF(MONTH(p.DataEntrada) <= 6, 1, 2))"
-_CGRAF_EXPR = "COALESCE(TRIM(p.DebitarCGRAF), '0') IN ('1', '-1')"
+# DebitarCGRAF só vale para OS (< 5000): nas SPs ele vem marcado por padrão e a SP
+# sempre consome a cota de SP do solicitante.
+_CGRAF_EXPR = "(p.NroProtocolo < 5000 AND COALESCE(TRIM(p.DebitarCGRAF), '0') IN ('1', '-1'))"
 _JOIN_DETALHES = """
 LEFT JOIN tabDetalhesServico AS d
     ON d.NroProtocoloLinkDet = p.NroProtocolo AND d.AnoProtocoloLinkDet = p.AnoProtocolo"""

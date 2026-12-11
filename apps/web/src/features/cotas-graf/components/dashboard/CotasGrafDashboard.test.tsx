@@ -100,7 +100,7 @@ describe("CotasGrafDashboard", () => {
     expect(screen.getByText(/67 esgotada/)).toBeInTheDocument();
     expect(screen.getByText("Cota debitada da CGRAF")).toBeInTheDocument();
     expect(screen.getByText(/26 acima da cota por saldo acumulado/)).toBeInTheDocument();
-    expect(screen.getByText(/1\.158 pedido/)).toBeInTheDocument();
+    expect(screen.getByText(/1\.158 OS com/)).toBeInTheDocument();
     expect(screen.getByText("Sem consumo de deputados no período.")).toBeInTheDocument();
     expect(screen.getByText(/3 deputado\(s\) com consumo/)).toBeInTheDocument();
   });

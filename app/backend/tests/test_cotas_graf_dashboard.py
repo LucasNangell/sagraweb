@@ -183,3 +183,10 @@ def test_dashboard_usa_semestre_do_calendario_por_padrao():
     assert d["comparado"]["rotulo"] == "2026/1"
     assert [s["rotulo"] for s in d["semestres"] if s["atual"]] == ["2026/2"]
     assert d["semestre"]["dias_decorridos"] == 164
+
+
+def test_debitar_cgraf_so_vale_para_os():
+    from services import cotas_graf_dashboard_service as svc
+
+    assert "p.NroProtocolo < 5000 AND" in svc._CGRAF_EXPR
+    assert f"NOT {svc._CGRAF_EXPR}" in svc._SQL_CLIENTES

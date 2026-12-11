@@ -107,3 +107,20 @@ def test_fetch_protocolos_periodo_ignora_canceladas_e_os_da_cgraf():
     assert "NOT LIKE 'Cancelad%%'" in sql
     assert "AND NOT (p.NroProtocolo < 5000 AND" in sql  # DebitarCGRAF só em OS
     assert params == {"inicio": date(2026, 7, 1), "fim": date(2027, 1, 1)}
+
+
+def test_rebuild_cliente_agregados_soma_so_protocolos():
+    from services.cliente_cota_service import rebuild_cliente_agregados
+
+    with patch("services.cliente_cota_service.db") as mock_db, patch(
+        "services.cliente_cota_service._fetch_solicitante_display_map", return_value={}
+    ):
+        mock_db.execute_query.side_effect = [
+            [{"LimiteOsDeputado": 120000, "LimiteSpDeputado": 10000}],
+            [],
+            None,
+            None,
+        ]
+        rebuild_cliente_agregados(1)
+    sql, params = mock_db.execute_query.call_args_list[1][0]
+    assert "Origem = %s" in sql and params == (1, "backfill")  # sem Gráfica Rápida

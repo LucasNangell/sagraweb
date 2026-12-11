@@ -505,10 +505,10 @@ def rebuild_cliente_agregados(semestre_id: int) -> int:
             SUM(CASE WHEN Tipo = 'os' THEN ValorCota ELSE 0 END) AS consumo_os,
             SUM(CASE WHEN Tipo = 'sp' THEN ValorCota ELSE 0 END) AS consumo_sp
         FROM tabCotaMovimento
-        WHERE SemestreID = %s
+        WHERE SemestreID = %s AND Origem = %s
         GROUP BY CodUsuarioLink, CategoriaLink, NomeUsuario
         """,
-        (semestre_id,),
+        (semestre_id, ORIGEM_BACKFILL),
     ) or []
 
     display_map = _fetch_solicitante_display_map()
@@ -557,7 +557,7 @@ def rebuild_cliente_agregados(semestre_id: int) -> int:
 def recalcular_cotas_semestre(*, semestre_id: Optional[int] = None) -> RecalcularCotasResult:
     """
     Repopula tabCotaMovimento (OS/SP via tabProtocolos) e tabCotaCliente do semestre.
-    Consumos importados (ex.: Gráfica Rápida) são preservados e incluídos no agregado.
+    Consumos importados (ex.: Gráfica Rápida) ficam guardados, mas não entram no saldo.
     """
     if semestre_id is None:
         semestre_id = resolver_semestre_ativo_id()

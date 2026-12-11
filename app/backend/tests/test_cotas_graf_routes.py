@@ -130,6 +130,7 @@ def test_build_solicitante_consumo_historico_query():
     )
     assert "tabCotaMovimento" in sql
     assert "tabDetalhesServico" in sql
+    assert "m.Origem = 'backfill'" in sql
     assert params["cod_usuario"] == "Dep-00012"
 
 

@@ -496,6 +496,7 @@ def build_solicitante_consumo_historico_query(
        AND d.NroProtocoloLinkDet = m.NroProtocolo
        AND d.AnoProtocoloLinkDet = m.AnoProtocolo
     WHERE m.SemestreID = %(semestre_id)s
+      AND m.Origem = 'backfill'
       AND {_collate_param_eq("m.CodUsuarioLink", "cod_usuario")}
       AND {_collate_param_eq("m.CategoriaLink", "categoria")}
       AND {_collate_param_eq("m.NomeUsuario", "nome_usuario")}

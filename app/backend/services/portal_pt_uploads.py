@@ -26,6 +26,37 @@ def ensure_portal_pt_upload_schema() -> None:
     )
 
 
+def ensure_portal_pt_link_schema() -> None:
+    columns = {
+        row["Field"] for row in db.execute_query("SHOW COLUMNS FROM tabClientTokens")
+    }
+    additions = [
+        definition
+        for name, definition in (
+            ("VersaoPortal", "ADD COLUMN VersaoPortal VARCHAR(255) CHARACTER SET utf8mb4 NULL"),
+            ("ItensPortal", "ADD COLUMN ItensPortal LONGTEXT NULL"),
+            ("RelatorioPortal", "ADD COLUMN RelatorioPortal LONGTEXT CHARACTER SET utf8mb4 NULL"),
+        )
+        if name not in columns
+    ]
+    if additions:
+        db.execute_query("ALTER TABLE tabClientTokens " + ", ".join(additions))
+
+
+def same_portal_revision(left: str, right: str) -> bool:
+    left, right = (value.strip().casefold() for value in (left, right))
+    if left == right:
+        return True
+
+    pattern = r"v?\s*(\d+)\b(?:\s*\(([^)]+)\))?"
+    old, new = re.fullmatch(pattern, left), re.fullmatch(pattern, right)
+    if not old or not new:
+        return bool((old and old[2] == right) or (new and new[2] == left))
+    if old[2] and new[2]:
+        return old[2] == new[2]
+    return int(old[1]) == int(new[1])
+
+
 def load_round(key, cursor=None):
     sql = """
         SELECT Pasta, Revisao, Arquivos, CodStatus FROM tabPortalPtEnvios

@@ -4,7 +4,6 @@ Relatório consolidado e conclusão do Análise Lab (espelho em tabAnalises).
 from __future__ import annotations
 
 import logging
-import secrets
 from typing import Any, Optional
 
 from database import db
@@ -27,13 +26,11 @@ def build_lab_consolidated_html(
     versao = (versao_label or sessao.get("versaoLabel") or "").strip()
     items = items_svc.list_items(int(sessao["id"]))
     if versao:
-        items = [
-            i
-            for i in items
-            if not i.get("versaoLabel")
-            or versao.lower() in str(i.get("versaoLabel")).lower()
-            or str(i.get("versaoLabel")).lower() in versao.lower()
-        ]
+        from routers.analise_routes import _filter_items_for_analise_version
+
+        items = _filter_items_for_analise_version(
+            items, versao, ano, os_id, versao_field="versaoLabel", include_unversioned=True
+        )
     if not items:
         return ""
 
@@ -156,6 +153,7 @@ def mirror_items_to_analise(
     os_id: int,
     sessao: dict[str, Any],
     *,
+    versao: Optional[str] = None,
     usuario: str = "",
 ) -> int:
     """Espelha itens do Lab em tabAnaliseItens; retorna id_analise."""
@@ -164,7 +162,7 @@ def mirror_items_to_analise(
     classic._refresh_analise_item_versao_column_flag()
     classic._refresh_analise_item_corrigido_column_flag()
 
-    versao = (sessao.get("versaoLabel") or "").strip()
+    versao = (versao or sessao.get("versaoLabel") or "").strip()
     id_analise = _ensure_analise_header(ano, os_id, versao, usuario)
     lab_items = items_svc.list_items(int(sessao["id"]))
     keep_ids: set[int] = set()
@@ -330,7 +328,7 @@ def conclude(
 ) -> dict[str, Any]:
     """Espelha itens, grava relatório, token e PDF; retorna url do portal."""
     versao_label = (versao or sessao.get("versaoLabel") or "").strip()
-    id_analise = mirror_items_to_analise(ano, os_id, sessao, usuario=usuario)
+    id_analise = mirror_items_to_analise(ano, os_id, sessao, versao=versao_label, usuario=usuario)
     html_final = build_lab_consolidated_html(
         ano, os_id, sessao, versao_label=versao_label
     )
@@ -353,18 +351,9 @@ def conclude(
         else:
             raise
 
-    existing = db.execute_query(
-        "SELECT Token FROM tabClientTokens WHERE ID_Analise=%s AND NroProtocolo=%s AND AnoProtocolo=%s",
-        (id_analise, os_id, ano),
-    )
-    if existing:
-        token = existing[0]["Token"]
-    else:
-        token = secrets.token_urlsafe(48)
-        db.execute_query(
-            "INSERT INTO tabClientTokens (ID_Analise, NroProtocolo, AnoProtocolo, Token) VALUES (%s, %s, %s, %s)",
-            (id_analise, os_id, ano, token),
-        )
+    from routers.analise_routes import _issue_client_pt_link
+
+    token = _issue_client_pt_link(os_id, ano, id_analise, versao_label, html_final)
 
     from services.activation_email_service import resolve_link_web_base
 

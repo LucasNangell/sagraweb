@@ -295,11 +295,14 @@ def _batch_fetch_pt_tokens(os_keys: list[OsKey]) -> dict[OsKey, str]:
     in_sql, params = _os_in_clause(os_keys)
     rows = db.execute_query(
         f"""
-        SELECT NroProtocolo, AnoProtocolo, Token
-        FROM tabClientTokens
-        WHERE {in_sql}
-          AND (DataExpiracao IS NULL OR DataExpiracao > NOW())
-        ORDER BY ID DESC
+        SELECT t.NroProtocolo, t.AnoProtocolo, t.Token
+        FROM tabClientTokens t
+        JOIN (
+            SELECT MAX(ID) AS ID FROM tabClientTokens
+            WHERE {in_sql}
+            GROUP BY NroProtocolo, AnoProtocolo
+        ) latest ON latest.ID=t.ID
+        WHERE t.DataExpiracao IS NULL
         """,
         params,
     )

@@ -310,14 +310,13 @@ def _build_pt_portal_url(os_id: int, ano: int, token: str) -> str:
 def _fetch_pt_token(nr_os: int, ano: int) -> Optional[str]:
     rows = db.execute_query(
         """
-        SELECT Token FROM tabClientTokens
+        SELECT Token, DataExpiracao FROM tabClientTokens
         WHERE NroProtocolo = %s AND AnoProtocolo = %s
-          AND (DataExpiracao IS NULL OR DataExpiracao > NOW())
         ORDER BY ID DESC LIMIT 1
         """,
         (nr_os, ano),
     )
-    return str(rows[0]["Token"]) if rows else None
+    return str(rows[0]["Token"]) if rows and not rows[0].get("DataExpiracao") else None
 
 
 def _fetch_proof_token(nr_os: int, ano: int) -> tuple[Optional[str], str]:

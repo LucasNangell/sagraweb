@@ -312,13 +312,16 @@ def _filter_items_for_analise_version(
     os_id: int,
     *,
     versao_field: str = "versaoOrigem",
+    include_unversioned: bool = False,
+    cursor=None,
 ) -> List[dict]:
     """Mantém só PTs da versão atual (exclui importados / registrados em versões anteriores)."""
     if not items:
         return []
-    _refresh_analise_item_versao_column_flag()
-    if not _analise_item_versao_column_exists:
-        return list(items)
+    if versao_field == "versaoOrigem":
+        _refresh_analise_item_versao_column_flag()
+        if not _analise_item_versao_column_exists:
+            return list(items)
     if not (analise_versao or "").strip():
         return list(items)
     versions = None
@@ -328,13 +331,14 @@ def _filter_items_for_analise_version(
         if versions is None:
             os_folder = _get_os_folder_path(ano, os_id)
             folders = _list_original_folders(os_folder) if os_folder else []
-            registered = portal_pt_uploads.registered_revisions(os_id, ano) if folders else {}
+            registered = portal_pt_uploads.registered_revisions(os_id, ano, cursor) if folders else {}
             versions = portal_pt_uploads.number_original_folders(folders, registered)
         return versions
 
     return [
         i for i in items
-        if _item_matches_analise_version(i.get(versao_field), analise_versao, get_versions)
+        if (include_unversioned and not (i.get(versao_field) or "").strip())
+        or _item_matches_analise_version(i.get(versao_field), analise_versao, get_versions)
     ]
 
 
@@ -349,18 +353,101 @@ def _normalize_client_portal_item(item: dict) -> dict:
     }
 
 
-def _validate_client_token_row(
-    os_id: int, ano: int, token: str, *, allow_completed: bool = False
-) -> dict:
-    token_rec = db.execute_query(
-        "SELECT ID_Analise, DataExpiracao FROM tabClientTokens WHERE NroProtocolo=%s AND AnoProtocolo=%s AND Token=%s",
-        (os_id, ano, token),
+def _require_portal_os(cursor, os_id, ano):
+    cursor.execute(
+        """SELECT NroProtocolo FROM tabProtocolos
+           WHERE NroProtocolo=%s AND AnoProtocolo=%s FOR UPDATE""",
+        (os_id, ano),
     )
-    if not token_rec:
+    if not cursor.fetchone():
+        raise HTTPException(status_code=404, detail="OS não encontrada.")
+
+
+def _issue_client_pt_link(os_id, ano, id_analise, versao, relatorio):
+    """Reutiliza o link em aberto da revisão e abre outra rodada após novos problemas."""
+    version = _resolve_version_display_label(ano, os_id, versao) if versao else ""
+    if not version or version == "—":
+        raise HTTPException(status_code=409, detail="Selecione a versão analisada antes de gerar o link.")
+
+    def issue(cursor):
+        _require_portal_os(cursor, os_id, ano)
+        rows = _portal_upload_items(id_analise, version, ano, os_id, cursor=cursor)
+        item_ids = {row["item_id"] for row in rows}
+        pending_ids = {row["item_id"] for row in rows if not row["desconsiderado"] and not row["resolver"]}
+        cursor.execute(
+            """SELECT ID, Token, DataExpiracao, ItensPortal, VersaoPortal FROM tabClientTokens
+               WHERE ID_Analise=%s AND NroProtocolo=%s AND AnoProtocolo=%s AND VersaoPortal IS NOT NULL
+               ORDER BY ID DESC FOR UPDATE""",
+            (id_analise, os_id, ano),
+        )
+        last = next((row for row in cursor.fetchall() if portal_pt_uploads.same_portal_revision(row["VersaoPortal"], version)), None)
+        items_json = json.dumps(sorted(item_ids))
+        if last:
+            if not last["DataExpiracao"]:
+                cursor.execute(
+                    "UPDATE tabClientTokens SET ItensPortal=%s, RelatorioPortal=%s WHERE ID=%s",
+                    (items_json, relatorio, last["ID"]),
+                )
+                return last["Token"]
+            if not pending_ids.difference(_portal_link_item_ids(last) or set()):
+                return last["Token"]
+        if not pending_ids:
+            raise HTTPException(status_code=409, detail="A versão analisada não tem problemas pendentes.")
+        token = secrets.token_urlsafe(48)
+        cursor.execute(
+            """INSERT INTO tabClientTokens
+                   (ID_Analise, NroProtocolo, AnoProtocolo, Token, VersaoPortal, ItensPortal, RelatorioPortal)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+            (id_analise, os_id, ano, token, version, items_json, relatorio),
+        )
+        return token
+
+    return db.execute_transaction([issue])[0]
+
+
+def _portal_link_item_ids(row):
+    raw = row.get("ItensPortal")
+    return set(json.loads(raw)) if raw is not None else None
+
+
+def _portal_link_version(row):
+    return row.get("VersaoPortal") or row.get("VersaoLegada")
+
+
+def _validate_client_token_row(
+    os_id: int, ano: int, token: str, *, allow_completed: bool = False, include_report: bool = False, cursor=None
+) -> dict:
+    report = "t.RelatorioPortal," if include_report else ""
+    sql = f"""
+        SELECT t.ID_Analise, t.DataExpiracao, t.VersaoPortal, t.ItensPortal, {report} a.Versao,
+               CASE WHEN t.VersaoPortal IS NULL AND
+                    LOCATE(CONCAT('/portal/pt/', t.Token, '?'), p.email_pt_html) > 0
+                    THEN p.email_pt_versao END AS VersaoLegada,
+               CASE WHEN t.VersaoPortal IS NULL THEN EXISTS (
+                   SELECT 1 FROM tabClientTokens n WHERE n.ID_Analise=t.ID_Analise
+                     AND n.NroProtocolo=t.NroProtocolo AND n.AnoProtocolo=t.AnoProtocolo
+                     AND n.VersaoPortal IS NOT NULL
+               ) ELSE 0 END AS Substituido
+        FROM tabClientTokens t JOIN tabAnalises a ON a.ID=t.ID_Analise
+        JOIN tabProtocolos p ON p.NroProtocolo=t.NroProtocolo AND p.AnoProtocolo=t.AnoProtocolo
+        WHERE t.NroProtocolo=%s AND t.AnoProtocolo=%s AND t.Token=%s
+    """
+    args = (os_id, ano, token)
+    if cursor is None:
+        rows = db.execute_query(sql, args)
+        row = rows[0] if rows else None
+    else:
+        cursor.execute(sql + " FOR UPDATE", args)
+        row = cursor.fetchone()
+    if not row:
         raise HTTPException(status_code=403, detail="Acesso negado. Token inválido ou expirado.")
-    if token_rec[0].get("DataExpiracao") and not allow_completed:
+    if row["DataExpiracao"]:
+        if allow_completed:
+            return row
         raise HTTPException(status_code=403, detail="Acesso negado. Link expirado (arquivos já enviados).")
-    return token_rec[0]
+    if row.get("Substituido") or not _portal_link_version(row):
+        raise HTTPException(status_code=403, detail="Use o link gerado para a versão da análise.")
+    return row
 
 
 def _resolve_client_upload_item_context(
@@ -385,10 +472,10 @@ def _resolve_client_upload_item_context(
     return item_titulo, item_componente
 
 
-def _portal_visible_items(items, versao_label, ano, os_id):
+def _portal_visible_items(items, versao_label, ano, os_id, *, cursor=None):
     return [
         _normalize_client_portal_item(row)
-        for row in _filter_items_for_analise_version(items, versao_label, ano, os_id)
+        for row in _filter_items_for_analise_version(items, versao_label, ano, os_id, cursor=cursor)
         if not bool(row.get("corrigidoSefoc"))
     ]
 
@@ -401,14 +488,17 @@ def _pending_portal_groups(items):
     }
 
 
-def _portal_round_key(os_id, ano, id_analise, versao):
+def _portal_round_key(os_id, ano, link, token):
     from hashlib import sha256
 
-    version_key = sha256(str(versao or "").strip().casefold().encode()).hexdigest()
-    return os_id, ano, id_analise, version_key
+    if link.get("VersaoPortal"):
+        scope = f"token:{token}"
+    else:
+        scope = str(_portal_link_version(link) or "").strip().casefold()
+    return os_id, ano, link["ID_Analise"], sha256(scope.encode()).hexdigest()
 
 
-def _portal_upload_items(id_analise, versao, ano, os_id, *, cursor=None):
+def _portal_upload_items(id_analise, versao, ano, os_id, *, cursor=None, item_ids=None):
     _refresh_analise_item_versao_column_flag()
     _refresh_analise_item_corrigido_column_flag()
     item_version = "i.Versao" if _analise_item_versao_column_exists else "NULL"
@@ -424,50 +514,40 @@ def _portal_upload_items(id_analise, versao, ano, os_id, *, cursor=None):
     else:
         cursor.execute(sql, (id_analise,))
         rows = cursor.fetchall()
-    return _portal_visible_items(rows, versao, ano, os_id)
+    if item_ids is not None:
+        rows = [row for row in rows if row["item_id"] in item_ids]
+    return _portal_visible_items(rows, versao, ano, os_id, cursor=cursor)
 
 
 def _portal_upload_context(os_id, ano, token, id_item, componente):
-    id_analise = _validate_client_token_row(os_id, ano, token)["ID_Analise"]
-    header = db.execute_query("SELECT Versao FROM tabAnalises WHERE ID=%s", (id_analise,))
-    if not header:
-        raise HTTPException(status_code=404, detail="Análise não encontrada.")
-    versao = header[0]["Versao"]
+    link = _validate_client_token_row(os_id, ano, token)
+    id_analise = link["ID_Analise"]
+    versao = _portal_link_version(link)
+    item_ids = _portal_link_item_ids(link)
+    if id_item is not None and item_ids is not None and id_item not in item_ids:
+        raise HTTPException(status_code=404, detail="Item não encontrado neste link.")
     title, group = _resolve_client_upload_item_context(id_analise, id_item, componente)
     group = _componente_grupo_key(group)
-    pending = _pending_portal_groups(_portal_upload_items(id_analise, versao, ano, os_id))
+    pending = _pending_portal_groups(_portal_upload_items(id_analise, versao, ano, os_id, item_ids=item_ids))
     if group not in pending:
         raise HTTPException(status_code=400, detail="Este componente não tem problemas pendentes nesta revisão.")
-    return id_analise, versao, title, group
+    return link, title, group
 
 
-def _lock_portal_upload(cursor, os_id, ano, token, id_analise, versao):
-    cursor.execute(
-        """SELECT NroProtocolo FROM tabProtocolos
-           WHERE NroProtocolo=%s AND AnoProtocolo=%s FOR UPDATE""",
-        (os_id, ano),
-    )
-    if not cursor.fetchone():
-        raise HTTPException(status_code=404, detail="OS não encontrada.")
-    cursor.execute(
-        """SELECT t.DataExpiracao, a.Versao FROM tabClientTokens t
-           JOIN tabAnalises a ON a.ID=t.ID_Analise
-           WHERE t.NroProtocolo=%s AND t.AnoProtocolo=%s AND t.Token=%s
-             AND t.ID_Analise=%s FOR UPDATE""",
-        (os_id, ano, token, id_analise),
-    )
-    row = cursor.fetchone()
-    if not row or row["DataExpiracao"]:
-        raise HTTPException(status_code=403, detail="Link inválido ou já concluído.")
-    if row["Versao"] != versao:
+def _lock_portal_upload(cursor, os_id, ano, token, expected_link):
+    _require_portal_os(cursor, os_id, ano)
+    link = _validate_client_token_row(os_id, ano, token, cursor=cursor)
+    if _portal_round_key(os_id, ano, link, token) != _portal_round_key(os_id, ano, expected_link, token):
         raise HTTPException(status_code=409, detail="A revisão da análise mudou. Atualize o portal.")
+    return link
 
 
-def _reserve_portal_upload(os_directory, os_id, ano, token, id_analise, versao):
-    key = _portal_round_key(os_id, ano, id_analise, versao)
+def _reserve_portal_upload(os_directory, os_id, ano, token, link):
+    key = _portal_round_key(os_id, ano, link, token)
+    versao = _portal_link_version(link)
 
     def reserve(cursor):
-        _lock_portal_upload(cursor, os_id, ano, token, id_analise, versao)
+        _lock_portal_upload(cursor, os_id, ano, token, link)
         current = portal_pt_uploads.load_round(key, cursor)
         if current:
             return current
@@ -506,16 +586,20 @@ def _notify_portal_upload_complete(movement, os_id, ano):
 
 
 def _publish_portal_upload(os_id, ano, token, ponto, context, approved):
-    id_analise, versao, title, group = context
+    link, title, group = context
+    id_analise = link["ID_Analise"]
+    versao = _portal_link_version(link)
     os_directory = Path(_resolve_os_folder_for_client_upload(ano, os_id))
-    key = _portal_round_key(os_id, ano, id_analise, versao)
-    current = _reserve_portal_upload(os_directory, os_id, ano, token, id_analise, versao)
+    key = _portal_round_key(os_id, ano, link, token)
+    current = _reserve_portal_upload(os_directory, os_id, ano, token, link)
     destination = os_directory / current["Pasta"]
 
     def publish(cursor):
-        _lock_portal_upload(cursor, os_id, ano, token, id_analise, versao)
+        locked_link = _lock_portal_upload(cursor, os_id, ano, token, link)
         current = portal_pt_uploads.load_round(key, cursor)
-        pending = _pending_portal_groups(_portal_upload_items(id_analise, versao, ano, os_id, cursor=cursor))
+        pending = _pending_portal_groups(_portal_upload_items(
+            id_analise, versao, ano, os_id, cursor=cursor, item_ids=_portal_link_item_ids(locked_link)
+        ))
         if group not in pending:
             raise HTTPException(status_code=409, detail="O componente já não está pendente nesta revisão.")
         files = current["Arquivos"]
@@ -901,7 +985,10 @@ def _rewrite_indication_urls_for_client(html: str, token: str, os_id: int, ano: 
         sep = "&" if "?" in url else "?"
         return f'src="{url}{sep}{token_q}"'
 
-    return re.sub(r'src="([^"]*/analise/item/\d+/indication/[^"?]*)"', repl, html)
+    return re.sub(
+        r'(?<![\w:-])src="((?:/sagra)?/api/analise/item/\d+/indication/[^"?#\\]+)"',
+        repl, html,
+    )
 
 
 @router.post("/analise/item/{item_id}/indication-image")
@@ -952,7 +1039,11 @@ def serve_item_indication_image(
             "SELECT ID_Analise FROM tabAnaliseItens WHERE ID=%s",
             (item_id,),
         )
-        if not item_row or item_row[0]["ID_Analise"] != token_row["ID_Analise"]:
+        allowed_items = _portal_link_item_ids(token_row)
+        if (
+            not item_row or item_row[0]["ID_Analise"] != token_row["ID_Analise"]
+            or (allowed_items is not None and item_id not in allowed_items)
+        ):
             raise HTTPException(status_code=403, detail="Token inválido para esta imagem.")
 
     path = _safe_indication_path(item_id, filename)
@@ -1600,16 +1691,7 @@ def generate_client_link(ano: int, os_id: int, request: Request, body: GenerateL
 
     # --- FIM NOVA LÓGICA ---
 
-    # 2. Verificar se já existe token
-    existing = db.execute_query("SELECT Token FROM tabClientTokens WHERE ID_Analise=%s AND NroProtocolo=%s AND AnoProtocolo=%s", (id_analise, os_id, ano))
-    
-    if existing:
-        token = existing[0]['Token']
-    else:
-        # 3. Gerar novo token seguro
-        token = secrets.token_urlsafe(48) 
-        db.execute_query("INSERT INTO tabClientTokens (ID_Analise, NroProtocolo, AnoProtocolo, Token) VALUES (%s, %s, %s, %s)",
-                         (id_analise, os_id, ano, token))
+    token = _issue_client_pt_link(os_id, ano, id_analise, versao, html_final)
 
     # 4. Construir URL para portal do cliente (intranet cgrafsysvm; auth por token)
     from services.activation_email_service import resolve_link_web_base
@@ -1695,9 +1777,9 @@ def generate_client_link(ano: int, os_id: int, request: Request, body: GenerateL
 
 @router.get("/analise/client/{ano}/{os_id}")
 def validate_client_token(ano: int, os_id: int, token: str = Query(...)):
-    token_row = _validate_client_token_row(os_id, ano, token, allow_completed=True)
+    token_row = _validate_client_token_row(os_id, ano, token, allow_completed=True, include_report=True)
     if token_row["DataExpiracao"]:
-        return {"exists": True, "items": [], "portalComplete": True}
+        return {"exists": True, "items": [], "portalComplete": True, "versao": _portal_link_version(token_row)}
     id_analise = token_row["ID_Analise"]
 
     # 2. Buscar Dados da Análise (inclui relatório consolidado gerado no generate-link)
@@ -1746,16 +1828,22 @@ def validate_client_token(ano: int, os_id: int, token: str = Query(...)):
     """, (id_analise,))
 
     header_row = header[0]
-    versao_raw = header_row.get("Versao")
+    versao_raw = _portal_link_version(token_row)
     versao_label = _resolve_version_display_label(ano, os_id, versao_raw)
+    item_ids = _portal_link_item_ids(token_row)
+    if item_ids is not None:
+        items = [item for item in items if item["uniqueId"] in item_ids]
     normalized_items = _portal_visible_items(items, versao_raw, ano, os_id)
     for item_row in normalized_items:
         if item_row.get("html"):
             item_row["html"] = _rewrite_indication_urls_for_client(
                 item_row["html"], token, os_id, ano
             )
-    upload_round = portal_pt_uploads.load_round(_portal_round_key(os_id, ano, id_analise, versao_raw))
+    upload_round = portal_pt_uploads.load_round(_portal_round_key(os_id, ano, token_row, token))
 
+    show_legacy_report = item_ids is None and portal_pt_uploads.same_portal_revision(
+        versao_raw, header_row.get("Versao") or ""
+    )
     return {
         "exists": True,
         "items": normalized_items,
@@ -1765,8 +1853,8 @@ def validate_client_token(ano: int, os_id: int, token: str = Query(...)):
         "osProduto": os_produto,
         "versao": versao_raw,
         "versaoLabel": versao_label,
-        "relatorioHtml": header_row.get("RelatorioHTML"),
-        "relatorioEmail": header_row.get("RelatorioEmail"),
+        "relatorioHtml": header_row.get("RelatorioHTML") if show_legacy_report else token_row.get("RelatorioPortal"),
+        "relatorioEmail": header_row.get("RelatorioEmail") if show_legacy_report else None,
         "componentesEnviados": sorted(upload_round["Arquivos"]) if upload_round else [],
         "portalComplete": bool(upload_round and upload_round["CodStatus"]),
     }
@@ -1949,7 +2037,7 @@ def client_upload_session(req: ClientUploadSessionRequest):
 
     if not is_portal_gdrive_upload_enabled() or not gdrive_config_ready():
         raise HTTPException(status_code=503, detail="Upload via Google Drive indisponível.")
-    _, _, _, group = _portal_upload_context(req.os_id, req.ano, req.token, req.id_item, req.componente)
+    _, _, group = _portal_upload_context(req.os_id, req.ano, req.token, req.id_item, req.componente)
     try:
         _check_portal_file_count(req.files)
         total = 0
@@ -2003,7 +2091,7 @@ def client_upload_complete(req: ClientUploadCompleteRequest):
                 fetch_and_consume_staging_file(
                     service, file_id, staging_id, str(path),
                     ano=req.ano, os_id=req.os_id, token=req.token,
-                    expected_original_name=name, expected_component=context[3],
+                    expected_original_name=name, expected_component=context[2],
                     max_bytes=remaining, consume=False,
                 )
                 size = path.stat().st_size
@@ -2077,16 +2165,16 @@ class DisregardRequest(BaseModel):
 
 @router.post("/client/desconsiderar-item")
 def client_disregard_item(req: DisregardRequest):
-    id_analise = _validate_client_token_row(req.os_id, req.ano, req.token)["ID_Analise"]
-    header = db.execute_query("SELECT Versao FROM tabAnalises WHERE ID=%s", (id_analise,))
-    if not header:
-        raise HTTPException(status_code=404, detail="Análise não encontrada.")
-    versao = header[0]["Versao"]
-    key = _portal_round_key(req.os_id, req.ano, id_analise, versao)
+    link = _validate_client_token_row(req.os_id, req.ano, req.token)
+    id_analise = link["ID_Analise"]
+    versao = _portal_link_version(link)
+    key = _portal_round_key(req.os_id, req.ano, link, req.token)
 
     def transaction(cursor):
-        _lock_portal_upload(cursor, req.os_id, req.ano, req.token, id_analise, versao)
-        items = _portal_upload_items(id_analise, versao, req.ano, req.os_id, cursor=cursor)
+        locked_link = _lock_portal_upload(cursor, req.os_id, req.ano, req.token, link)
+        items = _portal_upload_items(
+            id_analise, versao, req.ano, req.os_id, cursor=cursor, item_ids=_portal_link_item_ids(locked_link)
+        )
         visible = next((item for item in items if item["item_id"] == req.id_item), None)
         if not visible:
             raise HTTPException(status_code=404, detail="Item não encontrado nesta revisão.")
@@ -2142,8 +2230,11 @@ def client_disregard_item(req: DisregardRequest):
 class ResolverRequest(BaseModel):
     id_item: int
 
-@router.post("/client/resolver-item")
-def client_resolve_item(req: ResolverRequest):
+@router.post("/analise/client/resolver-item")
+def client_resolve_item(req: ResolverRequest, request: Request):
+    if not (getattr(request.state, "sagra_permissions", None) or {}).get("sb_analise"):
+        raise HTTPException(status_code=403, detail="Permissão Análise necessária.")
+
     def transaction(cursor):
         cursor.execute("""
             UPDATE tabAnaliseItens 
@@ -2364,7 +2455,16 @@ def serve_legacy_sat_pt_pdf(
     if not session:
         if not token or os is None or ano is None:
             raise HTTPException(status_code=403, detail="Acesso negado.")
-        _validate_client_token_row(os, ano, token)
+        link = _validate_client_token_row(os, ano, token)
+        allowed = _portal_upload_items(
+            link["ID_Analise"], _portal_link_version(link), ano, os, item_ids=_portal_link_item_ids(link)
+        )
+        legacy_rows = db.execute_query(
+            "SELECT ID_AnaliseItem FROM tabMigracaoSatRegistroPT WHERE SatCodigo=%s AND OS=%s AND Ano=%s",
+            (sat_codigo, os, ano),
+        )
+        if not legacy_rows or legacy_rows[0]["ID_AnaliseItem"] not in {item["item_id"] for item in allowed}:
+            raise HTTPException(status_code=403, detail="Token inválido para este PDF.")
 
     pdf_path = get_legacy_pdf_path(sat_codigo)
     if not pdf_path:

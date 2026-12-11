@@ -816,20 +816,30 @@ def build_problemas_tecnicos_inner_html(ano: int, os_id: int, versao: Optional[s
     return build_consolidated_pt_inner_html(ano, os_id, versao=versao)
 
 
-def resolve_pt_portal_link(ano: int, os_id: int) -> str:
-    """URL do portal PT para o cliente (token em tabClientTokens)."""
+def resolve_pt_portal_link(ano: int, os_id: int, versao: Optional[str] = None) -> str:
+    """URL da última emissão da versão solicitada, enquanto estiver aberta."""
     rows = db.execute_query(
         """
-        SELECT t.Token
+        SELECT t.Token, t.VersaoPortal, t.DataExpiracao
         FROM tabClientTokens t
         INNER JOIN tabAnalises a ON a.ID = t.ID_Analise
         WHERE a.OS = %s AND a.Ano = %s
           AND t.NroProtocolo = %s AND t.AnoProtocolo = %s
-        LIMIT 1
+        ORDER BY t.ID DESC
         """,
         (os_id, ano, os_id, ano),
     )
-    if not rows or not (rows[0].get("Token") or "").strip():
+    versioned = [row for row in rows if row.get("VersaoPortal")]
+    if versioned and versao:
+        from routers.analise_routes import _resolve_version_display_label
+
+        label = _resolve_version_display_label(ano, os_id, versao).casefold()
+        from services.portal_pt_uploads import same_portal_revision
+
+        rows = [row for row in versioned if same_portal_revision(row["VersaoPortal"], label)]
+    elif versioned:
+        rows = versioned
+    if not rows or rows[0].get("DataExpiracao") or not (rows[0].get("Token") or "").strip():
         return ""
     try:
         from services.activation_email_service import resolve_link_web_base
@@ -913,7 +923,7 @@ def render_pt_email(
             return subject, relax_pt_inline_email_wrapper_styles(html)
 
         if not (vars_map.get("link") or "").strip():
-            vars_map["link"] = resolve_pt_portal_link(ano, os_id)
+            vars_map["link"] = resolve_pt_portal_link(ano, os_id, vars_map.get("versao"))
         return render_email_model(plan["model"], vars_map, inner_html=None)
 
     rows = db.execute_query(

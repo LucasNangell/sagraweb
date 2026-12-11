@@ -47,6 +47,7 @@ def test_health_exposes_pdf_compare_flag(opener):
     assert data["version"] == opener.VERSION
     assert "pdf_compare" in data
     assert isinstance(data["pdf_compare"], bool)
+    assert data["pdf_compare_centered"] is data["pdf_compare"]
 
 
 def test_pdf_compare_start_missing_file(opener):

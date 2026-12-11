@@ -183,7 +183,6 @@ export function OsPdfCompareViewer({
   const activeNativeSize = useMemo(() => {
     if (viewMode === "previous") return sizeA;
     if (viewMode === "current") return sizeB;
-    if (viewMode === "flicker") return flickerShowB ? sizeB : sizeA;
     if (viewMode === "side") {
       return {
         w: sizeA.w + sizeB.w + 12,
@@ -191,7 +190,7 @@ export function OsPdfCompareViewer({
       };
     }
     return sizeCanvas;
-  }, [viewMode, flickerShowB, sizeA, sizeB, sizeCanvas]);
+  }, [viewMode, sizeA, sizeB, sizeCanvas]);
 
   useEffect(() => {
     setZoom(1);
@@ -229,13 +228,6 @@ export function OsPdfCompareViewer({
     if (!naturalSize.w || !naturalSize.h) return { w: 0, h: 0 };
     return naturalSize;
   }, [naturalSize]);
-
-  const rulerSize = useMemo(() => {
-    if (viewMode === "previous") return sizeA;
-    if (viewMode === "current") return sizeB;
-    if (viewMode === "flicker") return flickerShowB ? sizeB : sizeA;
-    return sizeCanvas;
-  }, [viewMode, flickerShowB, sizeA, sizeB, sizeCanvas]);
 
   useLayoutEffect(() => {
     const el = viewportRef.current;
@@ -294,6 +286,10 @@ export function OsPdfCompareViewer({
   const imgHA = sizeA.h ? sizeA.h * displayScale : 0;
   const imgWB = sizeB.w ? sizeB.w * displayScale : 0;
   const imgHB = sizeB.h ? sizeB.h * displayScale : 0;
+  const flickerSize = flickerShowB ? sizeB : sizeA;
+  const mainSize = viewMode === "flicker" && flickerSize.w && flickerSize.h
+    ? flickerSize
+    : naturalSize;
 
   const pageBody = viewMode === "side" ? (
     <div className="os-pdf-side" style={{ width: stageW || undefined, height: stageH || undefined }}>
@@ -340,7 +336,10 @@ export function OsPdfCompareViewer({
           alt="Comparação"
           draggable={false}
           onLoad={onImageLoad}
-          style={{ width: imgW || undefined, height: imgH || undefined }}
+          style={{
+            width: mainSize.w * displayScale || undefined,
+            height: mainSize.h * displayScale || undefined,
+          }}
         />
       ) : null}
     </div>
@@ -405,14 +404,10 @@ export function OsPdfCompareViewer({
         <div className="os-pdf-stage">
           {showRulers && imgW > 0 && imgH > 0 ? (
             <OsPdfCompareRulers
-              pageWidthPx={rulerSize.w || naturalSize.w}
-              pageHeightPx={rulerSize.h || naturalSize.h}
-              displayWidth={
-                (rulerSize.w || naturalSize.w) * displayScale || imgW
-              }
-              displayHeight={
-                (rulerSize.h || naturalSize.h) * displayScale || imgH
-              }
+              pageWidthPx={naturalSize.w}
+              pageHeightPx={naturalSize.h}
+              displayWidth={imgW}
+              displayHeight={imgH}
               dpi={dpi}
               pageIndex={pageIndex}
               guides={guides}

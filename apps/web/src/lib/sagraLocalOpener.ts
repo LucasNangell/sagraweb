@@ -128,15 +128,16 @@ export async function probeLocalPdfCompare(): Promise<LocalPdfCompareProbe> {
     const data = (await res.json()) as {
       version?: string;
       pdf_compare?: boolean;
+      pdf_compare_centered?: boolean;
     };
-    if (data.pdf_compare !== true) {
+    if (data.pdf_compare !== true || data.pdf_compare_centered !== true) {
       return {
         ok: false,
         error:
-          "Folder Opener sem suporte a comparação PDF (atualize para 1.3+).",
+          "Atualize o Folder Opener para 1.4.1 ou mais recente para comparar PDFs neste computador.",
       };
     }
-    return { ok: true, version: String(data.version || "1.3") };
+    return { ok: true, version: String(data.version || "1.4.1") };
   } catch {
     return {
       ok: false,

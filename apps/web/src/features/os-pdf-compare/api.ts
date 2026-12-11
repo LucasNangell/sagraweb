@@ -87,7 +87,7 @@ export async function startPdfCompare(
     const message = err instanceof Error ? err.message : String(err);
     if (/503|em andamento|ocupad/i.test(message)) {
       throw new Error(
-        "O servidor já está processando outra comparação. Aguarde concluir ou use o Folder Opener 1.3 neste computador.",
+        "O servidor já está processando outra comparação. Aguarde concluir ou use o Folder Opener 1.4.1 ou mais recente neste computador.",
       );
     }
     throw err;

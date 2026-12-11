@@ -203,35 +203,26 @@ def _report(
             pass
 
 
-def _render_page_from_doc(doc: fitz.Document, page_index: int, dpi: int) -> Image.Image:
-    zoom = dpi / 72.0
-    matrix = fitz.Matrix(zoom, zoom)
-    page = doc.load_page(page_index)
+def _render_page(
+    page: fitz.Page,
+    zoom: float,
+    offset_x: float = 0.0,
+    offset_y: float = 0.0,
+) -> tuple[Image.Image, tuple[int, int]]:
+    matrix = fitz.Matrix(zoom, 0, 0, zoom, offset_x * zoom, offset_y * zoom)
     pix = page.get_pixmap(matrix=matrix, alpha=False, annots=True)
     img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
-    # pixmap RGB já vem sem alpha; só converte se o modo divergir.
-    if img.mode != "RGB":
-        return img.convert("RGB")
-    return img
+    return img, (pix.x, pix.y)
 
 
-def _pad_to_canvas(source: Image.Image, width: int, height: int) -> Image.Image:
+def _pad_to_canvas(
+    source: Image.Image, width: int, height: int, offset: tuple[int, int]
+) -> Image.Image:
+    if source.size == (width, height):
+        return source
     canvas = Image.new("RGB", (width, height), (255, 255, 255))
-    canvas.paste(source, (0, 0))
+    canvas.paste(source, offset)
     return canvas
-
-
-def _normalize_pair(
-    a: Image.Image, b: Image.Image
-) -> tuple[Image.Image, Image.Image]:
-    """Pad só quando necessário; evita copy quando o tamanho já bate."""
-    w = max(a.width, b.width)
-    h = max(a.height, b.height)
-    if a.width != w or a.height != h:
-        a = _pad_to_canvas(a, w, h)
-    if b.width != w or b.height != h:
-        b = _pad_to_canvas(b, w, h)
-    return a, b
 
 
 def _save_jpeg(img: Image.Image, path: Path, quality: int = 90) -> None:
@@ -327,19 +318,20 @@ def _draw_boxes(img: Image.Image, boxes: list[PdfCompareBBox]) -> None:
 def _compare_bitmaps(
     session_dir: Path,
     index: int,
-    a_orig: Image.Image,
-    b_orig: Image.Image,
+    render_a: tuple[Image.Image, tuple[int, int]],
+    render_b: tuple[Image.Image, tuple[int, int]],
     threshold: int,
 ) -> PdfComparePageResult:
+    a_orig, offset_a = render_a
+    b_orig, offset_b = render_b
     width_a, height_a = a_orig.size
     width_b, height_b = b_orig.size
-    # Canvas comum só para o cálculo visual; as imagens A/B salvas
-    # preservam o tamanho real de cada arquivo. _normalize_pair só
-    # aloca cópia quando o pad é necessário.
-    a, b = _normalize_pair(a_orig, b_orig)
+    w = max(width_a + offset_a[0], width_b + offset_b[0])
+    h = max(height_a + offset_a[1], height_b + offset_b[1])
+    a = _pad_to_canvas(a_orig, w, h, offset_a)
+    b = _pad_to_canvas(b_orig, w, h, offset_b)
     arr_a = np.asarray(a, dtype=np.int16)
     arr_b = np.asarray(b, dtype=np.int16)
-    h, w = arr_a.shape[0], arr_a.shape[1]
 
     r_a, g_a, b_a = arr_a[:, :, 0], arr_a[:, :, 1], arr_a[:, :, 2]
     r_b, g_b, b_b = arr_b[:, :, 0], arr_b[:, :, 1], arr_b[:, :, 2]
@@ -612,6 +604,7 @@ def compare_pdfs(
             raise ValueError("Os PDFs não contêm páginas.")
 
         total = max(count_a, count_b)
+        zoom = options.dpi / 72.0
         pages: list[PdfComparePageResult] = []
         _report(progress, job, "raster", 0, total, "Preparando páginas…")
 
@@ -631,33 +624,33 @@ def compare_pdfs(
                 has_b = i < count_b
 
                 if has_a and has_b:
-                    # Dois documentos distintos — seguro em paralelo.
+                    page_a = doc_a.load_page(i)
+                    page_b = doc_b.load_page(i)
+                    rect_a, rect_b = page_a.rect, page_b.rect
+                    width = max(rect_a.width, rect_b.width)
+                    height = max(rect_a.height, rect_b.height)
+                    # Centraliza em pontos antes de rasterizar. Assim, sangrias
+                    # que caem entre pixels não deslocam as bordas do miolo.
                     fut_a = pool.submit(
-                        _render_page_from_doc, doc_a, i, options.dpi
+                        _render_page, page_a, zoom,
+                        (width - rect_a.width) / 2,
+                        (height - rect_a.height) / 2,
                     )
                     fut_b = pool.submit(
-                        _render_page_from_doc, doc_b, i, options.dpi
+                        _render_page, page_b, zoom,
+                        (width - rect_b.width) / 2,
+                        (height - rect_b.height) / 2,
                     )
-                    bmp_a = fut_a.result()
-                    bmp_b = fut_b.result()
                     pages.append(
                         _compare_bitmaps(
-                            session_dir, i, bmp_a, bmp_b, options.threshold
+                            session_dir, i, fut_a.result(), fut_b.result(),
+                            options.threshold,
                         )
                     )
                     continue
 
-                bmp_a = (
-                    _render_page_from_doc(doc_a, i, options.dpi)
-                    if has_a
-                    else None
-                )
-                bmp_b = (
-                    _render_page_from_doc(doc_b, i, options.dpi)
-                    if has_b
-                    else None
-                )
-                only = bmp_a if has_a else bmp_b
+                doc = doc_a if has_a else doc_b
+                only, _ = _render_page(doc.load_page(i), zoom)
                 status = "only-previous" if has_a else "only-current"
                 side = "a" if has_a else "b"
                 pages.append(

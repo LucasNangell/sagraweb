@@ -978,9 +978,6 @@
 }
 
 .os-pdf-ruler-content .os-pdf-main img {
-  width: 100% !important;
-  height: 100% !important;
-  max-width: none;
   box-shadow: none;
 }
 
@@ -1183,6 +1180,11 @@
   position: relative;
 }
 
+.os-pdf-main {
+  display: grid;
+  place-items: center;
+}
+
 .os-pdf-main img,
 .os-pdf-side img {
   max-width: none;
@@ -1195,7 +1197,7 @@
 .os-pdf-side {
   display: flex;
   gap: 0.75rem;
-  align-items: flex-start;
+  align-items: center;
 }
 
 .os-pdf-side figure {

@@ -88,40 +88,41 @@ describe("sagraLocalOpener pdf-compare", () => {
     vi.unstubAllGlobals();
   });
 
-  it("detecta suporte pdf_compare no health 1.3", async () => {
+  it("detecta suporte à comparação centralizada no health", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => ({
         ok: true,
         status: 200,
         json: async () => ({
-          version: "1.3.0",
+          version: "1.4.1",
           pdf_compare: true,
+          pdf_compare_centered: true,
         }),
       })),
     );
     await expect(probeLocalPdfCompare()).resolves.toEqual({
       ok: true,
-      version: "1.3.0",
+      version: "1.4.1",
     });
   });
 
-  it("rejeita opener sem feature pdf_compare", async () => {
+  it("rejeita opener que ainda compara pelo canto da página", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => ({
         ok: true,
         status: 200,
         json: async () => ({
-          version: "1.2.0",
-          print: true,
+          version: "1.4.0",
+          pdf_compare: true,
         }),
       })),
     );
     const result = await probeLocalPdfCompare();
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.error).toMatch(/1\.3/i);
+      expect(result.error).toMatch(/1\.4\.1/);
     }
   });
 });

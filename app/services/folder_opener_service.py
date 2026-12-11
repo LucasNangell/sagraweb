@@ -30,7 +30,7 @@ Para gerar executável (a partir de app/services):
 
 Autor: Sistema SAGRA
 Data: 22/01/2026
-Versão: 1.4.0
+Versão: 1.4.1
 """
  
 import os
@@ -47,7 +47,7 @@ from flask_cors import CORS
 # Configuração
 PORT = 5566
 HOST = '127.0.0.1'
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 LOCAL_COMPARE_BASE = f"http://{HOST}:{PORT}"
 PRINT_MAX_PDF_BYTES = 12 * 1024 * 1024
 PRINT_MAX_PAGES = 99
@@ -1094,13 +1094,15 @@ def analise_lab_render_cancel(session_id: str):
 def health():
     """Endpoint de verificação de saúde do serviço"""
     win32print, fitz, Image = _print_capabilities()
+    pdf_compare = _pdf_compare_capabilities()
     return jsonify({
         "status": "running",
         "service": "SAGRA Folder Opener",
         "version": VERSION,
         "port": PORT,
         "print": bool(win32print and fitz and Image),
-        "pdf_compare": _pdf_compare_capabilities(),
+        "pdf_compare": pdf_compare,
+        "pdf_compare_centered": pdf_compare,
         "analise_lab": _analise_lab_capabilities(),
     }), 200
 

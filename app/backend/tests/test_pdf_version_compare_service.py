@@ -1,6 +1,7 @@
 """Testes do motor de comparação visual de PDFs."""
 from __future__ import annotations
 
+from math import ceil, floor
 from pathlib import Path
 
 import fitz
@@ -61,6 +62,39 @@ def test_different_pdfs_detect_changes(compare_tmp, tmp_path):
     assert result.changed_pages == 1
     assert result.pages[0].changed_percent > 0.01
     assert len(result.pages[0].boxes) >= 1
+
+
+@pytest.mark.parametrize(("dpi", "reverse"), [(150, False), (300, True)])
+def test_centered_comparison_highlights_only_bleed(compare_tmp, tmp_path, dpi, reverse):
+    a = tmp_path / "trim.pdf"
+    b = tmp_path / "bleed.pdf"
+    bleed = 3 * 72 / 25.4
+    for path, inset in ((a, 0), (b, bleed)):
+        with fitz.open() as doc:
+            page = doc.new_page(width=200 + 2 * inset, height=160 + 2 * inset)
+            if inset:
+                page.draw_rect(
+                    (0, 0, page.rect.width, inset), color=None, fill=(0, 0, 0)
+                )
+            page.insert_text((40 + inset, 100 + inset), "SAGRA", fontsize=28)
+            page.draw_rect(
+                (40 + inset, 20 + inset, 160 + inset, 45 + inset),
+                color=None,
+                fill=(0, 0, 1),
+            )
+            doc.save(path)
+
+    previous, current = (b, a) if reverse else (a, b)
+    result = svc.compare_pdfs(
+        str(previous), str(current), options=svc.PdfCompareOptions(dpi=dpi)
+    )
+    page = result.pages[0]
+    bleed_px = bleed * dpi / 72
+    assert result.changed_pages == 1
+    assert page.width * floor(bleed_px) <= page.changed_pixels <= page.width * ceil(bleed_px)
+    assert len(page.boxes) == 1
+    assert page.boxes[0].y == 0
+    assert page.boxes[0].h <= ceil(bleed_px) + 2
 
 
 def test_only_previous_page(compare_tmp, tmp_path):

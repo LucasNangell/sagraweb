@@ -60,6 +60,7 @@ export const queryKeys = {
       ["cotasGraf", "solicitantesCotas", filters] as const,
     solicitanteHistorico: (cliente: unknown) =>
       ["cotasGraf", "solicitanteHistorico", cliente] as const,
+    dashboard: (params: unknown) => ["cotasGraf", "dashboard", params] as const,
   },
   gravacaoExterna: {
     prefix: ["gravacaoExterna"] as const,

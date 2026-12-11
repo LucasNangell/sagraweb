@@ -1,12 +1,21 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import {
+  fetchCotasGrafDashboard,
   fetchCotasGrafList,
   fetchCotasGrafSolicitantesCotas,
   fetchSolicitanteConsumoHistorico,
   lancarCotasGraf,
 } from "@/api/cotasGraf";
-import type { CotasGrafSolicitanteClienteKey } from "@/api/cotasGraf";
+import type {
+  CotasGrafDashboardParams,
+  CotasGrafSolicitanteClienteKey,
+} from "@/api/cotasGraf";
 import { queryKeys } from "@/api/query-keys";
 import type { CotasGrafSearchFilters } from "@/features/cotas-graf/types";
 import { hasCotasGrafTextFilterBelowMinLength } from "@/features/cotas-graf/filterStatus";
@@ -58,5 +67,14 @@ export function useLancarCotasGrafMutation() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.cotasGraf.prefix });
     },
+  });
+}
+
+export function useCotasGrafDashboard(params: CotasGrafDashboardParams) {
+  return useQuery({
+    queryKey: queryKeys.cotasGraf.dashboard(params),
+    queryFn: () => fetchCotasGrafDashboard(params),
+    staleTime: 5 * 60_000,
+    placeholderData: keepPreviousData,
   });
 }

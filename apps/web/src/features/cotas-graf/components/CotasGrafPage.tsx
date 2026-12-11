@@ -1,4 +1,4 @@
-import { Coins, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useOsFilterYears } from "@/api/hooks/useOsFilterOptions";
@@ -442,17 +442,7 @@ export function CotasGrafPage() {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto md:h-full">
-      <header className="flex flex-wrap items-center gap-3 rounded-lg border border-sagra-border bg-white px-4 py-3 shadow-sm">
-        <Coins className="size-8 text-primary-green" />
-        <div>
-          <h1 className="text-xl font-semibold text-secondary-blue">Cotas Graf</h1>
-          <p className="text-sm text-neutral-600">
-            OS com requisição — situação Cotas conforme ReqEntregue (pendente / atualizado)
-          </p>
-        </div>
-      </header>
-
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       <CotasGrafFiltersPanel
         onRefresh={() => void handleRefresh()}
         isFetching={isListFetching}

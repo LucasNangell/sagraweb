@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from database import db
 from services.cliente_cota_service import is_deputado_categoria, resolver_semestre_ativo_id
+from services.cotas_graf_dashboard_service import carregar_dashboard
 from services.cotas_graf_service import (
     build_cotas_graf_query,
     build_cotas_graf_solicitantes_cotas_query,
@@ -336,6 +337,28 @@ def list_solicitante_consumo_historico(
         raise HTTPException(
             status_code=500,
             detail="Erro ao carregar histórico de consumo.",
+        ) from exc
+
+
+@router.get("/cotas-graf/dashboard")
+def get_cotas_graf_dashboard(
+    semestre_id: Optional[int] = Query(None, ge=1),
+    comparar_com: Optional[int] = Query(None, ge=1),
+    tipo: str = Query("ambos", pattern="^(os|sp|ambos)$"),
+) -> dict[str, Any]:
+    try:
+        return carregar_dashboard(
+            semestre_id=semestre_id,
+            comparar_com=comparar_com,
+            tipo=tipo,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.error("Erro ao montar dashboard de cotas: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail="Erro ao carregar o dashboard de cotas.",
         ) from exc
 
 

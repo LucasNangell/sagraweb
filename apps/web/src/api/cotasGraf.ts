@@ -147,3 +147,110 @@ export async function lancarCotasGraf(
 ): Promise<{ nr_os: number; ano: number; cotas_graf_atualizado: boolean }> {
   return apiFetch(`/cotas-graf/${ano}/${nrOs}/lancar`, { method: "POST" });
 }
+
+export type CotasGrafDashboardTipo = "os" | "sp" | "ambos";
+
+export interface CotasGrafDashboardSemestre {
+  id: number;
+  rotulo: string;
+  ano: number;
+  numero: number;
+  status: string;
+  data_inicio: string;
+  data_fim: string;
+  limite_os: number;
+  limite_sp: number;
+  dias_total: number;
+  dias_decorridos: number;
+}
+
+export interface CotasGrafDashboardResumo {
+  rotulo: string;
+  consumo_os: number;
+  consumo_sp: number;
+  consumo_dep_os: number;
+  consumo_dep_sp: number;
+  pct_os: number;
+  pct_sp: number;
+  deputados_usuarios: number;
+  pct_adesao: number;
+}
+
+export interface CotasGrafDashboardGrupo {
+  sigla: string;
+  consumo: number;
+  usuarios: number;
+  bancada: number;
+  media: number;
+}
+
+export interface CotasGrafDashboard {
+  tipo: CotasGrafDashboardTipo;
+  semestre: CotasGrafDashboardSemestre;
+  comparado: CotasGrafDashboardSemestre | null;
+  semestres: { id: number; rotulo: string; status: string; atual: boolean }[];
+  aviso_semestre: string | null;
+  total_deputados: number;
+  deputados_sem_vinculo: number;
+  kpis: {
+    cota_total_os: number;
+    cota_total_sp: number;
+    consumo_dep_os: number;
+    consumo_dep_sp: number;
+    pct_os: number;
+    pct_sp: number;
+    projecao_pct_os: number;
+    projecao_pct_sp: number;
+    consumo_total_os: number;
+    consumo_total_sp: number;
+    consumo_grafica_rapida: number;
+    qtd_os: number;
+    qtd_sp: number;
+    deputados_usuarios: number;
+    pct_adesao: number;
+    deputados_alerta: number;
+    deputados_esgotados: number;
+    comparado: CotasGrafDashboardResumo | null;
+  };
+  evolucao: {
+    semanas: number[];
+    atual_os: (number | null)[];
+    atual_sp: (number | null)[];
+    comparado_os: (number | null)[];
+    comparado_sp: (number | null)[];
+    ritmo_linear: number[];
+  };
+  top_deputados: {
+    cod: string;
+    nome: string;
+    partido: string;
+    uf: string;
+    foto: string;
+    consumo_os: number;
+    consumo_sp: number;
+    pct_os: number;
+    pct_sp: number;
+  }[];
+  faixas_uso: { faixa: string; deputados: number }[];
+  participacao: { categoria: string; consumo: number }[];
+  por_orgao: { nome: string; categoria: string; consumo: number }[];
+  por_produto: { produto: string; consumo: number; quantidade: number }[];
+  por_partido: CotasGrafDashboardGrupo[];
+  por_uf: CotasGrafDashboardGrupo[];
+  comparativo: CotasGrafDashboardResumo[];
+}
+
+export interface CotasGrafDashboardParams {
+  semestreId?: number;
+  compararCom?: number;
+  tipo: CotasGrafDashboardTipo;
+}
+
+export async function fetchCotasGrafDashboard(
+  params: CotasGrafDashboardParams,
+): Promise<CotasGrafDashboard> {
+  const qs = new URLSearchParams({ tipo: params.tipo });
+  if (params.semestreId) qs.set("semestre_id", String(params.semestreId));
+  if (params.compararCom) qs.set("comparar_com", String(params.compararCom));
+  return apiFetch<CotasGrafDashboard>(`/cotas-graf/dashboard?${qs.toString()}`);
+}

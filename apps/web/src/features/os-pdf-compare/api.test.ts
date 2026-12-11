@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { apiUrl } from "@/api/client";
+
 import {
   joinOsAbsolutePath,
   optionsToPayload,
@@ -48,31 +50,23 @@ describe("os-pdf-compare api helpers", () => {
     ).toBe("\\\\server\\share\\OS\\2026\\1\\Original\\a.pdf");
   });
 
-  it("usa Folder Opener local quando health tem pdf_compare", async () => {
-    const fetchMock = vi.fn(async (url: string) => {
-      if (String(url).endsWith("/health")) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            version: "1.3.0",
-            pdf_compare: true,
-          }),
-        };
-      }
-      if (String(url).endsWith("/pdf-compare/start")) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            success: true,
-            session_id: "local-session",
-            message: "Comparação local iniciada.",
-          }),
-        };
-      }
-      throw new Error(`unexpected url ${url}`);
-    });
+  it.each([
+    ["1.4.1", true, "local", "http://127.0.0.1:5566/pdf-compare/start"],
+    ["1.4.0", undefined, "server", apiUrl("/os/2026/1/pdf-compare/start")],
+  ])("usa o backend correto com Folder Opener %s", async (
+    version, centered, execution, startUrl,
+  ) => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({
+        version,
+        pdf_compare: true,
+        pdf_compare_centered: centered,
+      }))
+      .mockResolvedValueOnce(Response.json({
+        success: true,
+        session_id: "compare-session",
+        message: "Comparação iniciada.",
+      }));
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(
@@ -92,9 +86,13 @@ describe("os-pdf-compare api helpers", () => {
         },
       ),
     ).resolves.toEqual({
-      session_id: "local-session",
-      message: "Comparação local iniciada.",
-      execution: "local",
+      session_id: "compare-session",
+      message: "Comparação iniciada.",
+      execution,
     });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenNthCalledWith(2, startUrl, expect.objectContaining({
+      method: "POST",
+    }));
   });
 });

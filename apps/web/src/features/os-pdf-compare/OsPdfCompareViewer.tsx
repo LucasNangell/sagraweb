@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type SyntheticEvent,
   type WheelEvent,
 } from "react";
@@ -99,6 +100,64 @@ function pageImageUrl(
   return pdfCompareAssetUrl(urls.diff);
 }
 
+interface FlickerImage {
+  url: string | null;
+  style: CSSProperties;
+}
+
+function OsPdfCompareFlicker({
+  previous,
+  current,
+  onImageLoad,
+}: {
+  previous: FlickerImage;
+  current: FlickerImage;
+  onImageLoad: (event: SyntheticEvent<HTMLImageElement>) => void;
+}) {
+  const [previousLoaded, setPreviousLoaded] = useState(false);
+  const [currentLoaded, setCurrentLoaded] = useState(false);
+  const [showCurrent, setShowCurrent] = useState(false);
+  const currentVisible = currentLoaded && (!previousLoaded || showCurrent);
+
+  useEffect(() => {
+    if (!previousLoaded || !currentLoaded) return;
+    const id = window.setInterval(() => setShowCurrent((visible) => !visible), 450);
+    return () => window.clearInterval(id);
+  }, [previousLoaded, currentLoaded]);
+
+  return (
+    <div className="os-pdf-main os-pdf-flicker">
+      <span className="os-pdf-flicker-tag">{currentVisible ? "Atual" : "Anterior"}</span>
+      {previous.url && (
+        <img
+          src={previous.url}
+          alt="Anterior"
+          aria-hidden={currentVisible}
+          draggable={false}
+          style={previous.style}
+          onLoad={(event) => {
+            onImageLoad(event);
+            setPreviousLoaded(true);
+          }}
+        />
+      )}
+      {current.url && (
+        <img
+          src={current.url}
+          alt="Atual"
+          aria-hidden={!currentVisible}
+          draggable={false}
+          style={current.style}
+          onLoad={(event) => {
+            onImageLoad(event);
+            setCurrentLoaded(true);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 export function OsPdfCompareViewer({
   pages,
   pageIndex,
@@ -110,7 +169,6 @@ export function OsPdfCompareViewer({
   dpi = 150,
 }: OsPdfCompareViewerProps) {
   const [zoom, setZoom] = useState(1);
-  const [flickerShowB, setFlickerShowB] = useState(false);
   const [fitScale, setFitScale] = useState(1);
   const [naturalSize, setNaturalSize] = useState({ w: 0, h: 0 });
   const [guides, setGuides] = useState<GuideLine[]>([]);
@@ -205,25 +263,6 @@ export function OsPdfCompareViewer({
     setZoom(1);
   }, [viewMode]);
 
-  useEffect(() => {
-    if (viewMode !== "flicker") return;
-    const id = window.setInterval(() => setFlickerShowB((v) => !v), 450);
-    return () => window.clearInterval(id);
-  }, [viewMode]);
-
-  const mainUrl = useMemo(() => {
-    if (!page) return null;
-    if (viewMode === "flicker") {
-      return pageImageUrl(page, flickerShowB ? "current" : "previous");
-    }
-    if (viewMode === "side") return null;
-    if (viewMode === "previous" || viewMode === "current") {
-      return pageImageUrl(page, viewMode);
-    }
-    if (viewMode === "blend") return pageImageUrl(page, "blend");
-    return pageImageUrl(page, "diff");
-  }, [page, viewMode, flickerShowB]);
-
   const contentSize = useMemo(() => {
     if (!naturalSize.w || !naturalSize.h) return { w: 0, h: 0 };
     return naturalSize;
@@ -286,18 +325,17 @@ export function OsPdfCompareViewer({
   const imgHA = sizeA.h ? sizeA.h * displayScale : 0;
   const imgWB = sizeB.w ? sizeB.w * displayScale : 0;
   const imgHB = sizeB.h ? sizeB.h * displayScale : 0;
-  const flickerSize = flickerShowB ? sizeB : sizeA;
-  const mainSize = viewMode === "flicker" && flickerSize.w && flickerSize.h
-    ? flickerSize
-    : naturalSize;
+  const previousUrl = pageImageUrl(page, "previous");
+  const currentUrl = pageImageUrl(page, "current");
+  const mainUrl = viewMode === "side" || viewMode === "flicker" ? null : pageImageUrl(page, viewMode);
 
   const pageBody = viewMode === "side" ? (
     <div className="os-pdf-side" style={{ width: stageW || undefined, height: stageH || undefined }}>
       <figure>
         <figcaption>Anterior</figcaption>
-        {pageImageUrl(page, "previous") ? (
+        {previousUrl ? (
           <img
-            src={pageImageUrl(page, "previous")!}
+            src={previousUrl}
             alt="Anterior"
             onLoad={onImageLoad}
             style={{ width: imgWA || undefined, height: imgHA || undefined }}
@@ -306,28 +344,27 @@ export function OsPdfCompareViewer({
       </figure>
       <figure>
         <figcaption>Atual</figcaption>
-        {pageImageUrl(page, "current") ? (
+        {currentUrl ? (
           <img
-            src={pageImageUrl(page, "current")!}
+            src={currentUrl}
             alt="Atual"
             style={{ width: imgWB || undefined, height: imgHB || undefined }}
           />
         ) : null}
       </figure>
     </div>
+  ) : viewMode === "flicker" ? (
+    <OsPdfCompareFlicker
+      key={JSON.stringify([page.index, previousUrl, currentUrl])}
+      previous={{ url: previousUrl, style: { width: imgWA || undefined, height: imgHA || undefined } }}
+      current={{ url: currentUrl, style: { width: imgWB || undefined, height: imgHB || undefined } }}
+      onImageLoad={onImageLoad}
+    />
   ) : (
     <div className="os-pdf-main">
-      {(viewMode === "flicker" ||
-        viewMode === "previous" ||
-        viewMode === "current") && (
+      {(viewMode === "previous" || viewMode === "current") && (
         <span className="os-pdf-flicker-tag">
-          {viewMode === "previous"
-            ? "Anterior"
-            : viewMode === "current"
-              ? "Atual"
-              : flickerShowB
-                ? "Atual"
-                : "Anterior"}
+          {viewMode === "previous" ? "Anterior" : "Atual"}
         </span>
       )}
       {mainUrl ? (
@@ -336,10 +373,7 @@ export function OsPdfCompareViewer({
           alt="Comparação"
           draggable={false}
           onLoad={onImageLoad}
-          style={{
-            width: mainSize.w * displayScale || undefined,
-            height: mainSize.h * displayScale || undefined,
-          }}
+          style={{ width: imgW || undefined, height: imgH || undefined }}
         />
       ) : null}
     </div>

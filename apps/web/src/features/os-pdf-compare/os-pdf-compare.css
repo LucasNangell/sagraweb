@@ -1185,6 +1185,14 @@
   place-items: center;
 }
 
+.os-pdf-flicker img {
+  grid-area: 1 / 1;
+}
+
+.os-pdf-flicker img[aria-hidden="true"] {
+  visibility: hidden;
+}
+
 .os-pdf-main img,
 .os-pdf-side img {
   max-width: none;

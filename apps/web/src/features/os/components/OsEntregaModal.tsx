@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import type { ProtocoloEntregaPayload } from "../types";
 import { homeTestIds } from "@/lib/testId";
@@ -37,21 +37,30 @@ export function OsEntregaModal({
   onClose,
   onConfirm,
 }: OsEntregaModalProps) {
-  const [form, setForm] = useState<ProtocoloEntregaPayload>(emptyForm);
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    setForm({
-      ...emptyForm(),
-      ...defaults,
-    });
-  }, [open, defaults]);
-
   if (!open) {
     return null;
   }
+
+  return (
+    <OsEntregaForm
+      defaults={defaults}
+      saving={saving}
+      onClose={onClose}
+      onConfirm={onConfirm}
+    />
+  );
+}
+
+function OsEntregaForm({
+  defaults,
+  saving,
+  onClose,
+  onConfirm,
+}: Omit<OsEntregaModalProps, "open">) {
+  const [form, setForm] = useState<ProtocoloEntregaPayload>(() => ({
+    ...emptyForm(),
+    ...defaults,
+  }));
 
   return (
     <div

@@ -81,7 +81,7 @@ def regioes_digitais_efetivas(
     return out
 
 
-_FOLGA_TEXTO_PT = 1.0
+_FOLGA_PX = 4
 
 
 def _remover_tudo_menos_texto(page: Any) -> bool:
@@ -102,18 +102,42 @@ def _remover_tudo_menos_texto(page: Any) -> bool:
 
 
 def _caixa_dos_textos(page: Any, clip: Any) -> Optional[Any]:
-    """Retângulo que cobre os textos visíveis da região (com folga), ou None."""
+    """
+    Área dos textos da região, com folga vertical de meio corpo para os
+    acentos das maiúsculas (Â), que a caixa do span não cobre; ou None.
+    """
     import fitz
 
     caixa = fitz.Rect()
+    corpo = 0.0
     for bloco in page.get_text("dict", clip=clip).get("blocks", []):
         for linha in bloco.get("lines", []):
             for span in linha.get("spans", []):
                 if str(span.get("text") or "").strip():
-                    caixa |= fitz.Rect(span["bbox"]) & clip
+                    caixa |= fitz.Rect(span["bbox"])
+                    corpo = max(corpo, float(span.get("size") or 0))
     if caixa.is_empty:
         return None
-    return (caixa + (-_FOLGA_TEXTO_PT, -_FOLGA_TEXTO_PT, _FOLGA_TEXTO_PT, _FOLGA_TEXTO_PT)) & clip
+    folga = max(1.0, corpo * 0.5)
+    return (caixa + (-1.0, -folga, 1.0, folga)) & clip
+
+
+def _salvar_recortado_nos_pixels(pix: Any, out_path: Path, dpi: int) -> tuple[int, int]:
+    """Grava o PNG recortado no que foi desenhado (acentos inclusos), com folga."""
+    from PIL import Image
+
+    img = Image.frombytes("RGBA", (pix.width, pix.height), pix.samples)
+    caixa = img.getchannel("A").getbbox()
+    if caixa:
+        x0, y0, x1, y1 = caixa
+        img = img.crop((
+            max(0, x0 - _FOLGA_PX),
+            max(0, y0 - _FOLGA_PX),
+            min(img.width, x1 + _FOLGA_PX),
+            min(img.height, y1 + _FOLGA_PX),
+        ))
+    img.save(str(out_path), dpi=(dpi, dpi))
+    return img.width, img.height
 
 
 def exportar_imagens_timbrado_digital(
@@ -176,26 +200,32 @@ def exportar_imagens_timbrado_digital(
                     f"Região digital «{face}» fora da página do PDF."
                 )
             textos = _caixa_dos_textos(page, clip) if so_textos else None
-            if textos is None:
+            recortar = textos is not None
+            if recortar:
+                clip = textos
+            elif so_textos:
                 logger.warning(
                     "Timbrado digital: sem texto vivo em «%s»; imagem da faixa inteira.", face
                 )
-            else:
-                clip = textos
             # Fundo transparente e DPI gravado: o worker põe a imagem no
             # tamanho real (o mesmo do timbrado em PDF), sem encolher na caixa.
+            # O recorte é pelos pixels: a caixa do texto não cobre acentos (Â).
             pix = page.get_pixmap(matrix=matrix, clip=clip, alpha=True)
-            pix.set_dpi(int(dpi), int(dpi))
             out_path = dest / f"{face}.png"
-            pix.save(str(out_path))
+            if recortar:
+                largura, altura = _salvar_recortado_nos_pixels(pix, out_path, int(dpi))
+            else:
+                pix.set_dpi(int(dpi), int(dpi))
+                pix.save(str(out_path))
+                largura, altura = pix.width, pix.height
             if not out_path.is_file() or out_path.stat().st_size <= 0:
                 raise TimbradoDigitalPdfError(f"Falha ao gravar {out_path.name}.")
             paths[face] = str(out_path.resolve())
             logger.info(
                 "Timbrado digital: %s %dx%d → %s",
                 face,
-                pix.width,
-                pix.height,
+                largura,
+                altura,
                 out_path.name,
             )
         return paths

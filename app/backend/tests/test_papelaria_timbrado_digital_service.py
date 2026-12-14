@@ -71,7 +71,7 @@ def test_imagens_levam_so_os_textos_sem_brasao_e_linha(tmp_path: Path, monkeypat
     doc = fitz.open()
     page = doc.new_page(width=595.28, height=841.89)
     page.draw_rect(fitz.Rect(30, 20, 90, 100), color=(0, 0.5, 0), fill=(0, 0.5, 0))  # «brasão»
-    page.insert_text((120, 60), "CAMARA DOS DEPUTADOS", fontsize=12)
+    page.insert_text((120, 60), "C\u00c2MARA DOS DEPUTADOS", fontsize=12)
     page.draw_line((40, 800), (555, 800))  # linha do rodapé
     page.insert_text((150, 820), "Anexo IV - Gabinete 917", fontsize=9)
     modelo = tmp_path / "modelo.pdf"
@@ -93,6 +93,8 @@ def test_imagens_levam_so_os_textos_sem_brasao_e_linha(tmp_path: Path, monkeypat
         assert pix.xres == 150
         # Sem o verde do «brasão» nem pixels escuros da linha fora do texto.
         assert _pixels_verdes(pix) == 0
+        # Nada cortado (o «Â» passa da caixa do texto): bordas transparentes.
+        assert _bordas_transparentes(pix), face
 
 
 def _pixels_verdes(pix) -> int:
@@ -103,3 +105,26 @@ def _pixels_verdes(pix) -> int:
         for i in range(0, len(amostras), n)
         if amostras[i + 3] > 0 and amostras[i + 1] > 100 and amostras[i] < 50 and amostras[i + 2] < 50
     )
+
+
+def _bordas_transparentes(pix) -> bool:
+    a = pix.samples[3::pix.n]
+    w, h = pix.width, pix.height
+    linhas = [a[y * w:(y + 1) * w] for y in (0, h - 1)]
+    colunas = [bytes(a[y * w + x] for y in range(h)) for x in (0, w - 1)]
+    return all(max(seq) == 0 for seq in linhas + colunas)
+
+
+def test_area_do_texto_tem_folga_para_acento_de_maiuscula():
+    """StoneSans: o «Â» passa do topo da caixa do span; a área ganha meio corpo."""
+    from services.papelaria_timbrado_digital_service import _caixa_dos_textos
+
+    class Pagina:
+        def get_text(self, _modo, clip=None):
+            span = {"text": "CÂMARA", "bbox": (117, 47, 265, 58), "size": 12.0}
+            return {"blocks": [{"lines": [{"spans": [span]}]}]}
+
+    area = _caixa_dos_textos(Pagina(), fitz.Rect(0, 18, 595, 105))
+    assert area.y0 == pytest.approx(41.0)
+    assert area.y1 == pytest.approx(64.0)
+    assert area.x0 == pytest.approx(116.0)

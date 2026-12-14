@@ -153,6 +153,20 @@ def area_do_brasao(page: Any) -> Optional[Any]:
     rect, n = max(grupos, key=lambda g: g[1])
     if n < MIN_OBJETOS_BRASAO:
         return None
+    # Partes do Brasão em imagem (p.ex. a gota em degradê) passam da borda dos vetores.
+    limite = MAX_AREA_BRASAO * page.rect.get_area()
+    imagens = [
+        fitz.Rect(i["bbox"]) + (-1, -1, 1, 1)
+        for i in page.get_image_info()
+        if fitz.Rect(i["bbox"]).get_area() <= limite  # fundo de página não é Brasão
+    ]
+    cresceu = True
+    while cresceu:
+        cresceu = False
+        for r in imagens:
+            if rect.intersects(r) and not rect.contains(r):
+                rect |= r
+                cresceu = True
     if rect.get_area() > MAX_AREA_BRASAO * page.rect.get_area():
         return None
     return rect

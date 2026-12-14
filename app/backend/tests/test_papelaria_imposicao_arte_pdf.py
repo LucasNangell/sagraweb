@@ -65,6 +65,23 @@ def test_gerar_pre_impresso_remove_brasao_e_mantem_texto(tmp_path):
     assert "Rodape" in texto
 
 
+def test_gerar_pre_impresso_remove_imagem_do_brasao_que_passa_dos_vetores(tmp_path):
+    """SP 6387/2026: a gota em degradê do Brasão é imagem e passava da borda dos vetores."""
+    from services import papelaria_imposicao_arte_pdf as svc
+
+    src = _pdf_com_brasao(tmp_path / "base.pdf")
+    with fitz.open(src) as doc:
+        pix = fitz.Pixmap(fitz.csGRAY, fitz.IRect(0, 0, 4, 4), False)
+        pix.clear_with(80)
+        doc[0].insert_image(fitz.Rect(60, 80, 70, 120), pixmap=pix)  # vetores vão até y≈91
+        doc[0].insert_image(fitz.Rect(0, 0, 595, 842), pixmap=pix, overlay=False)  # fundo: não conta
+        doc.saveIncr()
+    dest = str(tmp_path / "pre.pdf")
+    logs = svc.gerar_pre_impresso_de_pdf(src, dest)
+    assert any("Brasão removido" in m for m in logs)
+    assert _cor_no_ponto(dest, 65, 115) == (255, 255, 255)
+
+
 def test_arte_da_os_prefere_pdf_quando_prova_veio_do_servidor(tmp_path, monkeypatch):
     from services import papelaria_imposicao_arte_pdf as svc
     from services import papelaria_jobs_service as jobs

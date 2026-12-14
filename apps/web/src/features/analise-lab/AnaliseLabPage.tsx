@@ -167,6 +167,13 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     Record<string, boolean>
   >({});
   const capaMioloPromptCheckedRef = useRef(false);
+  const [capaMioloPending, setCapaMioloPending] = useState<
+    { key: string; label: string; count: number }[]
+  >([]);
+  const answerCapaMiolo = (key: string, wants: boolean) => {
+    setCapaMioloChoiceByVersion((prev) => ({ ...prev, [key]: wants }));
+    setCapaMioloPending((prev) => prev.filter((p) => p.key !== key));
+  };
   const [draftLibraryItem, setDraftLibraryItem] =
     useState<AnaliseLabItemPanelModel | null>(null);
   const draftPayloadRef = useRef<UpdateAnaliseLabItemPayload | null>(null);
@@ -309,6 +316,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   useEffect(() => {
     capaMioloPromptCheckedRef.current = false;
     setCapaMioloChoiceByVersion({});
+    setCapaMioloPending([]);
   }, [ano, osId]);
 
   useEffect(() => {
@@ -335,20 +343,17 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     });
 
     capaMioloPromptCheckedRef.current = true;
-    if (pending.length === 0) return;
-
-    const choices: Record<string, boolean> = {};
-    for (const v of pending) {
-      const key = `v${v.version}`;
-      const files = versionPdfPerFile[key] ?? [];
-      const wants = window.confirm(
-        `Na pasta «${v.label}» foram encontrados ${files.length} arquivos PDF.\n\n` +
-          `O produto «${produto || "desta OS"}» é tratado como arquivo único (sem capa e miolo separados).\n\n` +
-          `Deseja considerar capa e miolo para os arquivos desta pasta?`,
-      );
-      choices[key] = wants;
-    }
-    setCapaMioloChoiceByVersion((prev) => ({ ...prev, ...choices }));
+    // Pergunta em faixa na página (não bloqueia); sem resposta, vale o padrão de arquivo único.
+    setCapaMioloPending(
+      pending.map((v) => {
+        const key = `v${v.version}`;
+        return {
+          key,
+          label: v.label,
+          count: versionPdfPerFile[key]?.length ?? 0,
+        };
+      }),
+    );
   }, [
     capaMioloChoiceByVersion,
     hasSession,
@@ -1542,6 +1547,39 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         <p className="shrink-0 bg-amber-50 px-4 py-2 text-center text-sm text-amber-900">
           {labWarnings.join(" ")}
         </p>
+      ) : null}
+
+      {!showPicker && capaMioloPending[0] ? (
+        <div
+          role="status"
+          className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1.5 border-b border-sky-200 bg-sky-50 px-4 py-2 text-sm text-sky-950"
+        >
+          <span>
+            {capaMioloPending.length > 1
+              ? `(1 de ${capaMioloPending.length}) `
+              : ""}
+            A pasta «{capaMioloPending[0].label}» tem{" "}
+            {capaMioloPending[0].count} arquivos PDF, mas o produto «
+            {produto || "desta OS"}» é tratado como arquivo único. Considerar
+            capa e miolo separados?
+          </span>
+          <span className="flex gap-1.5">
+            <button
+              type="button"
+              className="sagra-btn sagra-btn--primary sagra-btn--sm"
+              onClick={() => answerCapaMiolo(capaMioloPending[0].key, true)}
+            >
+              Sim, capa e miolo
+            </button>
+            <button
+              type="button"
+              className="sagra-btn sagra-btn--outline sagra-btn--sm"
+              onClick={() => answerCapaMiolo(capaMioloPending[0].key, false)}
+            >
+              Não, arquivo único
+            </button>
+          </span>
+        </div>
       ) : null}
 
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">

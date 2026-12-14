@@ -5,6 +5,8 @@ import {
   ensurePageInSpec,
   isMarkVisibleOnPage,
   itemPagesSpecFromMarks,
+  itemPanelPageSpecError,
+  itemPanelScope,
   parsePageSpec,
   pageSpecIncludes,
   pagesSpecToItemScope,
@@ -90,6 +92,38 @@ describe("analiseLabPageSpec", () => {
       pagina: 4,
       paginas: "",
     });
+  });
+
+  it("itemPanelScope mantém problema de arquivo inteiro sem páginas", () => {
+    expect(itemPanelScope("", 1, true)).toEqual({
+      escopo: "arquivo",
+      pagina: 0,
+      paginas: "",
+    });
+    expect(itemPanelScope("  ", 1, true).escopo).toBe("arquivo");
+    expect(itemPanelScope("5,8", 1, true)).toEqual({
+      escopo: "paginas",
+      pagina: 1,
+      paginas: "5,8",
+    });
+    expect(itemPanelScope("", 4, false)).toEqual({
+      escopo: "pagina",
+      pagina: 4,
+      paginas: "",
+    });
+  });
+
+  it("itemPanelPageSpecError só exige páginas fora do escopo arquivo", () => {
+    const base = { fileScope: false, pagePickActive: false };
+    expect(itemPanelPageSpecError("", base)).toBe("Informe as páginas.");
+    expect(itemPanelPageSpecError("", { ...base, fileScope: true })).toBeNull();
+    expect(
+      itemPanelPageSpecError("", { ...base, pagePickActive: true }),
+    ).toBeNull();
+    expect(itemPanelPageSpecError("3-1", { ...base, fileScope: true })).toMatch(
+      /inválido/i,
+    );
+    expect(itemPanelPageSpecError("1-3", base)).toBeNull();
   });
 
   it("formatPageSpec de todas as páginas", () => {

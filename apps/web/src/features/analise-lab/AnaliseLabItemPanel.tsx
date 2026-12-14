@@ -19,9 +19,9 @@ import {
 } from "./analiseLabItemPanelDirty";
 import { labelTipo } from "./analiseLabLabels";
 import {
+  itemPanelPageSpecError,
+  itemPanelScope,
   markScopeLabel,
-  pagesSpecToItemScope,
-  validatePageSpec,
 } from "./analiseLabPageSpec";
 import {
   PROVIDENCIA_TIPO_LIVRE,
@@ -107,8 +107,13 @@ function buildPayload(args: {
   obsCorrecaoSefoc: string;
   isRegister: boolean;
   fallbackPagina: number;
+  fileScope: boolean;
 }): UpdateAnaliseLabItemPayload {
-  const scope = pagesSpecToItemScope(args.pageSpec, args.fallbackPagina);
+  const scope = itemPanelScope(
+    args.pageSpec,
+    args.fallbackPagina,
+    args.fileScope,
+  );
   const payload: UpdateAnaliseLabItemPayload = {
     titulo: args.titulo,
     html_snapshot: args.html,
@@ -172,9 +177,11 @@ export function AnaliseLabItemPanel({
   const touch = () => {
     userEditedRef.current = true;
   };
+  const [pagesTouched, setPagesTouched] = useState(false);
   const pageSpec = pageSpecOverride ?? localPageSpec;
   const setPageSpec = (value: string) => {
     touch();
+    setPagesTouched(true);
     setLocalPageSpec(value);
     onPageSpecChange?.(value);
   };
@@ -205,6 +212,7 @@ export function AnaliseLabItemPanel({
     setResolucaoObrigatoria(Boolean(item.resolucaoObrigatoria));
     setCorrigidoSefoc(Boolean(item.corrigidoSefoc));
     setObsCorrecaoSefoc(item.obsCorrecaoSefoc || "");
+    setPagesTouched(false);
     skipBaselineOnceRef.current = true;
     userEditedRef.current = false;
     htmlInteractiveRef.current = false;
@@ -273,11 +281,13 @@ export function AnaliseLabItemPanel({
   const allPagesActive =
     Boolean(allPagesSpec) && pageSpec.trim() === allPagesSpec.trim();
 
-  const pageError = useMemo(() => {
-    if (pagePickActive && !pageSpec.trim()) return null;
-    if (!pageSpec.trim()) return "Informe as páginas.";
-    return validatePageSpec(pageSpec);
-  }, [pageSpec, pagePickActive]);
+  const fileScope = escopo === "arquivo";
+  const pageError = useMemo(
+    () => itemPanelPageSpecError(pageSpec, { fileScope, pagePickActive }),
+    [pageSpec, fileScope, pagePickActive],
+  );
+  // Campo vazio ainda não tocado: orienta em cinza em vez de abrir o painel com erro vermelho.
+  const pageErrorIsHint = Boolean(pageError) && !pagesTouched && !pageSpec.trim();
 
   const linkedMarks = useMemo(
     () => (item.id == null ? [] : marks.filter((m) => m.itemId === item.id)),
@@ -298,9 +308,11 @@ export function AnaliseLabItemPanel({
         obsCorrecaoSefoc,
         isRegister,
         fallbackPagina: item.pagina || 1,
+        fileScope,
       }),
     );
   }, [
+    fileScope,
     onPayloadChange,
     titulo,
     html,
@@ -392,7 +404,7 @@ export function AnaliseLabItemPanel({
           <input
             value={pageSpec}
             onChange={(e) => setPageSpec(e.target.value)}
-            placeholder="1-15,20,23"
+            placeholder={fileScope ? "Arquivo inteiro" : "1-15,20,23"}
             disabled={allPagesActive}
             className="min-w-0 flex-1 rounded border border-sagra-border px-2 py-1.5 disabled:bg-neutral-50"
           />
@@ -416,18 +428,26 @@ export function AnaliseLabItemPanel({
             </label>
           ) : null}
         </div>
-        {pagePickActive && !pageSpec.trim() ? (
+        {pagePickActive ? (
           <span className="text-[11px] text-sky-700">
             Clique nas páginas do documento para incluir ou remover.
           </span>
         ) : null}
-        {pagePickActive && pageSpec.trim() ? (
-          <span className="text-[11px] text-sky-700">
-            Clique nas páginas do documento para incluir ou remover.
+        {fileScope && !pageSpec.trim() && !pagePickActive ? (
+          <span className="text-[11px] text-neutral-500">
+            Vale para o arquivo inteiro. Informe páginas só se quiser restringir.
           </span>
         ) : null}
         {pageError ? (
-          <span className="text-[11px] text-sagra-danger">{pageError}</span>
+          <span
+            className={
+              pageErrorIsHint
+                ? "text-[11px] text-neutral-500"
+                : "text-[11px] text-sagra-danger"
+            }
+          >
+            {pageError}
+          </span>
         ) : null}
       </div>
 
@@ -671,7 +691,9 @@ export function AnaliseLabItemPanel({
       <div className="flex gap-1">
         <button
           type="button"
-          disabled={busy || Boolean(pageError) || !pageSpec.trim()}
+          disabled={
+            busy || Boolean(pageError) || (!pageSpec.trim() && !fileScope)
+          }
           className="flex-1 sagra-btn sagra-btn--secondary sagra-btn--md"
           onClick={() => {
             const payload = buildPayload({
@@ -685,6 +707,7 @@ export function AnaliseLabItemPanel({
               obsCorrecaoSefoc,
               isRegister,
               fallbackPagina: item.pagina || 1,
+              fileScope,
             });
             onSaveProvidencias?.(providencias);
             onSave(payload);

@@ -172,6 +172,33 @@ export function pagesSpecToItemScope(
   };
 }
 
+export type ItemPanelScopeFields =
+  | ItemPageScopeFields
+  | { escopo: "arquivo"; pagina: 0; paginas: "" };
+
+/** Escopo salvo pelo painel: problema de arquivo inteiro continua assim enquanto as páginas ficarem vazias. */
+export function itemPanelScope(
+  pageSpec: string,
+  fallbackPagina: number,
+  fileScope: boolean,
+): ItemPanelScopeFields {
+  if (fileScope && !(pageSpec || "").trim()) {
+    return { escopo: "arquivo", pagina: 0, paginas: "" };
+  }
+  return pagesSpecToItemScope(pageSpec, fallbackPagina);
+}
+
+/** Erro do campo de páginas do painel (null = pode salvar). */
+export function itemPanelPageSpecError(
+  pageSpec: string,
+  opts: { fileScope: boolean; pagePickActive: boolean },
+): string | null {
+  if (!(pageSpec || "").trim()) {
+    return opts.fileScope || opts.pagePickActive ? null : "Informe as páginas.";
+  }
+  return validatePageSpec(pageSpec);
+}
+
 export function validatePageSpec(spec: string): string | null {
   try {
     parsePageSpec(spec);

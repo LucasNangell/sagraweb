@@ -68,10 +68,6 @@ vi.mock("@/api/hooks/useOsHistory", () => ({
   }),
 }));
 
-vi.mock("@/features/os/hooks/useOsEditLock", () => ({
-  useOsEditLock: () => ({ acquire: async () => true, release: async () => {}, acquiring: false }),
-}));
-
 vi.mock("@/features/os/components/OsAndamentoEditor", () => ({
   OsAndamentoEditor: ({
     historyRow,
@@ -237,6 +233,22 @@ describe("PapelariaSpTramitacao layout fixo", () => {
     expect(primeira).toHaveFocus();
     fireEvent.keyDown(primeira, { key: "Enter" });
     expect(primeira).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("SP em uso por outro: vê os andamentos, mas não lança nem envia", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <PapelariaSpTramitacao row={searchRow} imposicaoPdfUrl="/imposicao.pdf" bloqueado />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Enviar p/ SIELT" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Novo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Editar" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar p/ SIELT" }));
+    expect(mocks.add).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("papelaria-sp-andamento-6100-1"));
+    expect(screen.getByTestId("papelaria-sp-obs-6100")).toHaveTextContent("Primeira observação");
   });
 
   it("troca a observação ao selecionar outro andamento", () => {

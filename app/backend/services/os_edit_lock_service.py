@@ -11,7 +11,7 @@ from database import db
 logger = logging.getLogger(__name__)
 
 TTL_SECONDS = 90
-ORIGENS = frozenset({"os_edit", "andamento"})
+ORIGENS = frozenset({"os_edit", "andamento", "papelaria"})
 
 _SELECT_FOR_UPDATE = """
 SELECT nro_protocolo, ano_protocolo, ponto, nome, origem, token,
@@ -64,13 +64,26 @@ class OsEditLockGoneError(Exception):
 
 
 class OsEditLockedError(Exception):
-    def __init__(self, holder_ponto: int, holder_nome: str):
+    def __init__(
+        self,
+        holder_ponto: int,
+        holder_nome: str,
+        acquired_at: datetime | None = None,
+        origem: str | None = None,
+    ):
         self.holder_ponto = int(holder_ponto)
         self.holder_nome = str(holder_nome or "").strip() or "desconhecido"
+        self.acquired_at = acquired_at if isinstance(acquired_at, datetime) else None
+        self.origem = str(origem or "")
         super().__init__(self.message)
 
     @property
     def message(self) -> str:
+        if self.origem == "papelaria":
+            return (
+                f"O usuário {self.holder_nome} (ponto {self.holder_ponto}) "
+                "está trabalhando nesta SP na Papelaria. Aguarde a SP ser liberada para alterá-la."
+            )
         return (
             f"O usuário {self.holder_nome} (ponto {self.holder_ponto}) "
             "está editando esta OS no momento. Não é possível editá-la."
@@ -82,7 +95,21 @@ class OsEditLockedError(Exception):
             "message": self.message,
             "holder_nome": self.holder_nome,
             "holder_ponto": self.holder_ponto,
+            "origem": self.origem or None,
+            "acquired_at": (
+                self.acquired_at.isoformat(timespec="seconds") if self.acquired_at else None
+            ),
         }
+
+
+def _locked_error(row: dict[str, Any]) -> OsEditLockedError:
+    acquired = _row_dt(row, "acquired_at")
+    return OsEditLockedError(
+        _row_ponto(row),
+        str(row.get("nome") or ""),
+        None if acquired == datetime.min else acquired,
+        str(row.get("origem") or ""),
+    )
 
 
 def _now() -> datetime:
@@ -199,12 +226,12 @@ def _acquire_on_cursor(
     existing_token = str(row.get("token") or "")
 
     if fresh and holder != ponto:
-        raise OsEditLockedError(holder, str(row.get("nome") or ""))
+        raise _locked_error(row)
 
     if fresh and holder == ponto:
         next_token = existing_token if keep_token_if_same and existing_token else token
         if not steal_same_ponto and existing_token and existing_token != token:
-            raise OsEditLockedError(holder, str(row.get("nome") or ""))
+            raise _locked_error(row)
         cursor.execute(
             _UPDATE_HOLDER_SQL,
             (ponto, nome, origem, next_token, _row_dt(row, "acquired_at"), now, nro, ano),
@@ -355,10 +382,12 @@ def get_lock_status(
             "holder_nome": None,
             "origem": None,
             "is_self": False,
+            "acquired_at": None,
         }
     row = rows[0]
     holder = _row_ponto(row)
     fresh = _is_fresh(row, when)
+    acquired = _row_dt(row, "acquired_at")
     return {
         "locked": fresh,
         "expired": not fresh,
@@ -366,7 +395,30 @@ def get_lock_status(
         "holder_nome": str(row.get("nome") or ""),
         "origem": str(row.get("origem") or ""),
         "is_self": bool(ponto is not None and holder == int(ponto) and fresh),
+        "acquired_at": (
+            None if acquired == datetime.min else acquired.isoformat(timespec="seconds")
+        ),
     }
+
+
+def assert_not_locked_by_other(
+    pairs: Any,
+    ponto: int,
+    *,
+    now: datetime | None = None,
+) -> None:
+    """Só verifica (não grava): 409 se outro usuário detém a trava de alguma SP.
+
+    ``pairs`` são ``(ano, nro)``. Sem trava ou trava do próprio ponto: segue.
+    """
+    when = now or _now()
+    for ano, nro in dict.fromkeys((int(a), int(n)) for a, n in pairs):
+        rows = db.execute_query(_SELECT_STATUS, (nro, ano))
+        if not rows:
+            continue
+        row = rows[0]
+        if _is_fresh(row, when) and _row_ponto(row) != int(ponto):
+            raise _locked_error(row)
 
 
 def raise_locked_http(exc: OsEditLockedError) -> None:
@@ -410,6 +462,14 @@ def enforce_interactive_lock(
     except OsEditLockedError as exc:
         raise_locked_http(exc)
     return session
+
+
+def enforce_not_locked_by_other(session: Any, pairs: Any) -> None:
+    """HTTP 409 se outro usuário trabalha em alguma das SPs ``(ano, nro)``."""
+    try:
+        assert_not_locked_by_other(pairs, int(getattr(session, "ponto", 0) or 0))
+    except OsEditLockedError as exc:
+        raise_locked_http(exc)
 
 
 def release_lock_for_request(request: Any, nro: int, ano: int) -> None:

@@ -7,7 +7,6 @@ import { fetchOsHistory } from "@/api/os";
 import { toast } from "@/components/ui/toastStore";
 import { useAuthStore } from "@/features/auth/authStore";
 import { OsAndamentoEditor } from "@/features/os/components/OsAndamentoEditor";
-import { useOsEditLock } from "@/features/os/hooks/useOsEditLock";
 import { dedupeOsHistoryRows } from "@/features/os/osHistoryUtils";
 import type { OsHistoryRow, OsSearchRow } from "@/features/os/types";
 import { formatDateBr } from "@/lib/format";
@@ -17,6 +16,8 @@ type Props = {
   className?: string;
   imposicaoPdfUrl?: string | null;
   imposicaoOffsetPdfUrl?: string | null;
+  /** Outro usuário está com a SP aberta na Papelaria: só visualização. */
+  bloqueado?: boolean;
 };
 
 async function formatoPdf(url: string): Promise<string> {
@@ -42,10 +43,9 @@ async function formatoPdf(url: string): Promise<string> {
   }
 }
 
-export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposicaoOffsetPdfUrl }: Props) {
+export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposicaoOffsetPdfUrl, bloqueado = false }: Props) {
   const historyQuery = useOsHistory(row?.ano ?? null, row?.nr_os ?? null);
   const { addMutation } = useOsHistoryMutations(row?.ano ?? null, row?.nr_os ?? null);
-  const lock = useOsEditLock({ ano: row?.ano ?? null, id: row?.nr_os ?? null, origem: "andamento" });
   const ponto = useAuthStore((state) => state.user?.ponto);
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
@@ -118,11 +118,11 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
   const setorDestino = situacaoAtual === "em execução" ? "SIELT" : situacaoAtual === "aguard. juntada" ? "Gravação" : null;
   const pdfDestino = setorDestino === "Gravação" ? imposicaoOffsetPdfUrl : imposicaoPdfUrl;
   const enviar = async () => {
-    if (!row || !setorDestino || !pdfDestino || sendingRef.current || !ponto) return;
+    if (!row || !setorDestino || !pdfDestino || sendingRef.current || !ponto || bloqueado) return;
     sendingRef.current = true;
     setSending(true);
     try {
-      if (!await lock.acquire()) return;
+      // A trava é a da página (usePapelariaSpLock); o servidor recusa (409) se outro a detém.
       const historico = dedupeOsHistoryRows(await fetchOsHistory(row.ano, row.nr_os));
       if (historico[historico.length - 1]?.SituacaoLink?.trim().toLocaleLowerCase("pt-BR") !== situacaoAtual) {
         await historyQuery.refetch();
@@ -134,7 +134,6 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Falha ao enviar a SP.");
     } finally {
-      await lock.release();
       sendingRef.current = false;
       setSending(false);
     }
@@ -290,13 +289,15 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
             </table>
           </div>
 
+          {/* SP em uso por outro: o formulário de andamento fica só para leitura. */}
+          <fieldset disabled={bloqueado} className="contents" data-testid="papelaria-andamento-fieldset">
           <OsAndamentoEditor
             selected={row}
             historyRow={selectedHistory}
             onHistoryRowChange={setSelectedHistory}
             onEditingChange={setEditing}
             extraActions={setorDestino && pdfDestino ? (
-              <button type="button" onClick={() => void enviar()} disabled={sending || lock.acquiring || !ponto} className="sagra-btn sagra-btn--update sagra-btn--sm">
+              <button type="button" onClick={() => void enviar()} disabled={sending || bloqueado || !ponto} className="sagra-btn sagra-btn--update sagra-btn--sm">
                 <Send className="size-3.5" aria-hidden />
                 {sending ? "Enviando…" : `Enviar p/ ${setorDestino}`}
               </button>
@@ -305,6 +306,7 @@ export function PapelariaSpTramitacao({ row, className, imposicaoPdfUrl, imposic
             ocultarDataPonto
             presentation="panel"
           />
+          </fieldset>
         </div>
       )}
     </section>

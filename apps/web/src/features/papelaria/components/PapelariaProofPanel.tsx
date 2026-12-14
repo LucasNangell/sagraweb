@@ -163,6 +163,8 @@ type Props = {
   } | null;
   /** Conteúdo da aba Imposição quando ainda não há PDF (setup Offset/Digital + grade). */
   imposicaoSetup?: ReactNode;
+  /** SP em uso por outro usuário: desabilita ações internas (Reenviar JDF). */
+  acoesBloqueadas?: boolean;
   /** «Refazer imposição» flutuante quando o PDF está pronto. */
   refazerImposicao?: {
     onClick: () => void;
@@ -236,6 +238,7 @@ export function PapelariaProofPanel({
   previaRepeticao: repeticaoPrevia = null,
   imposicaoSetup = null,
   refazerImposicao = null,
+  acoesBloqueadas = false,
 }: Props) {
   const [previewFaceId, setPreviewFaceId] = useState("frente");
   const queryClient = useQueryClient();
@@ -558,7 +561,7 @@ export function PapelariaProofPanel({
               <button
                 type="button"
                 data-testid="papelaria-reenviar-jdf"
-                disabled={resendJdfMutation.isPending}
+                disabled={acoesBloqueadas || resendJdfMutation.isPending}
                 className="sagra-btn sagra-btn--outline sagra-btn--sm shadow-sm hover:bg-neutral-50 disabled:opacity-60"
                 onClick={() => {
                   setResendJdfError(null);

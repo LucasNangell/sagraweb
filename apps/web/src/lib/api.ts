@@ -88,6 +88,10 @@ export type ApiErrorDetail = {
   nr_os?: number;
   ano?: number;
   produto?: string;
+  /** 409 `os_edit_locked`: quem detém a trava da OS/SP e desde quando. */
+  holder_nome?: string;
+  holder_ponto?: number;
+  acquired_at?: string | null;
 };
 
 export type ApiRequestError = Error & {

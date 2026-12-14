@@ -496,7 +496,7 @@ export async function fetchGerenciaCoefA4Produtos(): Promise<{
   );
 }
 
-export type OsEditLockOrigem = "os_edit" | "andamento";
+export type OsEditLockOrigem = "os_edit" | "andamento" | "papelaria";
 
 export interface OsEditLockBody {
   token: string;
@@ -510,6 +510,7 @@ export interface OsEditLockStatus {
   holder_nome: string | null;
   origem: string | null;
   is_self: boolean;
+  acquired_at?: string | null;
 }
 
 export async function acquireOsEditLock(

@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from routers.papelaria_routes import _require_import_access, _require_papelaria_access
+from routers.papelaria_routes import _require_import_access, _require_papelaria_access, _sp_livre
 from security.session_auth import SessionData
 
 router = APIRouter(prefix="/papelaria")
@@ -511,6 +511,7 @@ def refazer_imposicao_os(
     session: SessionData = Depends(_require_papelaria_access),
 ):
     """Desfaz imposição pronta e devolve o lote a Aguard. Juntada."""
+    _sp_livre(session, [(ano, nro)])
     try:
         from services import papelaria_imposicao_v2_service as v2_svc
 

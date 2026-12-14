@@ -19,7 +19,9 @@ def test_gerar_imposicao_lanca_andamento_em_todo_o_lote():
         "services.papelaria_jobs_service.create_imposicao_job", return_value={"id": 9}
     ), patch(
         "services.papelaria_jobs_service.register_preparando_prova_andamento"
-    ) as reg, patch.object(routes, "_sp_activity", return_value=nullcontext()):
+    ) as reg, patch.object(routes, "_sp_activity", return_value=nullcontext()), patch.object(
+        routes, "_sp_livre"
+    ):
         out = routes.gerar_imposicao_os(
             2026, 6000, payload, session=SimpleNamespace(ponto="918713")
         )

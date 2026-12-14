@@ -1327,13 +1327,15 @@ def replicar_sp(
     ano: int,
     nro: int,
     payload: PapelariaRepeticaoPayload,
-    _session: SessionData = Depends(_require_papelaria_access),
+    session: SessionData = Depends(_require_papelaria_access),
 ):
     """
     Repetição de SP: monta a base da nova prova a partir da última prova da
     OS repetida (molduras Frente/Verso), fora da pasta da OS.
     """
     from services import papelaria_repeticao_service as rep_svc
+
+    _sp_livre(session, [(ano, nro)])
 
     try:
         if payload.propria:
@@ -1417,10 +1419,11 @@ def previa_repeticao(
 def descartar_repeticao(
     ano: int,
     nro: int,
-    _session: SessionData = Depends(_require_papelaria_access),
+    session: SessionData = Depends(_require_papelaria_access),
 ):
     from services import papelaria_repeticao_service as rep_svc
 
+    _sp_livre(session, [(ano, nro)])
     rep_svc.remover_base(ano, nro)
     return {"ok": True}
 
@@ -1495,11 +1498,30 @@ def _sp_activity(targets, lane: str, label: str, session: SessionData):
     return sp_activity(targets, lane, label, str(getattr(session, "ponto", "") or ""))
 
 
+def _sp_livre(session: SessionData, alvos) -> None:
+    """409 se outro usuário está com a SP aberta na Papelaria (ou editando a OS).
+
+    Chamar fora dos ``try`` que convertem ``Exception`` em 500.
+    """
+    from services.os_edit_lock_service import enforce_not_locked_by_other
+
+    enforce_not_locked_by_other(session, alvos)
+
+
+def _job_sp_livre(job_id: int, session: SessionData) -> None:
+    from services import papelaria_jobs_service as jobs_svc
+
+    job = jobs_svc.get_job(job_id)
+    if job:
+        _sp_livre(session, [(job["ano_protocolo"], job["nro_protocolo"])])
+
+
 @router.post("/jobs")
 def criar_job_papelaria(
     payload: PapelariaCreateJobPayload,
     session: SessionData = Depends(_require_papelaria_access),
 ):
+    _sp_livre(session, [(payload.ano, payload.nro)])
     try:
         from services import papelaria_jobs_service as jobs_svc
 
@@ -1579,6 +1601,7 @@ def criar_job_timbrado_a4_digital(
     payload: PapelariaCreateJobPayload,
     session: SessionData = Depends(_require_papelaria_access),
 ):
+    _sp_livre(session, [(payload.ano, payload.nro)])
     try:
         from services import papelaria_jobs_service as jobs_svc
 
@@ -1677,6 +1700,7 @@ def abrir_corel_os(
         from services import papelaria_models_service as models_svc
         if not models_svc.is_papelaria_os_by_product(ano, nro):
             raise HTTPException(status_code=400, detail="Disponível apenas para OS >= 5000 ou com produto de papelaria configurado.")
+    _sp_livre(session, [(ano, nro)])
     try:
         from services import papelaria_jobs_service as jobs_svc
 
@@ -1706,6 +1730,7 @@ def finalizar_corel_os(
         from services import papelaria_models_service as models_svc
         if not models_svc.is_papelaria_os_by_product(ano, nro):
             raise HTTPException(status_code=400, detail="Disponível apenas para OS >= 5000 ou com produto de papelaria configurado.")
+    _sp_livre(session, [(payload.ano, payload.nro)])
     try:
         from services import papelaria_jobs_service as jobs_svc
 
@@ -1742,6 +1767,7 @@ def gerar_prova_cdr_existente_os(
                 status_code=400,
                 detail="Disponível apenas para OS >= 5000 ou com produto de papelaria configurado.",
             )
+    _sp_livre(session, [(payload.ano, payload.nro)])
     try:
         from services import papelaria_jobs_service as jobs_svc
 
@@ -1825,6 +1851,12 @@ def gerar_imposicao_os(
                 status_code=400,
                 detail="Disponível apenas para OS >= 5000 ou com produto de papelaria configurado.",
             )
+    _sp_livre(
+        session,
+        [(payload.ano, payload.nro)]
+        + [(j.ano, j.nro) for j in payload.juntada_os or []]
+        + [(s.ano, s.nro) for s in payload.slot_os or []],
+    )
     try:
         from services import papelaria_jobs_service as jobs_svc
 
@@ -1911,6 +1943,7 @@ def reenviar_jdf_imposicao(
     session: SessionData = Depends(_require_papelaria_access),
 ):
     """Reenvia o JDF ao hotfolder do Apogee para job ainda aguardando PDF."""
+    _job_sp_livre(job_id, session)
     try:
         from services import papelaria_jobs_service as jobs_svc
 
@@ -1934,6 +1967,7 @@ def cancelar_job_papelaria(
     job_id: int,
     session: SessionData = Depends(_require_papelaria_access),
 ):
+    _job_sp_livre(job_id, session)
     try:
         from services import papelaria_jobs_service as jobs_svc
 
@@ -1952,6 +1986,8 @@ def aprovar_prova_job_papelaria(
     job_id: int,
     session: SessionData = Depends(_require_papelaria_access),
 ):
+    # Aprovar lança o andamento e agenda o e-mail da prova ao cliente.
+    _job_sp_livre(job_id, session)
     try:
         from services import papelaria_jobs_service as jobs_svc
 
@@ -1975,6 +2011,7 @@ def descartar_prova_job_papelaria(
     job_id: int,
     session: SessionData = Depends(_require_papelaria_access),
 ):
+    _job_sp_livre(job_id, session)
     try:
         from services import papelaria_jobs_service as jobs_svc
 

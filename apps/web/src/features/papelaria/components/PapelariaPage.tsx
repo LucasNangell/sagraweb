@@ -12,8 +12,11 @@ import type {
   RequisicaoPrintMode,
 } from "@/features/os/utils/requisicaoReportUrl";
 
+import { Lock } from "lucide-react";
+
 import { sameOsRow } from "../papelariaSelection";
 import { setPapelariaNavigationContext } from "../papelariaSession";
+import { papelariaBloqueioTexto, usePapelariaSpLock } from "../usePapelariaSpLock";
 import { PapelariaCorelPanel } from "./PapelariaCorelPanel";
 import { PapelariaSpList } from "./PapelariaSpList";
 import { PapelariaSpTramitacao } from "./PapelariaSpTramitacao";
@@ -68,6 +71,7 @@ export function PapelariaPage() {
   const osId = selected ? String(selected.nr_os) : null;
   const osAno = selected ? String(selected.ano) : null;
   const osPanelKey = `${osAno ?? ""}-${osId ?? ""}`;
+  const bloqueio = usePapelariaSpLock(selected?.ano ?? null, selected?.nr_os ?? null);
 
   const handleSelect = (row: OsSearchRow) => {
     setImposicaoPdfUrl(null);
@@ -120,6 +124,20 @@ export function PapelariaPage() {
         ))}
       </div>
 
+      {bloqueio ? (
+        <p
+          role="status"
+          className="flex shrink-0 items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900"
+          data-testid="papelaria-sp-bloqueio"
+        >
+          <Lock className="size-4 shrink-0" aria-hidden />
+          <span>
+            {papelariaBloqueioTexto(bloqueio)} — você pode ver a SP, mas não criar provas, lançar
+            andamentos nem enviar e-mails. A tela libera sozinha quando a SP for liberada.
+          </span>
+        </p>
+      ) : null}
+
       {/* Coluna 1: lista e andamentos (metade da altura cada); 2: observações e cliente; 3: visualização. */}
       <div className="flex min-h-0 flex-1 flex-col gap-2 md:flex-row md:overflow-hidden">
         <div
@@ -137,6 +155,7 @@ export function PapelariaPage() {
             row={selected}
             imposicaoPdfUrl={imposicaoPdfUrl}
             imposicaoOffsetPdfUrl={imposicaoOffsetPdfUrl}
+            bloqueado={Boolean(bloqueio)}
             className="min-h-[260px] min-w-0 md:min-h-0 md:flex-1 md:basis-0"
           />
         </div>
@@ -160,6 +179,7 @@ export function PapelariaPage() {
             osAno={osAno}
             formHost={formHost}
             dockForm
+            bloqueado={Boolean(bloqueio)}
             onImposicaoPdfChange={setImposicaoPdfUrl}
             onImposicaoOffsetPdfChange={setImposicaoOffsetPdfUrl}
           />

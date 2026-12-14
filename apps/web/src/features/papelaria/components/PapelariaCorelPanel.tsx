@@ -165,6 +165,8 @@ type Props = {
   formHost?: HTMLElement | null;
   /** Reserva o formulário para o host, mesmo antes do elemento existir. */
   dockForm?: boolean;
+  /** Outro usuário está com a SP aberta: vê tudo, mas sem criar prova/imposição/aprovar. */
+  bloqueado?: boolean;
   onImposicaoPdfChange?: (url: string | null) => void;
   onImposicaoOffsetPdfChange?: (url: string | null) => void;
 };
@@ -232,6 +234,7 @@ export function PapelariaCorelPanel({
   osAno,
   formHost = null,
   dockForm = false,
+  bloqueado = false,
   onImposicaoPdfChange,
   onImposicaoOffsetPdfChange,
 }: Props) {
@@ -2413,6 +2416,7 @@ export function PapelariaCorelPanel({
           <PapelariaSpPrimaryActions
             corelEditMode={corelEditMode}
             disabled={
+              bloqueado ||
               !selectedModelId ||
               modelDetailQuery.isLoading ||
               folderCheckPending ||
@@ -2502,7 +2506,7 @@ export function PapelariaCorelPanel({
                     </div>
                   </div>
                   {contextQuery.data?.repeticao ? (
-                    <div className="px-2 pb-2">
+                    <fieldset disabled={bloqueado} className="px-2 pb-2">
                       <PapelariaReplicarSp
                         repeticao={contextQuery.data.repeticao}
                         pending={replicarMutation.isPending || aguardandoPreviaReplica}
@@ -2510,7 +2514,7 @@ export function PapelariaCorelPanel({
                         erro={replicarMutation.error instanceof Error ? replicarMutation.error.message : null}
                         onReplicar={(origem) => replicarMutation.mutate(origem)}
                       />
-                    </div>
+                    </fieldset>
                   ) : null}
                 </div>
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -2692,10 +2696,11 @@ export function PapelariaCorelPanel({
             folderImposicaoPdfUrl={preferOffset ? folderOffsetPdfUrl : folderImposicaoPdfUrl || folderOffsetPdfUrl}
             folderImposicaoLabel={preferOffset ? folderOffsetName : folderImposicaoName || folderOffsetName}
             preferFolderImposicao={preferOffset}
-            onCancelJob={handleCancelJob}
+            onCancelJob={bloqueado ? undefined : handleCancelJob}
             cancelPending={cancelJobMutation.isPending}
-            onApproveProva={handleApproveProva}
-            onDiscardProva={handleDiscardProva}
+            onApproveProva={bloqueado ? undefined : handleApproveProva}
+            onDiscardProva={bloqueado ? undefined : handleDiscardProva}
+            acoesBloqueadas={bloqueado}
             approveProvaPending={approveProvaMutation.isPending}
             discardProvaPending={discardProvaMutation.isPending}
             provaReviewMessage={provaReviewMessage}
@@ -2734,6 +2739,7 @@ export function PapelariaCorelPanel({
               pending: createJobMutation.isPending,
               // Mesmas regras do botão que ficava na linha de ações.
               disabled:
+                bloqueado ||
                 createJobMutation.isPending ||
                 createDigitalJobMutation.isPending ||
                 imposicaoMutation.isPending ||
@@ -2747,6 +2753,7 @@ export function PapelariaCorelPanel({
                   : "Criar a prova (Prova PDF, gerada no servidor a partir da prévia)",
             }}
             imposicaoSetup={
+              <fieldset disabled={bloqueado} className="contents">
               <PapelariaImposicaoSetupPanel
                 ano={anoNum}
                 nro={nroNum}
@@ -2757,12 +2764,13 @@ export function PapelariaCorelPanel({
                 error={imposicaoSetupError}
                 onGenerate={runImposicao}
               />
+              </fieldset>
             }
             refazerImposicao={{
               onClick: () => setRefazerConfirmOpen(true),
               pending: refazerImposicaoMutation.isPending,
               disabled:
-                refazerImposicaoMutation.isPending || imposicaoMutation.isPending,
+                bloqueado || refazerImposicaoMutation.isPending || imposicaoMutation.isPending,
               title:
                 "Refazer imposição — as OSs juntadas voltam a Aguard. Juntada",
             }}

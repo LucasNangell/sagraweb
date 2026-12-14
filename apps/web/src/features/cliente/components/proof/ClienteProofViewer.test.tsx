@@ -1,7 +1,11 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const orientacao = vi.hoisted(() => ({ lerOrientacaoPdf: vi.fn() }));
+// Implementação padrão: restoreAllMocks volta a ela; sem isso, um carregamento
+// que termina depois do afterEach recebe undefined e quebra o teste seguinte.
+const orientacao = vi.hoisted(() => ({
+  lerOrientacaoPdf: vi.fn(() => Promise.resolve(null)),
+}));
 vi.mock("@/lib/pdfOrientacao", () => orientacao);
 
 import { ClienteProofViewer } from "./ClienteProofViewer";

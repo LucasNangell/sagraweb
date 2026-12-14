@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { cn } from "@sagra/ui";
 
+import { useOsHistory } from "@/api/hooks/useOsHistory";
 import { toast } from "@/components/ui/toastStore";
 import { OsFolderBrowserModal } from "@/features/os/components/OsFolderBrowserModal";
 import { OsPrintFichaModal } from "@/features/os/components/OsPrintFichaModal";
@@ -71,7 +72,13 @@ export function PapelariaPage() {
   const osId = selected ? String(selected.nr_os) : null;
   const osAno = selected ? String(selected.ano) : null;
   const osPanelKey = `${osAno ?? ""}-${osId ?? ""}`;
-  const bloqueio = usePapelariaSpLock(selected?.ano ?? null, selected?.nr_os ?? null);
+  // Mesmo cache da Tramitação: andamento novo → retoma a trava na hora.
+  const historico = useOsHistory(selected?.ano ?? null, selected?.nr_os ?? null);
+  const bloqueio = usePapelariaSpLock(
+    selected?.ano ?? null,
+    selected?.nr_os ?? null,
+    historico.dataUpdatedAt,
+  );
 
   const handleSelect = (row: OsSearchRow) => {
     setImposicaoPdfUrl(null);

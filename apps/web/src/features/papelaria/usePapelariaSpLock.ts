@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { acquireOsEditLock, releaseOsEditLockKeepalive } from "@/api/os";
 import { newOsEditLockToken } from "@/features/os/hooks/useOsEditLock";
@@ -28,13 +28,22 @@ export const PAPELARIA_SP_LOCK_INTERVAL_MS = 15_000;
  * - Bloqueado, tenta de novo no mesmo intervalo: quando o outro sai (libera ao
  *   trocar de SP/fechar a aba) ou a trava expira (90 s sem renovação), a tela
  *   libera sozinha.
- * - Aba oculta não renova (como `useOsEditLock`): aba esquecida não segura a SP.
+ * - Renova também com a aba oculta: quem edita no Corel com o navegador
+ *   minimizado continua com a SP. Navegador fechado/travado expira em 90 s.
+ * - `retomarEm` (ex.: `dataUpdatedAt` do histórico de andamentos): ao mudar,
+ *   quem detém a trava a readquire na hora. Lançar andamento libera a trava no
+ *   servidor (`release_lock_for_request`); sem isso, outro usuário poderia
+ *   pegá-la antes do próximo ciclo.
  */
 export function usePapelariaSpLock(
   ano: number | null,
   nro: number | null,
+  retomarEm?: number,
 ): PapelariaSpBloqueio | null {
   const [bloqueio, setBloqueio] = useState<PapelariaSpBloqueio | null>(null);
+  const bloqueadoRef = useRef(false);
+  bloqueadoRef.current = bloqueio !== null;
+  const tentarRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     setBloqueio(null);
@@ -50,7 +59,6 @@ export function usePapelariaSpLock(
     };
 
     const tentar = async () => {
-      if (document.visibilityState === "hidden") return;
       try {
         await acquireOsEditLock(ano, nro, body);
         held = true;
@@ -71,6 +79,7 @@ export function usePapelariaSpLock(
       }
     };
 
+    tentarRef.current = tentar;
     void tentar();
     const timer = window.setInterval(() => void tentar(), PAPELARIA_SP_LOCK_INTERVAL_MS);
     const onVisible = () => {
@@ -80,12 +89,18 @@ export function usePapelariaSpLock(
     window.addEventListener("pagehide", release);
     return () => {
       stopped = true;
+      tentarRef.current = null;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("pagehide", release);
       release();
     };
   }, [ano, nro]);
+
+  useEffect(() => {
+    // Só quem detém: o bloqueado espera o ciclo (não disputa a trava no WS refetch).
+    if (retomarEm && !bloqueadoRef.current) void tentarRef.current?.();
+  }, [retomarEm]);
 
   return bloqueio;
 }

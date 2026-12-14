@@ -61,6 +61,43 @@ describe("usePapelariaSpLock", () => {
     expect(result.current).toBeNull();
   });
 
+  it("quem detém retoma na hora quando o histórico muda (andamento próprio libera no servidor)", async () => {
+    acquireOsEditLock.mockResolvedValue({ held: true });
+    const { rerender } = renderHook(({ stamp }) => usePapelariaSpLock(2026, 6000, stamp), {
+      initialProps: { stamp: 1 },
+    });
+    await act(async () => {});
+    acquireOsEditLock.mockClear();
+    rerender({ stamp: 2 });
+    await act(async () => {});
+    expect(acquireOsEditLock).toHaveBeenCalledTimes(1);
+  });
+
+  it("bloqueado não disputa a trava quando o histórico muda", async () => {
+    acquireOsEditLock.mockRejectedValue(emUsoPorAna());
+    const { rerender } = renderHook(({ stamp }) => usePapelariaSpLock(2026, 6000, stamp), {
+      initialProps: { stamp: 1 },
+    });
+    await act(async () => {});
+    acquireOsEditLock.mockClear();
+    rerender({ stamp: 2 });
+    await act(async () => {});
+    expect(acquireOsEditLock).not.toHaveBeenCalled();
+  });
+
+  it("renova com a aba oculta (Corel com o navegador minimizado)", async () => {
+    acquireOsEditLock.mockResolvedValue({ held: true });
+    const vis = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    renderHook(() => usePapelariaSpLock(2026, 6000));
+    await act(async () => {});
+    acquireOsEditLock.mockClear();
+    await act(async () => {
+      vi.advanceTimersByTime(PAPELARIA_SP_LOCK_INTERVAL_MS);
+    });
+    expect(acquireOsEditLock).toHaveBeenCalledTimes(1);
+    vis.mockRestore();
+  });
+
   it("erro de rede não bloqueia a tela", async () => {
     acquireOsEditLock.mockRejectedValue(createApiError("sem rede", 0));
     const { result } = renderHook(() => usePapelariaSpLock(2026, 6000));

@@ -83,3 +83,6 @@ widget_letreiro/SAGRA-Letreiro.exe
 
 # Exportacao da estrutura dos clients Access (tools/access/ExportarClienteSagra.bas) - pode conter caminhos e senhas no codigo VBA
 analise-clients-access/
+
+# Banco local do code-review-graph
+.code-review-graph/

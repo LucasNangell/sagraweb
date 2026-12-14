@@ -40,6 +40,7 @@ Nginx: `deploy/nginx/conf/`. Cloudflare workers: `deploy/cloudflare-worker-paine
 
 ## Integridade da publicação
 
+- Só empacote commits que sejam ancestrais de `origin/main` (`git merge-base --is-ancestor <commit> origin/main`). O DEV deve estar no mesmo commit ou em um posterior, para que nenhuma versão de DEV perca funcionalidade publicada.
 - Empacote o commit atual da `main` no GitHub, em checkout limpo. Integre antes todos os commits destinados à entrega, incluindo correções e mudanças intencionais.
 - Use o empacotador oficial para executar typecheck, Vitest, pytest e o build. Confira versão, commits em `CHANGES.txt` e a integridade do pacote. Corrija falhas novas antes de seguir.
 - Em DEV, valide o comportamento esperado dos fluxos afetados pela release. Em produção, publique o mesmo pacote após ensaio e confira a versão, a API e os fluxos afetados. Veja [Continuidade das releases](../../deploy/docs/CONTINUIDADE_RELEASE.md).

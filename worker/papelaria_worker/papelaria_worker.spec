@@ -92,7 +92,15 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[str(root / "rthook_papelaria_dll.py")],
-    excludes=[],
+    # O worker não usa nada disso; sem a lista, imports opcionais em cadeia
+    # (PIL -> numpy -> pandas -> scipy -> torch...) inflam o exe de ~36 MB a ~390 MB.
+    excludes=[
+        "torch", "torchvision", "torchaudio", "tensorflow", "tensorboard",
+        "transformers", "sklearn", "scipy", "pandas", "matplotlib", "cv2",
+        "PyQt5", "PyQt6", "PySide2", "PySide6", "qtpy", "IPython", "jupyter",
+        "pytest", "sqlalchemy", "openpyxl", "uvicorn", "pydantic", "opentelemetry",
+        "fsspec", "dask", "psycopg_binary",
+    ],
     cipher=block_cipher,
     noarchive=False,
 )

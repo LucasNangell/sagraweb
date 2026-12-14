@@ -103,6 +103,7 @@ export interface AndamentoResult {
 export interface SendPtResult {
   success: boolean;
   message: string;
+  andamento_status?: "registrado" | "falhou" | null;
   subject?: string;
   attachments?: string[];
   outlook_updated?: boolean;

@@ -1347,7 +1347,7 @@ def _pendencia_andamento_meta(
             lines.extend(f"- {addr}" for addr in recipients)
         else:
             lines.append("- (sem destinatários)")
-        return "\n".join(lines), "Aguard. Aprovação"
+        return "\n".join(lines), "Entregue"
     if email_type == "reply":
         return "Resposta enviada por e-mail", "Pendência Usuário"
     if email_type == "apogee":
@@ -1375,8 +1375,15 @@ def _register_pendencia_email_andamento(
         send_mode_label=send_mode_label,
         to=to,
     )
-    obs_formatada = format_andamento_obs(obs)
     ponto_formatado = format_ponto(ponto)
+    entrega = None
+    if email_type == "timbrado_digital":
+        from services.os_protocolo_andamento_service import ProtocoloEntregaInput, obs_andamento
+
+        entrega = ProtocoloEntregaInput(nr_ponto=ponto_formatado, entregue_por=ponto_formatado, setor="SEFOC")
+        obs_formatada = obs_andamento(situacao_andamento, obs, setor="SEFOC", entrega=entrega)
+    else:
+        obs_formatada = format_andamento_obs(obs)
 
     def transaction_andamento(cursor):
         cursor.execute(
@@ -1414,6 +1421,10 @@ def _register_pendencia_email_andamento(
                 "ponto": ponto_formatado,
             },
         )
+        if entrega is not None:
+            from services.os_protocolo_andamento_service import apply_protocolo_on_andamento
+
+            apply_protocolo_on_andamento(cursor, os, ano, situacao_andamento, ponto=ponto_formatado, setor="SEFOC", entrega=entrega)
         log_andamento_added(
             cursor,
             nro=os,
@@ -1448,13 +1459,16 @@ def _register_pendencia_email_andamento(
         origem="email",
     )
 
-    from .mdb_writer import dispatch_mdb_sync, sync_andamento_from_mysql_to_mdb
+    from .mdb_writer import dispatch_mdb_sync, sync_andamento_from_mysql_to_mdb, sync_protocolo_andamento_fields_to_mdb
+
+    def sync_email_andamento():
+        sync_andamento_from_mysql_to_mdb(andamento_result["cod_status"], os, ano)
+        if entrega is not None and not sync_protocolo_andamento_fields_to_mdb(os, ano):
+            raise ValueError("Falha ao replicar campos de entrega no MDB")
 
     dispatch_mdb_sync(
         "email_pt_andamento",
-        lambda: sync_andamento_from_mysql_to_mdb(
-            andamento_result["cod_status"], os, ano
-        ),
+        sync_email_andamento,
         cod_status=andamento_result["cod_status"],
         nro=os,
         ano=ano,
@@ -1998,22 +2012,23 @@ def _send_pt_email_impl(request: EmailPTRequest, session: SessionData):
 
             raise ews_send_http_exception(e_send) from e_send
         
-        # 4. Registrar andamento (somente se solicitado explicitamente)
-        if request.register_andamento:
+        andamento_status = None
+        if request.register_andamento or email_type == "timbrado_digital":
             try:
                 _register_pendencia_email_andamento(
                     os=request.os,
                     ano=request.ano,
-                    ponto=request.ponto,
+                    ponto=request.ponto or str(session.ponto),
                     email_type=email_type,
                     nova_versao=nova_versao,
                     proof_file_basename=proof_file_basename,
                     send_mode_label=send_mode_label,
                     to=list(request.to or []),
                 )
+                andamento_status = "registrado"
             except Exception as e:
                 logger.error(f"Error creating andamento after email send: {e}")
-                # Não falhar o envio se o andamento falhar
+                andamento_status = "falhou"
         
         if email_type == "proof":
             if send_mode_label == "anexo":
@@ -2064,6 +2079,7 @@ def _send_pt_email_impl(request: EmailPTRequest, session: SessionData):
             "envio_id": envio_uid,
             "subject": assunto,
             "attachments": attachment_names,
+            "andamento_status": andamento_status,
             "proof_file": proof_file_basename or None,
             "used_account": "EWS",
             "routing": {

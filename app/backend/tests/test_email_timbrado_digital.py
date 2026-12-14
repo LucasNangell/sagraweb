@@ -3,6 +3,66 @@ from __future__ import annotations
 
 import pytest
 from fastapi import HTTPException
+from unittest.mock import MagicMock
+
+
+def test_entrega_timbrado_grava_andamento_e_protocolo(monkeypatch):
+    from routers import email_routes
+
+    cursor = MagicMock()
+    cursor.fetchone.return_value = None
+    monkeypatch.setattr(email_routes.db, "execute_transaction", lambda ops: [ops[0](cursor)])
+    monkeypatch.setattr("routers.realtime.broadcast_os_system_update", lambda *a, **k: None)
+    monkeypatch.setattr("routers.mdb_writer.dispatch_mdb_sync", lambda *a, **k: None)
+    result = email_routes._register_pendencia_email_andamento(
+        os=6355, ano=2026, ponto="881481", email_type="timbrado_digital",
+        nova_versao="1", to=["cliente@example.com"],
+    )
+    assert result["situacao"] == "Entregue"
+    assert "Entregue para:" in result["obs"]
+    assert "cliente@example.com" in result["obs"]
+    insert = next(call for call in cursor.execute.call_args_list if "INSERT INTO tabAndamento" in call.args[0])
+    assert insert.args[1]["setor"] == "SEFOC"
+    update = next(call for call in cursor.execute.call_args_list if "UPDATE tabProtocolos SET" in call.args[0])
+    assert update.args[1][1] == "881.481"
+    assert update.args[1][3:5] == ("881.481", "SEFOC")
+
+
+@pytest.mark.parametrize("send_fails", [False, True])
+def test_envio_timbrado_registra_apos_sucesso(monkeypatch, tmp_path, send_fails):
+    from routers import email_routes
+    from services import email_template_model_service, proof_files_service, email_template_service
+
+    paths = [tmp_path / "cor.docx", tmp_path / "pb.docx"]
+    for path in paths:
+        path.write_bytes(b"docx")
+    events = []
+    service = MagicMock()
+    def send(**kwargs):
+        events.append("enviado")
+        assert len(kwargs["attachments"]) == 2
+        if send_fails:
+            raise RuntimeError("falha EWS")
+    service.send_email.side_effect = send
+    service.find_folder_id.return_value = None
+    cfg = MagicMock()
+    monkeypatch.setattr(email_routes, "_resolve_ews_for_ponto", lambda *_: (service, cfg))
+    monkeypatch.setattr(email_routes.db, "execute_query", lambda *a, **k: [])
+    monkeypatch.setattr(email_template_model_service, "resolve_timbrado_digital_send_plan", lambda: {"model": None})
+    monkeypatch.setattr(email_template_model_service, "render_timbrado_digital_email", lambda *a, **k: ("Assunto", "<p>teste</p>"))
+    monkeypatch.setattr(proof_files_service, "resolve_timbrado_digital_docx_paths", lambda *a: {"cor_path": str(paths[0]), "pb_path": str(paths[1]), "cor_name": "cor.docx", "pb_name": "pb.docx"})
+    monkeypatch.setattr(email_template_service, "get_global_send_mailboxes", lambda: {"os_gte_5000": None, "os_lt_5000": None})
+    monkeypatch.setattr(email_routes, "_register_pendencia_email_andamento", lambda **k: events.append("entregue"))
+    req = email_routes.EmailPTRequest(os=6355, ano=2026, to=["cliente@example.com"], ponto="881481", type="timbrado_digital")
+    session = MagicMock(ponto="881481")
+    if send_fails:
+        with pytest.raises(HTTPException):
+            email_routes._send_pt_email_impl(req, session)
+        assert events == ["enviado"]
+    else:
+        result = email_routes._send_pt_email_impl(req, session)
+        assert events == ["enviado", "entregue"]
+        assert result["andamento_status"] == "registrado"
 
 
 class TestResolveTimbradoDigitalDocx:

@@ -70,6 +70,7 @@ interface EmailPendenciaDetailProps {
 interface SendPtResultLike {
   message?: string;
   attachments?: string[];
+  andamento_status?: string | null;
 }
 
 export function EmailPendenciaDetail({
@@ -376,7 +377,7 @@ export function EmailPendenciaDetail({
       }
       onToast(msg);
 
-      const shouldRegisterAndamento = window.confirm(
+      const shouldRegisterAndamento = result.andamento_status == null && window.confirm(
         "E-mail enviado com sucesso.\n\nDeseja lançar o andamento nesta OS?",
       );
       if (shouldRegisterAndamento) {
@@ -401,6 +402,10 @@ export function EmailPendenciaDetail({
               andamentoErr instanceof Error ? andamentoErr.message : String(andamentoErr)
             }`,);
         }
+      } else if (result.andamento_status === "falhou") {
+        toast.error("E-mail enviado, mas houve falha ao registrar a entrega. Registre o andamento manualmente.");
+      } else if (result.andamento_status === "registrado") {
+        toast.success("E-mail enviado e entrega registrada.");
       } else {
         toast.error(msg);
       }

@@ -1053,7 +1053,35 @@ def _encaixar_inline_na_caixa(novo: Any, box_w: float, box_h: float, imagem_path
         pass
 
 
-def _substituir_inline_por_imagem(ishape: Any, imagem_path: str, logs: list[str], rotulo: str) -> None:
+def _tamanho_real_pt(imagem_path: str) -> Optional[tuple[float, float]]:
+    """Tamanho de impressão (pt) da imagem pela resolução gravada no arquivo."""
+    try:
+        import fitz
+
+        pix = fitz.Pixmap(imagem_path)
+        if pix.xres > 0 and pix.yres > 0:
+            return pix.width * 72.0 / pix.xres, pix.height * 72.0 / pix.yres
+    except Exception:
+        pass
+    return None
+
+
+def _largura_da_celula(rng: Any) -> Optional[float]:
+    try:
+        largura = float(rng.Cells(1).Width)
+    except Exception:
+        return None
+    return largura if largura > 1 else None
+
+
+def _substituir_inline_por_imagem(
+    ishape: Any,
+    imagem_path: str,
+    logs: list[str],
+    rotulo: str,
+    *,
+    tamanho_real: bool = False,
+) -> None:
     box_w = float(ishape.Width)
     box_h = float(ishape.Height)
     rng = ishape.Range
@@ -1063,6 +1091,28 @@ def _substituir_inline_por_imagem(ishape: Any, imagem_path: str, logs: list[str]
         LinkToFile=False,
         SaveWithDocument=True,
     )
+    real = _tamanho_real_pt(imagem_path) if tamanho_real else None
+    if real:
+        # Imagem da Prova PDF: mesmo tamanho do timbrado em PDF, reduzida só
+        # se não couber na célula do modelo.
+        w, h = real
+        largura_max = _largura_da_celula(rng) or w
+        escala = min(1.0, largura_max / w)
+        try:
+            novo.LockAspectRatio = 0
+        except Exception:
+            pass
+        novo.Width = w * escala
+        novo.Height = h * escala
+        try:
+            novo.LockAspectRatio = _MSO_TRUE
+        except Exception:
+            pass
+        logs.append(
+            f"Word: {rotulo} substituído em tamanho real "
+            f"({novo.Width:.1f}×{novo.Height:.1f} pt) ← {os.path.basename(imagem_path)}"
+        )
+        return
     _encaixar_inline_na_caixa(novo, box_w, box_h, imagem_path)
     logs.append(
         f"Word: {rotulo} substituído (caixa {box_w:.1f}×{box_h:.1f} pt) ← "
@@ -1078,6 +1128,7 @@ def _montar_docx_com_imagens(
     temp_job_dir: str,
     logs: list[str],
     word: Any = None,
+    tamanho_real: bool = False,
 ) -> None:
     import pythoncom
     import win32com.client  # type: ignore
@@ -1120,8 +1171,12 @@ def _montar_docx_com_imagens(
 
         ish_cab = _encontrar_inline_cabecalho(header)
         ish_rod = _encontrar_inline_rodape(footer)
-        _substituir_inline_por_imagem(ish_cab, cab_word, logs, "Cabeçalho")
-        _substituir_inline_por_imagem(ish_rod, rod_word, logs, "Rodapé")
+        _substituir_inline_por_imagem(
+            ish_cab, cab_word, logs, "Cabeçalho", tamanho_real=tamanho_real
+        )
+        _substituir_inline_por_imagem(
+            ish_rod, rod_word, logs, "Rodapé", tamanho_real=tamanho_real
+        )
 
         abs_dest = os.path.abspath(dest_docx)
         if os.path.exists(abs_dest):
@@ -1379,10 +1434,12 @@ def _montar_docx_cor_pb(
         except Exception:
             pass
         _montar_docx_com_imagens(
-            template_cor, dest_cor, path_cab, path_rod, temp_job_dir, logs, word=word
+            template_cor, dest_cor, path_cab, path_rod, temp_job_dir, logs,
+            word=word, tamanho_real=True,
         )
         _montar_docx_com_imagens(
-            template_pb, dest_pb, path_cab, path_rod, temp_job_dir, logs, word=word
+            template_pb, dest_pb, path_cab, path_rod, temp_job_dir, logs,
+            word=word, tamanho_real=True,
         )
     finally:
         if word is not None:

@@ -22,6 +22,7 @@ from timbrado_a4_digital_generator import (  # noqa: E402
     _exportar_shape_imagem,
     _preencher_e_exportar_imagens,
     _substituir_inline_por_imagem,
+    _tamanho_real_pt,
     _tentar_export_arquivo,
     _tentar_export_bitmap_png,
     resolve_timbrado_a4_digital_templates_dir,
@@ -569,3 +570,52 @@ def test_preencher_rejeita_abrir_modelo_original(tmp_path):
 
     assert close_args == [False]
     assert doc.Dirty is False
+
+
+@pytest.mark.parametrize("celula, largura_esperada", [(395.0, 282.0), (141.0, 141.0), (None, 282.0)])
+def test_word_imagem_da_prova_pdf_em_tamanho_real(celula, largura_esperada):
+    """Imagem da Prova PDF não encolhe para a caixa do modelo: tamanho real, cabendo na célula."""
+
+    class Pic:
+        Width = 10.0
+        Height = 1.0
+        LockAspectRatio = 0
+
+    class Placeholder:
+        Width = 189.0
+        Height = 27.6
+
+        def __init__(self, pic: Pic):
+            self.Range = MagicMock()
+            self.Range.InlineShapes.AddPicture.return_value = pic
+            if celula is None:
+                self.Range.Cells.side_effect = Exception("fora de tabela")
+            else:
+                self.Range.Cells.return_value.Width = celula
+
+        def Delete(self):
+            return None
+
+    pic = Pic()
+    with patch(
+        "timbrado_a4_digital_generator._tamanho_real_pt",
+        return_value=(282.0, 26.0),
+    ):
+        _substituir_inline_por_imagem(
+            Placeholder(pic), r"C:\tmp\cab.png", [], "Cabeçalho", tamanho_real=True
+        )
+    assert pic.Width == pytest.approx(largura_esperada)
+    assert pic.Height == pytest.approx(26.0 * largura_esperada / 282.0)
+    assert pic.LockAspectRatio == -1
+
+
+def test_tamanho_real_pt_le_a_resolucao_do_png(tmp_path):
+    import fitz
+
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 600, 100), True)
+    pix.set_dpi(300, 300)
+    png = tmp_path / "cab.png"
+    pix.save(str(png))
+    w, h = _tamanho_real_pt(str(png))
+    assert w == pytest.approx(144.0)
+    assert h == pytest.approx(24.0)

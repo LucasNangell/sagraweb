@@ -59,3 +59,47 @@ def test_exportar_imagens_timbrado_modelo_20(tmp_path: Path):
         pass
     pix = fitz.Pixmap(str(cab))
     assert pix.width > 100 and pix.height > 20
+
+
+def test_imagens_levam_so_os_textos_sem_brasao_e_linha(tmp_path: Path, monkeypatch):
+    """O DOCX já tem brasão e linha: o PNG leva só o texto, justo e no tamanho real."""
+    from services import papelaria_prova_pdf_service as pdf_svc
+    from services.papelaria_timbrado_digital_service import (
+        exportar_imagens_timbrado_digital,
+    )
+
+    doc = fitz.open()
+    page = doc.new_page(width=595.28, height=841.89)
+    page.draw_rect(fitz.Rect(30, 20, 90, 100), color=(0, 0.5, 0), fill=(0, 0.5, 0))  # «brasão»
+    page.insert_text((120, 60), "CAMARA DOS DEPUTADOS", fontsize=12)
+    page.draw_line((40, 800), (555, 800))  # linha do rodapé
+    page.insert_text((150, 820), "Anexo IV - Gabinete 917", fontsize=9)
+    modelo = tmp_path / "modelo.pdf"
+    doc.save(str(modelo))
+    doc.close()
+
+    monkeypatch.setattr(pdf_svc, "tem_modelo_pdf", lambda _mid: True)
+    monkeypatch.setattr(pdf_svc, "carregar_config", lambda _mid: {"campos": []})
+    monkeypatch.setattr(pdf_svc, "caminho_pdf", lambda _mid: modelo)
+    monkeypatch.setattr(pdf_svc, "renderizar", lambda *a, **k: modelo.read_bytes())
+
+    paths = exportar_imagens_timbrado_digital(1, {}, tmp_path / "out", dpi=150)
+    for face in ("cabecalho", "rodape"):
+        pix = fitz.Pixmap(paths[face])
+        assert pix.alpha  # fundo transparente
+        largura_pt = pix.width * 72 / pix.xres
+        # Só o texto: bem mais estreito que a faixa de 595 pt e no tamanho do PDF.
+        assert 80 < largura_pt < 200, (face, largura_pt)
+        assert pix.xres == 150
+        # Sem o verde do «brasão» nem pixels escuros da linha fora do texto.
+        assert _pixels_verdes(pix) == 0
+
+
+def _pixels_verdes(pix) -> int:
+    amostras = pix.samples
+    n = pix.n
+    return sum(
+        1
+        for i in range(0, len(amostras), n)
+        if amostras[i + 3] > 0 and amostras[i + 1] > 100 and amostras[i] < 50 and amostras[i + 2] < 50
+    )

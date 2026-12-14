@@ -81,6 +81,41 @@ def regioes_digitais_efetivas(
     return out
 
 
+_FOLGA_TEXTO_PT = 1.0
+
+
+def _remover_tudo_menos_texto(page: Any) -> bool:
+    """Apaga imagens e vetores da página (brasão, linha), mantendo o texto."""
+    import fitz
+
+    try:
+        page.add_redact_annot(page.rect, fill=False)
+        page.apply_redactions(
+            images=fitz.PDF_REDACT_IMAGE_REMOVE,
+            graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED,
+            text=fitz.PDF_REDACT_TEXT_NONE,
+        )
+    except Exception:  # noqa: BLE001 — sem isso, segue com a faixa inteira
+        logger.exception("Timbrado digital: falha ao separar os textos do PDF.")
+        return False
+    return True
+
+
+def _caixa_dos_textos(page: Any, clip: Any) -> Optional[Any]:
+    """Retângulo que cobre os textos visíveis da região (com folga), ou None."""
+    import fitz
+
+    caixa = fitz.Rect()
+    for bloco in page.get_text("dict", clip=clip).get("blocks", []):
+        for linha in bloco.get("lines", []):
+            for span in linha.get("spans", []):
+                if str(span.get("text") or "").strip():
+                    caixa |= fitz.Rect(span["bbox"]) & clip
+    if caixa.is_empty:
+        return None
+    return (caixa + (-_FOLGA_TEXTO_PT, -_FOLGA_TEXTO_PT, _FOLGA_TEXTO_PT, _FOLGA_TEXTO_PT)) & clip
+
+
 def exportar_imagens_timbrado_digital(
     modelo_id: int,
     dados: dict[str, Any],
@@ -128,6 +163,9 @@ def exportar_imagens_timbrado_digital(
         regioes = regioes_digitais_efetivas(
             config, page_width=float(rect.width), page_height=float(rect.height)
         )
+        # O modelo DOCX já tem o brasão e a linha do rodapé: a imagem leva só
+        # os textos (sem imagens nem vetores), recortada justa nos textos.
+        so_textos = _remover_tudo_menos_texto(page)
         zoom = max(1.0, float(dpi) / 72.0)
         matrix = fitz.Matrix(zoom, zoom)
         paths: dict[str, str] = {}
@@ -137,7 +175,17 @@ def exportar_imagens_timbrado_digital(
                 raise TimbradoDigitalPdfError(
                     f"Região digital «{face}» fora da página do PDF."
                 )
-            pix = page.get_pixmap(matrix=matrix, clip=clip, alpha=False)
+            textos = _caixa_dos_textos(page, clip) if so_textos else None
+            if textos is None:
+                logger.warning(
+                    "Timbrado digital: sem texto vivo em «%s»; imagem da faixa inteira.", face
+                )
+            else:
+                clip = textos
+            # Fundo transparente e DPI gravado: o worker põe a imagem no
+            # tamanho real (o mesmo do timbrado em PDF), sem encolher na caixa.
+            pix = page.get_pixmap(matrix=matrix, clip=clip, alpha=True)
+            pix.set_dpi(int(dpi), int(dpi))
             out_path = dest / f"{face}.png"
             pix.save(str(out_path))
             if not out_path.is_file() or out_path.stat().st_size <= 0:

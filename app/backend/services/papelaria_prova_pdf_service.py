@@ -288,12 +288,10 @@ def _cores_por_trecho(page: Any, leitura: CoresPagina | None = None) -> list[tup
 _TOKENS_CONTEUDO = re.compile(
     rb"\[(?:\\.|[^\]\\])*\]\s*TJ"
     rb"|<[0-9A-Fa-f\s]*>\s*Tj"
-    rb"|/[^\s/<>\[\]()]+\s+-?[\d.]+\s+Tf"
-    rb"|-?[\d.]+\s+-?[\d.]+\s+-?[\d.]+\s+-?[\d.]+\s+k(?![A-Za-z])"
-    rb"|-?[\d.]+\s+-?[\d.]+\s+-?[\d.]+\s+rg(?![A-Za-z])"
-    rb"|-?[\d.]+\s+g(?![A-Za-z])"
-    rb"|/[^\s/<>\[\]()]+\s+cs(?![A-Za-z])"
-    rb"|(?:-?[\d.]+\s+)+(?:/[^\s/<>\[\]()]+\s+)?scn?(?![A-Za-z])"
+    rb"|/[^\s/<>\[\]()]+\s+(?:-?[\d.]+\s+Tf|cs(?![A-Za-z]))"
+    # Uma alternativa só para k/rg/g/sc/scn, ancorada no início do número: com
+    # quatro alternativas soltas o scan de 2 MB de vetores levava ~1 s por página.
+    rb"|(?<![\d.\-])(?:-?[\d.]+\s+)+(?:/[^\s/<>\[\]()]+\s+)?(?:k|rg|g|scn?)(?![A-Za-z])"
     rb"|(?<![A-Za-z/])(?:BT|ET|q|Q)(?![A-Za-z])"
 )
 

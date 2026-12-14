@@ -820,7 +820,8 @@ def montar_face(src: Any, m: Moldura, alvo_mm: tuple[float, float]) -> bytes:
         caixa = f"[0 0 {largura_alvo:.4f} {altura_alvo:.4f}]"
         for chave in ("MediaBox", "CropBox", "TrimBox", "BleedBox", "ArtBox"):
             tmp.xref_set_key(page.xref, chave, caixa if chave in ("MediaBox", "CropBox") else "null")
-        return tmp.tobytes(garbage=3, deflate=True)
+        # Sem deflate: montar_base comprime tudo uma vez ao juntar as faces.
+        return tmp.tobytes(garbage=3)
     finally:
         tmp.close()
 

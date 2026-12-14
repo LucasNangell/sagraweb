@@ -1,4 +1,4 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@sagra/ui";
 import { AlertTriangle, Loader2, Lock } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -155,6 +155,7 @@ import type {
   PapelariaJob,
   PapelariaJobStatus,
   PapelariaOsCdrFile,
+  PapelariaOsContext,
 } from "../types";
 
 type Props = {
@@ -922,7 +923,13 @@ export function PapelariaCorelPanel({
   const replicarMutation = useMutation({
     mutationFn: (origem: { ano: number; nro: number } | null) =>
       replicarSp(anoNum, nroNum, origem, { propria: Boolean(contextQuery.data?.repeticao?.propria) }),
-    onSuccess: () => {
+    onSuccess: (base) => {
+      // A base nova entra já no contexto: a versão (criado_em) muda a chave da
+      // prévia e ela é pedida uma vez só, sem esperar o contexto recarregar.
+      queryClient.setQueryData<PapelariaOsContext>(
+        queryKeys.papelaria.contexto(anoNum, nroNum),
+        (ctx) => (ctx?.repeticao ? { ...ctx, repeticao: { ...ctx.repeticao, base } } : ctx),
+      );
       setTextosEditados({});
       setCamposExtras([]);
       setCamposEstilo({});
@@ -931,10 +938,35 @@ export function PapelariaCorelPanel({
       repeticaoComposicaoAplicada.current = false;
       forcarRepeticaoRef.current = true;
       setViewMode("previa");
-      void queryClient.invalidateQueries({ queryKey: ["papelaria-repeticao"] });
+      previaReplicaIniciou.current = false;
+      setAguardandoPreviaReplica(true);
       void contextQuery.refetch();
     },
   });
+
+  // «Replicar» só termina quando a prévia da base nova chega: até lá o botão
+  // segue em «Replicando…» (evita o segundo clique com a prévia velha na tela).
+  const [aguardandoPreviaReplica, setAguardandoPreviaReplica] = useState(false);
+  const previaReplicaIniciou = useRef(false);
+  const buscandoPreviaRepeticao = useIsFetching({ queryKey: ["papelaria-repeticao"] });
+  useEffect(() => {
+    if (!aguardandoPreviaReplica) return;
+    if (buscandoPreviaRepeticao > 0) {
+      previaReplicaIniciou.current = true;
+      return;
+    }
+    if (!previaReplicaIniciou.current) return;
+    // Uma busca cancelada pode ser trocada por outra logo em seguida: só
+    // libera depois de um instante sem nenhuma prévia da repetição buscando.
+    const t = window.setTimeout(() => setAguardandoPreviaReplica(false), 250);
+    return () => window.clearTimeout(t);
+  }, [aguardandoPreviaReplica, buscandoPreviaRepeticao]);
+  useEffect(() => {
+    if (!aguardandoPreviaReplica) return;
+    // shortcut: sem prévia visível (ex.: outra aba do painel) libera em 30 s.
+    const t = window.setTimeout(() => setAguardandoPreviaReplica(false), 30_000);
+    return () => window.clearTimeout(t);
+  }, [aguardandoPreviaReplica]);
 
   useEffect(() => {
     const ctx = contextQuery.data;
@@ -2473,7 +2505,8 @@ export function PapelariaCorelPanel({
                     <div className="px-2 pb-2">
                       <PapelariaReplicarSp
                         repeticao={contextQuery.data.repeticao}
-                        pending={replicarMutation.isPending}
+                        pending={replicarMutation.isPending || aguardandoPreviaReplica}
+                        etapa={replicarMutation.isPending ? "Montando a base da réplica…" : aguardandoPreviaReplica ? "Gerando a prévia…" : null}
                         erro={replicarMutation.error instanceof Error ? replicarMutation.error.message : null}
                         onReplicar={(origem) => replicarMutation.mutate(origem)}
                       />
@@ -2693,7 +2726,7 @@ export function PapelariaCorelPanel({
             partidoExtras={partidoPrevia}
             temLogoPartido={temLogoPartido}
             provaStatus={contextQuery.data?.prova_status ?? null}
-            previaRepeticao={repeticaoAtiva ? { ano: anoNum, nro: nroNum } : null}
+            previaRepeticao={repeticaoAtiva ? { ano: anoNum, nro: nroNum, versao: contextQuery.data?.repeticao?.base?.criado_em ?? null } : null}
             semPrevia={provaTravada}
             alteracoesCliente={alteracoesClientePrevia}
             criarProva={provaTravada ? undefined : {

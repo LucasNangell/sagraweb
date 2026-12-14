@@ -150,7 +150,8 @@ type Props = {
   /** Campos, textos e redes alterados pelo cliente (balão de aviso na prévia). */
   alteracoesCliente?: AlteracoesClientePrevia | null;
   /** Repetição de SP: a prévia mostra a base recortada da prova antiga. */
-  previaRepeticao?: { ano: number; nro: number } | null;
+  /** `versao`: `criado_em` da base — muda a cada «Replicar» e renova a prévia. */
+  previaRepeticao?: { ano: number; nro: number; versao?: string | null } | null;
   /** Fase da prova (aprovação do cliente) para os badges Aprovada / Pendente. */
   provaStatus?: PapelariaProvaStatus | null;
   /** «Criar prova» flutuante no canto inferior direito da prévia. */
@@ -1017,6 +1018,7 @@ export function PapelariaProofPanel({
                       comp?: PapelariaComposicao | null,
                     ) => previaRepeticao(repeticaoPrevia.ano, repeticaoPrevia.nro, dados, signal, comp),
                     queryKeyPrefix: "papelaria-repeticao",
+                    versaoBase: repeticaoPrevia.versao ?? null,
                   }
                 : {})}
               onEditarTexto={onEditarTextoPrevia}

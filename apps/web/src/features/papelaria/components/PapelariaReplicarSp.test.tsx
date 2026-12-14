@@ -63,6 +63,21 @@ describe("PapelariaReplicarSp", () => {
     expect(screen.getByText("Fonte em subconjunto")).toBeInTheDocument();
     expect(screen.getByText("Falhou")).toBeInTheDocument();
   });
+
+  it("processando: «Replicando…» travado e a etapa em andamento", () => {
+    render(
+      <PapelariaReplicarSp
+        repeticao={{ origem_nro: 6254, origem_ano: 2026, rotulo: "6254/26", base: { faces: [] } }}
+        pending
+        etapa="Gerando a prévia…"
+        onReplicar={vi.fn()}
+      />,
+    );
+    const botao = screen.getByTestId("papelaria-replicar-sp");
+    expect(botao).toHaveTextContent("Replicando…");
+    expect(botao).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Gerando a prévia…");
+  });
 });
 
 describe("PapelariaModelosLista — repetição", () => {

@@ -264,6 +264,7 @@ export function PapelariaPdfLivePreview({
   onRestaurarTexto,
   fetchPrevia = previaPdfAoVivo,
   queryKeyPrefix = "papelaria",
+  versaoBase = null,
   /** `stack` = frente acima do verso; `row` = frente à esquerda, verso à direita. */
   layout = "stack",
   /** Menu de contexto para campos extras (operador). Portal passa `false`. */
@@ -295,6 +296,8 @@ export function PapelariaPdfLivePreview({
   fetchPrevia?: FetchPreviaPdf;
   /** Prefixo da queryKey (ex.: portal) para não misturar caches. */
   queryKeyPrefix?: string;
+  /** Versão do PDF de base (repetição): outra versão é outra prévia, sem cache velho. */
+  versaoBase?: string | null;
   layout?: "stack" | "row";
   permitirCamposExtras?: boolean;
   redesCatalogo?: RedeCatalogoItem[];
@@ -332,7 +335,7 @@ export function PapelariaPdfLivePreview({
     : "";
 
   const query = useQuery({
-    queryKey: [queryKeyPrefix, "previa-pdf", modeloId, chaveComposicao, chaveDebounced],
+    queryKey: [queryKeyPrefix, "previa-pdf", modeloId, chaveComposicao, chaveDebounced, versaoBase],
     queryFn: ({ signal }) =>
       fetchPrevia(
         modeloId,

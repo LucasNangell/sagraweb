@@ -11,11 +11,14 @@ import type { PapelariaRepeticao } from "../types";
 export function PapelariaReplicarSp({
   repeticao,
   pending,
+  etapa = null,
   erro,
   onReplicar,
 }: {
   repeticao: PapelariaRepeticao;
   pending: boolean;
+  /** O que está em andamento (base, depois a prévia); some quando a réplica aparece. */
+  etapa?: string | null;
   erro?: string | null;
   onReplicar: (origem: { ano: number; nro: number } | null) => void;
 }) {
@@ -57,8 +60,13 @@ export function PapelariaReplicarSp({
           ) : (
             <RefreshCw className="size-3.5" aria-hidden />
           )}
-          {base ? "Remontar da prova anterior" : "Montar prévia da prova anterior"}
+          {pending ? "Montando…" : base ? "Remontar da prova anterior" : "Montar prévia da prova anterior"}
         </button>
+      {pending && etapa ? (
+        <p className="text-xs text-secondary-blue" role="status" aria-live="polite" data-testid="papelaria-replicar-etapa">
+          {etapa}
+        </p>
+      ) : null}
         {(base?.avisos ?? []).map((a) => (
           <p key={a} className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900">
             {a}
@@ -108,6 +116,7 @@ export function PapelariaReplicarSp({
         className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-secondary-blue bg-secondary-blue px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-secondary-blue/90 disabled:opacity-55"
         onClick={replicar}
         disabled={pending || (!temOrigem && !nro)}
+        aria-busy={pending}
         title="Monta a base da nova prova a partir da última prova da OS repetida (Frente/Verso das molduras)"
         data-testid="papelaria-replicar-sp"
       >
@@ -118,8 +127,13 @@ export function PapelariaReplicarSp({
         ) : (
           <Copy className="size-3.5" aria-hidden />
         )}
-        {base ? "Replicar de novo" : `Replicar SP${temOrigem ? ` ${rotulo}` : ""}`}
+        {pending ? "Replicando…" : base ? "Replicar de novo" : `Replicar SP${temOrigem ? ` ${rotulo}` : ""}`}
       </button>
+      {pending && etapa ? (
+        <p className="text-xs text-secondary-blue" role="status" aria-live="polite" data-testid="papelaria-replicar-etapa">
+          {etapa}
+        </p>
+      ) : null}
       {base ? (
         <p className="text-xs leading-snug text-neutral-500" data-testid="papelaria-repeticao-base">
           Base montada de <span className="font-medium">{base.arquivo_origem ?? `SP ${rotulo}`}</span>

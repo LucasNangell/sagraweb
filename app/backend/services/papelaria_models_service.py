@@ -351,7 +351,14 @@ def _parse_json_field(raw: Any) -> Any:
 # ---------------------------------------------------------------------------
 
 
+_COLUNAS_EXISTENTES: set[str] = set()
+
+
 def _table_has_column(column: str) -> bool:
+    # Coluna não some: só a resposta positiva vai para o cache (uma consulta
+    # por coluna e por modelo deixava list_modelos em ~0,85 s).
+    if column in _COLUNAS_EXISTENTES:
+        return True
     rows = db.execute_query(
         """
         SELECT COUNT(*) AS cnt
@@ -362,7 +369,10 @@ def _table_has_column(column: str) -> bool:
         """,
         {"col": column},
     )
-    return bool(rows and rows[0].get("cnt"))
+    if rows and rows[0].get("cnt"):
+        _COLUNAS_EXISTENTES.add(column)
+        return True
+    return False
 
 
 def ensure_papelaria_modelos_table() -> None:

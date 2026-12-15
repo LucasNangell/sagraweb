@@ -16,6 +16,7 @@ import {
 } from "@/api/provaWeb";
 import { defaultCapaCrop, ProvaWebCoverWizard } from "@/features/prova-web/ProvaWebCoverWizard";
 import { ProvaWebCropPanel } from "@/features/prova-web/ProvaWebCropPanel";
+import { coverSpreadTargetMm } from "@/features/prova-web/provaWebCenteredCrop";
 import type { ProvaWebCropSource } from "@/features/prova-web/provaWebCropSource";
 
 import { CROP_SCOPE_LABELS, resolveLabPageCrop } from "./analiseLabFontes";
@@ -125,6 +126,19 @@ export function AnaliseLabCropToolPanel({
   const showCover = modo === "capa_miolo" && Boolean(capaPath);
   /** No contexto capa, o crop mm vem só do CoverWizard. */
   const showMainCropPanel = !showCover || !isCapaContext;
+  // Capa aberta: «Centralizar no formato» mira o tamanho da folha aberta (faces + lombada + orelhas).
+  const coverSpread =
+    (isCapaContext || isSpreadHalf) && capa.layout === "spread";
+  const spreadTarget =
+    coverSpread && formatoLarguraMm && formatoAlturaMm
+      ? coverSpreadTargetMm({
+          faceWidthMm: formatoLarguraMm,
+          faceHeightMm: formatoAlturaMm,
+          lombadaMm: capa.lombadaMm ?? 0,
+          orelhaEsquerdaMm: capa.orelhaEsquerdaMm ?? 0,
+          orelhaDireitaMm: capa.orelhaDireitaMm ?? 0,
+        })
+      : null;
 
   return (
     <div className="max-h-[46vh] overflow-y-auto border-b border-sagra-border bg-white px-3 py-2">
@@ -148,6 +162,17 @@ export function AnaliseLabCropToolPanel({
           formatoLabel={formato}
           formatoLarguraMm={formatoLarguraMm}
           formatoAlturaMm={formatoAlturaMm}
+          seedTargetWidthMm={spreadTarget?.w ?? null}
+          seedTargetHeightMm={spreadTarget?.h ?? null}
+          coverGuides={
+            coverSpread
+              ? {
+                  lombadaMm: capa.lombadaMm ?? 0,
+                  orelhaEsquerdaMm: capa.orelhaEsquerdaMm ?? 0,
+                  orelhaDireitaMm: capa.orelhaDireitaMm ?? 0,
+                }
+              : undefined
+          }
           cropSource={cropSource}
         />
       ) : null}

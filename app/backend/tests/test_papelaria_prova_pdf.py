@@ -1333,11 +1333,14 @@ def test_repeticao_mover_texto_nao_editado_redesenha_na_posicao():
     campos, _ = campos_editaveis(base)
     for c in campos:
         c.pop("grupo", None)
+    for c in campos:
+        c["alinhamento"] = "centro"  # detectado; a prévia ainda manda a esquerda/topo da caixa
     estilos = {"1:Anexo III": {"x_pt": 100.0, "y_pt": 90.0}}
     regioes: list[dict] = []
     saida = svc.renderizar(base, campos, {}, exigir_campos=False, textos={}, estilos=estilos, regioes=regioes)
     reg = next(r for r in regioes if r["marcador"] == "Anexo III")
     assert reg["area"][0] * reg["page_w"] == pytest.approx(100.0, abs=0.5)
     assert reg["area"][1] * reg["page_h"] == pytest.approx(90.0, abs=0.5)
+    assert (reg["align_h"], reg["align_v"]) == ("esquerda", "topo")
     linhas = dict(_linhas_com_y(saida))
     assert linhas["Anexo III"] > 90 and linhas["Gabinete 773"] == pytest.approx(40, abs=0.5)

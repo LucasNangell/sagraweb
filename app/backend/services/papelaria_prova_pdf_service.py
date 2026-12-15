@@ -1707,6 +1707,8 @@ def renderizar(
                     "vazio": not texto,
                     "estilo": estilo_campo,
                     "pos_abs": pos_abs,
+                    # Texto intacto da repetição: a prévia o move pela esquerda/topo da caixa.
+                    "intacto": bool(campo.get("somente_se_editado")) and not editado,
                 }
                 layouts.append(lay)
                 if not texto:
@@ -1794,14 +1796,16 @@ def renderizar(
                     except (KeyError, TypeError, ValueError):
                         continue
                     alinhar_abs = str(
-                        estilo_abs.get("align_h") or lay.get("alinhar") or "esquerda"
+                        estilo_abs.get("align_h")
+                        or ("esquerda" if lay.get("intacto") else lay.get("alinhar"))
+                        or "esquerda"
                     )
                     if alinhar_abs not in ("esquerda", "centro", "direita"):
                         alinhar_abs = "esquerda"
                     av_ui = "topo"
                     if estilo_abs.get("align_v"):
                         av_ui = str(estilo_abs["align_v"])
-                    elif lay.get("ancora"):
+                    elif lay.get("ancora") and not lay.get("intacto"):
                         av_ui = align_v_de_ancora(lay.get("ancora"))
                     if av_ui not in ("topo", "meio", "base"):
                         av_ui = "topo"

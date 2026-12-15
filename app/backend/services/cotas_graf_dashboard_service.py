@@ -2,8 +2,8 @@
 
 Semestres seguem o calendário (jan–jun, jul–dez). Consome cota a OS não cancelada com
 CotaRepro > 0 (OS < 5000, SP >= 5000); a cota é do deputado só na categoria Deputado.
-Toda OP conta para o próprio solicitante; as OPs (OS e SP) solicitadas pela Coord. de Serviços Gráficos - DEAPA
-formam o KPI da CGRAF (o campo DebitarCGRAF não é usado). A cota total da gráfica é a dos
+Toda OP conta para o próprio solicitante, inclusive a CGRAF (órgão como os demais); o KPI da CGRAF destaca as OPs
+(OS e SP) solicitadas pela Coord. de Serviços Gráficos - DEAPA (o campo DebitarCGRAF não é usado). A cota total da gráfica é a dos
 deputados (bancada × limite); Órgãos e Mesa não têm limite e entram em valores absolutos.
 """
 
@@ -291,7 +291,7 @@ def montar_dashboard(
             if sem_row == sem["id"]:
                 cgraf[tipo_row] = cgraf.get(tipo_row, 0) + _int(row.get("valor"))
                 cgraf["qtd"] += _int(row.get("qtd"))
-        elif sem_row == sem["id"]:
+        if sem_row == sem["id"]:
             qtd[tipo_row] = qtd.get(tipo_row, 0) + _int(row.get("qtd"))
 
     fator = sem["dias_total"] / sem["dias_decorridos"] if sem["dias_decorridos"] else 0.0
@@ -488,7 +488,6 @@ SELECT
     SUM(CASE WHEN p.NroProtocolo < 5000 THEN p.CotaRepro ELSE 0 END) AS ConsumoOs,
     SUM(CASE WHEN p.NroProtocolo >= 5000 THEN p.CotaRepro ELSE 0 END) AS ConsumoSp
 {_from_validas()}
-  AND NOT {_CGRAF_EXPR}
 GROUP BY SemestreID, p.CodUsuarioLink, p.CategoriaLink, p.NomeUsuario
 """
 
@@ -513,7 +512,6 @@ SELECT
     SUM(p.CotaRepro) AS valor,
     COUNT(*) AS qtd
 {_from_validas(_JOIN_DETALHES)}
-  AND NOT {_CGRAF_EXPR}
   AND {_SEM_EXPR} = %(sem)s
 GROUP BY produto, Tipo
 """

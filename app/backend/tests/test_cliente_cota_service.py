@@ -132,7 +132,7 @@ def test_acumular_sem_restante_recusa():
     assert fake.inserts == []
 
 
-def test_fetch_protocolos_periodo_ignora_canceladas_e_os_da_cgraf():
+def test_fetch_protocolos_periodo_ignora_canceladas_e_mantem_os_da_cgraf():
     from services.cliente_cota_service import _fetch_protocolos_periodo
 
     with patch("services.cliente_cota_service.db") as mock_db:
@@ -141,7 +141,7 @@ def test_fetch_protocolos_periodo_ignora_canceladas_e_os_da_cgraf():
     sql, params = mock_db.execute_query.call_args[0]
     assert "NULLIF(TRIM(p.CancelamentoData), '') IS NULL" in sql
     assert "NOT LIKE 'Cancelad%%'" in sql
-    assert "AND NOT (TRIM(p.NomeUsuario) = 'Coord. de Serviços Gráficos - DEAPA')" in sql
+    assert "DEAPA" not in sql  # a CGRAF conta para ela mesma, como qualquer solicitante
     assert "DebitarCGRAF" not in sql
     assert params == {"inicio": date(2026, 7, 1), "fim": date(2027, 1, 1)}
 

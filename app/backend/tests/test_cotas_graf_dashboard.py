@@ -97,7 +97,7 @@ def test_dashboard_kpis_usam_bancada_e_limite_do_semestre():
     assert k["deputados_esgotados"] == 1  # Dep-1 usou 110% da OS
     assert k["deputados_saldo_acumulado"] == 1
     assert k["excedente_saldo_acumulado"] == 100  # 1100 - 1000
-    assert k["qtd_os"] == 3 and k["qtd_sp"] == 2
+    assert k["qtd_os"] == 5 and k["qtd_sp"] == 2  # as OPs da CGRAF também contam
     # OPs da CGRAF (solicitante DEAPA) vão para o KPI próprio.
     assert k["consumo_cgraf_os"] == 70 and k["qtd_cgraf"] == 2
     assert k["consumo_cgraf_comparado"] == 0
@@ -190,7 +190,8 @@ def test_cgraf_e_o_solicitante_deapa_e_nao_o_campo_debitar():
 
     assert svc._CGRAF_EXPR == "(TRIM(p.NomeUsuario) = 'Coord. de Serviços Gráficos - DEAPA')"
     assert "DebitarCGRAF" not in svc._SQL_CLIENTES + svc._SQL_DIARIO + svc._SQL_PRODUTOS
-    assert f"NOT {svc._CGRAF_EXPR}" in svc._SQL_CLIENTES
+    # A CGRAF é um solicitante como os demais: entra em órgãos e produtos.
+    assert svc._CGRAF_EXPR not in svc._SQL_CLIENTES + svc._SQL_PRODUTOS
 
 
 def test_ranking_traz_todos_os_deputados_que_usaram():

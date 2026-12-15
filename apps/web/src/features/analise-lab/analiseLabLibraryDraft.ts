@@ -44,7 +44,7 @@ export function buildLibraryDraft(args: {
         : args.escopo === "pagina"
           ? String(pagina)
           : null,
-    resolucaoObrigatoria: false,
+    resolucaoObrigatoria: Boolean(args.problema.resolucaoObrigatoriaPadrao),
     corrigidoSefoc: false,
     obsCorrecaoSefoc: null,
     providencias,

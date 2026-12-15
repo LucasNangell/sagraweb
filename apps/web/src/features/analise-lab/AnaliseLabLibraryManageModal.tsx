@@ -33,6 +33,7 @@ type EditorState = {
   descricao: string;
   observacoes: string;
   notaInterna: string;
+  resolucaoObrigatoriaPadrao: boolean;
   providencias: ProvidenciaEditor[];
 };
 
@@ -47,6 +48,7 @@ function emptyEditor(): EditorState {
     descricao: "",
     observacoes: "",
     notaInterna: "",
+    resolucaoObrigatoriaPadrao: false,
     providencias: [],
   };
 }
@@ -59,6 +61,7 @@ function fromProblema(p: AnaliseLabProblema): EditorState {
     descricao: p.descricao || "",
     observacoes: p.observacoes || "",
     notaInterna: p.notaInterna || "",
+    resolucaoObrigatoriaPadrao: Boolean(p.resolucaoObrigatoriaPadrao),
     providencias: p.providencias.map((x) => ({
       key: nextKey(),
       texto: x.texto,
@@ -75,6 +78,7 @@ export function toPayload(state: EditorState): AnaliseLabProblemaPayload {
     descricao: state.descricao,
     observacoes: state.observacoes,
     nota_interna: state.notaInterna.trim(),
+    resolucao_obrigatoria_padrao: state.resolucaoObrigatoriaPadrao,
     providencias: state.providencias
       .filter((p) => p.texto.trim())
       .map((p) => ({ texto: p.texto.trim(), tipo: p.tipo, selecionada_padrao: p.selecionadaPadrao })),
@@ -301,6 +305,16 @@ export function AnaliseLabLibraryManageModal({ open, onClose }: AnaliseLabLibrar
                 readOnly={saving}
               />
             </div>
+
+            <label className="flex items-center gap-2 text-xs text-neutral-700">
+              <input
+                type="checkbox"
+                checked={editor.resolucaoObrigatoriaPadrao}
+                disabled={saving}
+                onChange={(e) => patch({ resolucaoObrigatoriaPadrao: e.target.checked })}
+              />
+              Resolução obrigatória por padrão (vem marcada ao registrar; pode ser desmarcada no registro)
+            </label>
 
             <section className="space-y-2 rounded border border-sagra-border bg-neutral-50 p-2 text-xs">
               <div>

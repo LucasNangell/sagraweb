@@ -15,6 +15,7 @@ const baseProblema = (over: Partial<AnaliseLabProblema> = {}): AnaliseLabProblem
   descricao: "<p>Texto do problema</p>",
   observacoes: "",
   notaInterna: "",
+  resolucaoObrigatoriaPadrao: false,
   ativo: true,
   origemProblemaPadraoId: 80,
   providencias: [],
@@ -45,6 +46,7 @@ describe("buildLibraryDraft", () => {
       problema: baseProblema({
         ProbTecHTML: `<p>Desc</p><ul class="action-list"><li class="action-item">Revisar PDF; ou</li></ul>`,
         notaInterna: "Zoom de 150%",
+        resolucaoObrigatoriaPadrao: true,
         providencias: [
           { texto: "Enviar novo PDF\nCom sangria de 5mm", tipo: "cliente_corrige", ordem: 0, selecionadaPadrao: true },
           { texto: "Autorizar a impressão", tipo: "imprimir_como_esta", ordem: 1, selecionadaPadrao: false },
@@ -60,6 +62,7 @@ describe("buildLibraryDraft", () => {
       ["Autorizar a impressão", "imprimir_como_esta", false],
     ]);
     expect(draft.notaInterna).toBe("Zoom de 150%");
+    expect(draft.resolucaoObrigatoria).toBe(true);
   });
 
   it("uses pageSpec for multi-page escopo", () => {

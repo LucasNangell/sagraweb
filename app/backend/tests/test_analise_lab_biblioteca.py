@@ -44,6 +44,7 @@ def test_salvar_cria_problema_e_providencias_sem_tocar_na_analise(cursor):
             "categoria_id": 3,
             "descricao": "<p>Sem sangria</p><script>x</script>",
             "nota_interna": "Zoom 150%",
+            "resolucao_obrigatoria_padrao": True,
             "providencias": [
                 {"texto": "Enviar PDF\nCom 5mm", "tipo": "cliente_corrige"},
                 {"texto": "   ", "tipo": "cliente_corrige"},
@@ -55,6 +56,7 @@ def test_salvar_cria_problema_e_providencias_sem_tocar_na_analise(cursor):
     assert not any("tabProblemasPadrao" in s for s, _ in cursor.sql)
     insert = next(p for s, p in cursor.sql if s.startswith("INSERT INTO tabAnaliseLabProblema "))
     assert insert[0] == "Sangria ausente" and "<script>" not in (insert[2] or "")
+    assert insert[5] == 1  # ResolucaoObrigatoriaPadrao
     provs = [p for s, p in cursor.sql if "INSERT INTO tabAnaliseLabProblemaProvidencia" in s]
     assert provs == [
         (50, 0, "Enviar PDF\nCom 5mm", "cliente_corrige", 1),

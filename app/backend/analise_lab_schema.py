@@ -322,6 +322,12 @@ def ensure_analise_lab_schema() -> None:
             _ensure_column(cursor, "tabAnaliseLabItem", "EdicaoVersao", "EdicaoVersao BIGINT NOT NULL DEFAULT 1")
             # Problema da biblioteca do Lab; ID_ProblemaPadrao segue com o ID da Análise (espelho).
             _ensure_column(cursor, "tabAnaliseLabItem", "ID_ProblemaLab", "ID_ProblemaLab INT NULL")
+            _ensure_column(
+                cursor,
+                "tabAnaliseLabProblema",
+                "ResolucaoObrigatoriaPadrao",
+                "ResolucaoObrigatoriaPadrao TINYINT(1) NOT NULL DEFAULT 0",
+            )
             _ensure_unique_index(
                 cursor,
                 "tabAnaliseLabItem",

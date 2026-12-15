@@ -668,6 +668,8 @@ export interface AnaliseLabProblema {
   descricao: string;
   observacoes: string;
   notaInterna: string;
+  /** Item registrado já vem com "Resolução obrigatória" marcada (pode ser desmarcada). */
+  resolucaoObrigatoriaPadrao: boolean;
   ativo: boolean;
   origemProblemaPadraoId: number | null;
   providencias: AnaliseLabBibliotecaProvidencia[];
@@ -685,6 +687,7 @@ export interface AnaliseLabProblemaPayload {
   descricao: string;
   observacoes: string;
   nota_interna: string;
+  resolucao_obrigatoria_padrao: boolean;
   providencias: { texto: string; tipo: string; selecionada_padrao: boolean }[];
 }
 

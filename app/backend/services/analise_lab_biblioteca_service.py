@@ -53,6 +53,7 @@ def _to_dict(row: dict[str, Any], providencias: list[dict[str, Any]]) -> dict[st
         "descricao": descricao,
         "observacoes": observacoes,
         "notaInterna": row.get("NotaInterna") or "",
+        "resolucaoObrigatoriaPadrao": bool(int(row.get("ResolucaoObrigatoriaPadrao") or 0)),
         "ativo": bool(int(row.get("Ativo") or 0)),
         "origemProblemaPadraoId": (
             int(row["OrigemProblemaPadraoID"]) if row.get("OrigemProblemaPadraoID") is not None else None
@@ -63,7 +64,7 @@ def _to_dict(row: dict[str, Any], providencias: list[dict[str, Any]]) -> dict[st
 
 _SELECT = """
     SELECT p.ID, p.Titulo, p.CategoriaID, p.Descricao, p.Observacoes, p.NotaInterna,
-           p.Ativo, p.OrigemProblemaPadraoID, c.Nome AS CategoriaNome, c.Ordem AS CategoriaOrdem
+           p.ResolucaoObrigatoriaPadrao, p.Ativo, p.OrigemProblemaPadraoID, c.Nome AS CategoriaNome, c.Ordem AS CategoriaOrdem
     FROM tabAnaliseLabProblema p
     LEFT JOIN tabAnaliseLabProblemaCategoria c ON c.ID = p.CategoriaID
 """
@@ -111,6 +112,7 @@ def salvar_problema(problema_id: Optional[int], dados: dict[str, Any]) -> dict[s
         sanitize_html_snapshot((dados.get("descricao") or "").strip()) or None,
         sanitize_html_snapshot((dados.get("observacoes") or "").strip()) or None,
         (dados.get("nota_interna") or "").strip() or None,
+        1 if dados.get("resolucao_obrigatoria_padrao") else 0,
     )
     salvo: dict[str, int] = {}
 
@@ -121,8 +123,8 @@ def salvar_problema(problema_id: Optional[int], dados: dict[str, Any]) -> dict[s
                 raise ValueError("Categoria não encontrada.")
         if problema_id is None:
             cursor.execute(
-                "INSERT INTO tabAnaliseLabProblema (Titulo, CategoriaID, Descricao, Observacoes, NotaInterna) "
-                "VALUES (%s, %s, %s, %s, %s)",
+                "INSERT INTO tabAnaliseLabProblema (Titulo, CategoriaID, Descricao, Observacoes, NotaInterna, "
+                "ResolucaoObrigatoriaPadrao) VALUES (%s, %s, %s, %s, %s, %s)",
                 valores,
             )
             salvo["id"] = int(cursor.lastrowid)
@@ -132,7 +134,7 @@ def salvar_problema(problema_id: Optional[int], dados: dict[str, Any]) -> dict[s
                 raise LookupError("Problema não encontrado.")
             cursor.execute(
                 "UPDATE tabAnaliseLabProblema SET Titulo=%s, CategoriaID=%s, Descricao=%s, Observacoes=%s, "
-                "NotaInterna=%s WHERE ID=%s",
+                "NotaInterna=%s, ResolucaoObrigatoriaPadrao=%s WHERE ID=%s",
                 valores + (int(problema_id),),
             )
             salvo["id"] = int(problema_id)

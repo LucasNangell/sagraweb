@@ -1531,6 +1531,7 @@ class AnaliseLabBibliotecaProblemaIn(BaseModel):
     descricao: Optional[str] = None
     observacoes: Optional[str] = None
     nota_interna: Optional[str] = None
+    resolucao_obrigatoria_padrao: bool = False
     providencias: list[AnaliseLabBibliotecaProvidenciaIn] = Field(default_factory=list)
 
 

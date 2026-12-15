@@ -73,6 +73,19 @@ export async function fetchPapelariaOsContext(
   return apiFetch<PapelariaOsContext>(`/papelaria/os/${ano}/${nro}/contexto`);
 }
 
+/** Grava no cadastro do cliente da SP os campos editados (vazio volta ao automático). */
+export async function savePapelariaCadastroCliente(
+  ano: number,
+  nro: number,
+  campos: Record<string, string>,
+): Promise<{ cadastro_cliente: Record<string, string> }> {
+  return apiFetch(`/papelaria/os/${ano}/${nro}/cadastro-cliente`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ campos }),
+  });
+}
+
 export async function generatePapelariaPreview(
   _payload: PapelariaPreviewPayload,
 ): Promise<Blob> {

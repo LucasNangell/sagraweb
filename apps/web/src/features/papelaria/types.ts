@@ -236,6 +236,8 @@ export interface PapelariaOsContext {
   autoSelectedModel?: PapelariaCorelModelDetail | null;
   warnings: string[];
   cliente_alteracao?: PapelariaClienteAlteracao | null;
+  /** Correções do operador no cadastro do cliente (vencem os dados da Câmara). */
+  cadastro_cliente?: Record<string, string>;
   /** Modelo + composição da última prova (ou do job da alteração pendente). */
   ultima_prova?: PapelariaUltimaProva | null;
   prova_modo?: "prova_web" | "prova_email" | "prova_pdf";

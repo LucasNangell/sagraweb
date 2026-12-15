@@ -2188,6 +2188,12 @@ def build_os_context(ano: int, nro: int) -> dict[str, Any]:
         )
 
     prefill = build_prefill_corel(ano, nro, row=row)
+    # Correções do operador no cadastro do cliente vencem a OS e a Câmara
+    # (antes das fontes, para as derivadas usarem o valor corrigido).
+    from services import papelaria_cliente_cadastro_service as cadastro_svc
+
+    cadastro_cliente = cadastro_svc.carregar(cadastro_svc.chave_cliente(row))
+    prefill = {**prefill, **cadastro_cliente}
     # Variáveis universais: cada uma recebe o valor da fonte configurada.
     from services import papelaria_variaveis_service as variaveis_svc
 
@@ -2197,6 +2203,7 @@ def build_os_context(ano: int, nro: int) -> dict[str, Any]:
         prefill = variaveis_svc.aplicar_no_prefill(prefill, fontes_os)
     except Exception as exc:
         logger.warning("Preenchimento por variáveis falhou (%s/%s): %s", nro, ano, exc)
+    prefill = {**prefill, **cadastro_cliente}
     campos_produto, produto_valores = _campos_produto_da_ultima_prova(ano, nro)
     if produto_valores:
         prefill = {**prefill, **produto_valores}
@@ -2371,6 +2378,9 @@ def build_os_context(ano: int, nro: int) -> dict[str, Any]:
             "observ": _as_str(row.get("Observ")),
         },
         "prefill": prefill,
+        # O front reaplica por cima do enriquecimento da Câmara.
+        # Só o que a SP não mudou depois (última prova, pedido do cliente).
+        "cadastro_cliente": {k: v for k, v in cadastro_cliente.items() if prefill.get(k) == v},
         "modelos": modelos,
         "autoSelectedModelId": auto_id,
         "autoSelectedModel": auto_model,

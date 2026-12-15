@@ -228,6 +228,37 @@ def obter_contexto_os(
         raise HTTPException(500, "Erro ao carregar contexto da OS.")
 
 
+class PapelariaCadastroClientePayload(BaseModel):
+    campos: Dict[str, str] = Field(default_factory=dict)
+
+
+@router.put("/os/{ano}/{nro}/cadastro-cliente")
+def salvar_cadastro_cliente(
+    ano: int,
+    nro: int,
+    payload: PapelariaCadastroClientePayload,
+    session: SessionData = Depends(_require_papelaria_access),
+):
+    """Grava no cadastro do cliente da SP os campos editados pelo operador."""
+    _sp_livre(session, [(ano, nro)])
+    from services import papelaria_cliente_cadastro_service as cadastro_svc
+
+    rows = db.execute_query(
+        "SELECT Titular, NomeUsuario FROM tabProtocolos WHERE NroProtocolo = %(nro)s AND AnoProtocolo = %(ano)s",
+        {"nro": nro, "ano": ano},
+    )
+    if not rows:
+        raise HTTPException(404, "OS não encontrada.")
+    cliente = cadastro_svc.chave_cliente(rows[0])
+    if not cliente:
+        raise HTTPException(400, "A SP não tem cliente identificado.")
+    try:
+        return {"cadastro_cliente": cadastro_svc.salvar(cliente, payload.campos, str(session.ponto))}
+    except Exception as e:
+        logger.exception("Erro ao gravar cadastro do cliente %s/%s: %s", nro, ano, e)
+        raise HTTPException(500, "Erro ao gravar o cadastro do cliente.")
+
+
 @router.get("/admin/modelos")
 def listar_modelos_admin(
     _session: SessionData = Depends(_require_import_access),

@@ -88,6 +88,7 @@ import type {
 import type { ExtraEditorMeta } from "./PapelariaTextoEditor";
 
 import { PapelariaCamposCliente } from "./PapelariaCamposCliente";
+import { useCadastroClienteAutosave } from "../useCadastroClienteAutosave";
 import { PapelariaModelosLista, resumoListaModelos } from "./PapelariaModelosLista";
 import { PapelariaProofPanel } from "./PapelariaProofPanel";
 import { PapelariaSpPrimaryActions } from "./PapelariaSpPrimaryActions";
@@ -1115,7 +1116,10 @@ export function PapelariaCorelPanel({
     }
     const clienteCampos = camposClienteFormulario(contextQuery.data?.cliente_alteracao?.campos);
     setFieldValues((prev) =>
-      applyCamaraCorelEnrichment(prev, enrich, clienteCampos),
+      applyCamaraCorelEnrichment(prev, enrich, {
+        ...contextQuery.data?.cadastro_cliente,
+        ...clienteCampos,
+      }),
     );
     camaraEnrichApplied.current = true;
   }, [deputadoEnrichQuery.data, contextQuery.data?.cliente_alteracao?.campos]);
@@ -1184,7 +1188,12 @@ export function PapelariaCorelPanel({
           contextQuery.data?.variaveis_fonte,
         )
       : {};
-    setFieldValues(applyCamaraCorelEnrichment(base, enrich, clienteCampos));
+    setFieldValues(
+      applyCamaraCorelEnrichment(base, enrich, {
+        ...contextQuery.data?.cadastro_cliente,
+        ...clienteCampos,
+      }),
+    );
   };
 
   /** Prova aprovada pelo cliente: trabalho concluído, sem modelos nem prévia. */
@@ -1192,6 +1201,18 @@ export function PapelariaCorelPanel({
     () => provaAprovadaTravada(contextQuery.data?.prova_status, jobsQuery.data),
     [contextQuery.data?.prova_status, jobsQuery.data],
   );
+
+  const salvarNoCadastro = useCadastroClienteAutosave(
+    anoNum,
+    nroNum,
+    hasOs && contextReady && !bloqueado && !provaTravada,
+  );
+  /** Edição do operador: vai para o formulário e para o cadastro do cliente. */
+  const editarCampoCliente = (key: string, value: string) => {
+    setFieldValues((prev) => ({ ...prev, [key]: value }));
+    // Campos do produto são da SP, não do cliente.
+    if (!camposProduto?.campos.some((c) => c.key === key)) salvarNoCadastro(key, value);
+  };
 
   /** Alterações do cliente desde a última aprovação (badges no formulário e na prévia). */
   const clienteAlteracaoCiclo = provaTravada ? null : (contextQuery.data?.cliente_alteracao ?? null);
@@ -2565,9 +2586,7 @@ export function PapelariaCorelPanel({
                           values={fieldValues}
                           camposAlterados={camposAlteradosByKey}
                           readOnly={provaTravada}
-                          onChange={(key, value) =>
-                            setFieldValues((prev) => ({ ...prev, [key]: value }))
-                          }
+                          onChange={editarCampoCliente}
                           excludedFields={excludedFields}
                           onToggleExclude={(key) =>
                             setExcludedFields((prev) =>
@@ -2626,9 +2645,7 @@ export function PapelariaCorelPanel({
                     values={fieldValues}
                     camposAlterados={camposAlteradosByKey}
                     readOnly={provaTravada}
-                    onChange={(key, value) =>
-                      setFieldValues((prev) => ({ ...prev, [key]: value }))
-                    }
+                    onChange={editarCampoCliente}
                     excludedFields={excludedFields}
                     onToggleExclude={(key) =>
                       setExcludedFields((prev) =>
@@ -2707,9 +2724,7 @@ export function PapelariaCorelPanel({
             provaModo={contextQuery.data?.prova_modo}
             activeDynamicFields={activeDynamicFields}
             onActiveDynamicFieldsChange={setActiveDynamicFields}
-            onLivePreviewValueChange={(key, value) =>
-              setFieldValues((prev) => ({ ...prev, [key]: value }))
-            }
+            onLivePreviewValueChange={editarCampoCliente}
             onEditarTextoPrevia={handleEditarTextoPrevia}
             onRestaurarTextoPrevia={handleRestaurarTextoPrevia}
             onAgruparTextosPrevia={handleAgruparTextosPrevia}

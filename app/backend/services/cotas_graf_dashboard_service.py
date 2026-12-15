@@ -36,7 +36,6 @@ FAIXAS_USO = (
     ("75–100%", 75.0, 100.0),
     ("> 100% (saldo acumulado)", 100.0, None),
 )
-TOP_DEPUTADOS = 15
 TOP_ORGAOS = 15
 TOP_PRODUTOS = 12
 PRODUTO_SEM_NOME = "Não informado"
@@ -351,10 +350,11 @@ def montar_dashboard(
     def valor_dep(d: Dict[str, Any]) -> int:
         return _valor_tipo(d["consumo_os"], d["consumo_sp"], tipo)
 
-    ranking = sorted(deputados.values(), key=valor_dep, reverse=True)
+    # Mesma medida que o gráfico exibe (% da cota de OS, ou de SP quando filtrado).
+    ranking = sorted(deputados.values(), key=lambda d: (pct_dep(d), valor_dep(d)), reverse=True)
     top_deputados = [
         {k: d[k] for k in ("cod", "nome", "partido", "uf", "foto", "consumo_os", "consumo_sp", "pct_os", "pct_sp")}
-        for d in ranking[:TOP_DEPUTADOS]
+        for d in ranking
         if valor_dep(d) > 0
     ]
 

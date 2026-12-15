@@ -199,3 +199,12 @@ def test_ranking_traz_todos_os_deputados_que_usaram():
     top = _dashboard(clientes=clientes)["top_deputados"]
     assert len(top) == 30
     assert top[0]["cod"] == "Dep-30"
+
+
+def test_ranking_ordena_pelo_percentual_exibido_e_nao_pela_soma_os_sp():
+    clientes = [
+        _cli(2, "Dep-A", "Deputado", "DEP A", os_=500, sp=200),  # 50% OS, soma OS+SP maior
+        _cli(2, "Dep-B", "Deputado", "DEP B", os_=600),  # 60% OS
+    ]
+    top = _dashboard(clientes=clientes)["top_deputados"]
+    assert [d["cod"] for d in top] == ["Dep-B", "Dep-A"]

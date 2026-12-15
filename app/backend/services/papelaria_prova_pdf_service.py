@@ -1826,6 +1826,9 @@ def renderizar(
                         ax, ay, w_abs, h_abs, alinhar_abs, av_ui, largura_pg, altura_pg
                     )
                     lay["ancora"] = "topo"
+                    # A prévia recalcula x_pt/y_pt pela âncora que valeu aqui (não «topo»):
+                    # senão arrastar/setas num campo de base o mandam para o lado oposto.
+                    lay["align_v_abs"] = av_ui
                     lay["alinhar"] = alinhar_abs
                     lay["base_y"] = float(box_abs.y0) + tam_abs * 0.85
                     lay["caixa_x"] = (float(box_abs.x0), float(box_abs.x1))
@@ -1845,7 +1848,9 @@ def renderizar(
                             alinhar_vazio = "esquerda"
                         lay["regiao"]["align_h"] = alinhar_vazio
                         ancora_vazio = lay.get("ancora") or (lay.get("estilo") or {}).get("align_v") or "topo"
-                        if ancora_vazio in ("topo", "centro", "base"):
+                        if lay.get("align_v_abs"):
+                            lay["regiao"]["align_v"] = lay["align_v_abs"]
+                        elif ancora_vazio in ("topo", "centro", "base"):
                             lay["regiao"]["align_v"] = align_v_de_ancora(ancora_vazio)
                         else:
                             lay["regiao"]["align_v"] = align_v_de_ancora(
@@ -1902,7 +1907,7 @@ def renderizar(
                     lay["regiao"]["area"] = _area_relativa(area, largura_pg, altura_pg)
                     lay["regiao"]["tamanho_pt"] = float(tam)
                     lay["regiao"]["align_h"] = alinhar if alinhar in ("esquerda", "centro", "direita") else "esquerda"
-                    lay["regiao"]["align_v"] = align_v_de_ancora(ancora)
+                    lay["regiao"]["align_v"] = lay.get("align_v_abs") or align_v_de_ancora(ancora)
             ops.append("Q")
             if regioes is not None:
                 # Textos não editados (base da repetição): clicáveis, mas intactos.

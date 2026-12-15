@@ -1293,3 +1293,32 @@ def test_apagar_linha_encolhe_a_regiao_do_campo():
     altura = lambda a: a[3] - a[1]  # noqa: E731
     assert altura(uma) < altura(duas) * 0.7
     assert uma[2] - uma[0] < duas[2] - duas[0]
+
+
+def test_posicao_absoluta_regiao_informa_ancora_usada():
+    """Campo de base movido na prévia: a região diz «base», como o servidor aplica o y_pt.
+
+    Antes ela dizia «topo» e a prévia mandava o y do topo: setas/arraste levavam o
+    campo para o lado oposto.
+    """
+    from services import papelaria_prova_pdf_service as svc
+
+    pdf = _pdf_rodape()
+    campos = [_campo_rodape("Linha A")]
+    antes: list[dict] = []
+    svc.renderizar(pdf, campos, {}, regioes=antes)
+    r0 = antes[0]
+    assert r0["align_v"] == "base"
+    for passo in range(2):
+        x0, y0, x1, y1 = r0["area"]
+        pw, ph = r0["page_w"], r0["page_h"]
+        alvo_y1 = y1 + 10 / ph  # 10 pt para baixo
+        x_pt = (x0 + x1) / 2 * pw if r0["align_h"] == "centro" else x0 * pw
+        y_pt = alvo_y1 * ph if r0["align_v"] == "base" else (y0 + 10 / ph) * ph
+        estilos = {"1:RODAPELINHAUM": {"x_pt": x_pt, "y_pt": y_pt}}
+        depois: list[dict] = []
+        svc.renderizar(pdf, campos, {}, estilos=estilos, regioes=depois)
+        r1 = depois[0]
+        assert r1["align_v"] == "base", f"passo {passo}"
+        assert r1["area"][3] == pytest.approx(alvo_y1, abs=0.002), f"passo {passo}"
+        r0 = r1

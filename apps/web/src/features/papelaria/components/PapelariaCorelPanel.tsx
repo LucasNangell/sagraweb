@@ -1215,11 +1215,14 @@ export function PapelariaCorelPanel({
     hasOs && contextReady && !bloqueado && !provaTravada,
   );
   /** Edição do operador: vai para o formulário e para o cadastro do cliente. */
-  const editarCampoCliente = (key: string, value: string) => {
-    setFieldValues((prev) => ({ ...prev, [key]: value }));
-    // Campos do produto são da SP, não do cliente.
-    if (!camposProduto?.campos.some((c) => c.key === key)) salvarNoCadastro(key, value);
-  };
+  const editarCampoCliente = useCallback(
+    (key: string, value: string) => {
+      setFieldValues((prev) => ({ ...prev, [key]: value }));
+      // Campos do produto são da SP, não do cliente.
+      if (!camposProduto?.campos.some((c) => c.key === key)) salvarNoCadastro(key, value);
+    },
+    [camposProduto, salvarNoCadastro],
+  );
 
   /** Alterações do cliente desde a última aprovação (badges no formulário e na prévia). */
   const clienteAlteracaoCiclo = provaTravada ? null : (contextQuery.data?.cliente_alteracao ?? null);
@@ -1307,7 +1310,8 @@ export function PapelariaCorelPanel({
       setCamposExtras(e.extras);
       setCamposEstilo(e.estilo);
       setRedesEscolha(e.redes);
-      if (campos) setFieldValues((prev) => ({ ...prev, ...campos }));
+      // Desfazer um campo vindo da prévia também volta o cadastro do cliente.
+      for (const [k, v] of Object.entries(campos ?? {})) editarCampoCliente(k, v);
     },
     chave: `${anoNum}/${nroNum}/${selectedModelId ?? ""}/${usarRepeticao ? "r" : ""}`,
     ativo: hasOs && contextReady && !bloqueado && !provaTravada,
@@ -1616,7 +1620,8 @@ export function PapelariaCorelPanel({
         removerTextoEditado(regiao.chave);
         const novos = edicao.tipo === "variavel" ? { [edicao.chave]: edicao.valor } : edicao.valores;
         registrarHistorico(Object.keys(novos));
-        if (Object.keys(novos).length) setFieldValues((prev) => ({ ...prev, ...novos }));
+        // Mesmo caminho do formulário: atualiza o campo e o cadastro do cliente.
+        for (const [k, v] of Object.entries(novos)) editarCampoCliente(k, v);
         return;
       }
       setTextosEditados((prev) => ({
@@ -1624,7 +1629,7 @@ export function PapelariaCorelPanel({
         [regiao.chave]: edicao.tipo === "texto" ? edicao.texto : textoFinal,
       }));
     },
-    [camposEditaveisPrevia, removerTextoEditado, registrarHistorico],
+    [camposEditaveisPrevia, removerTextoEditado, registrarHistorico, editarCampoCliente],
   );
 
   // Agrupar/Delete gravam direto em `__textos` (sem passar por variável do formulário).

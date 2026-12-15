@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 import unicodedata
 from typing import List
 from unicodedata import normalize
@@ -40,6 +41,24 @@ def _set_aux_lookup_cache(response: Response) -> None:
     response.headers["Cache-Control"] = _AUX_LOOKUP_CACHE
 
 
+# DISTINCT em tabAndamento lê a tabela inteira (~1,5 s); a lista quase não muda.
+_DISTINCT_TTL_SEC = 300
+_distinct_cache: dict[str, tuple[float, list[str]]] = {}
+
+
+def _distinct_andamento(coluna: str) -> list[str]:
+    agora = time.monotonic()
+    hit = _distinct_cache.get(coluna)
+    if hit and agora - hit[0] < _DISTINCT_TTL_SEC:
+        return hit[1]
+    rows = db.execute_query(
+        f"SELECT DISTINCT {coluna} AS v FROM tabAndamento WHERE {coluna} IS NOT NULL ORDER BY {coluna}"
+    )
+    valores = [str(r.get("v") or "").strip() for r in rows if r.get("v")]
+    _distinct_cache[coluna] = (agora, valores)
+    return valores
+
+
 @router.get("/categorias", response_model=List[CategoriaRow])
 def get_categorias(response: Response) -> List[CategoriaRow]:
     from services.system_catalog_service import merge_catalog_labels
@@ -59,15 +78,7 @@ def get_situacoes(response: Response) -> List[SituacaoRow]:
     from services.system_catalog_service import merge_catalog_labels
 
     _set_aux_lookup_cache(response)
-    rows = db.execute_query(
-        """
-        SELECT DISTINCT SituacaoLink as Situacao
-        FROM tabAndamento
-        WHERE SituacaoLink IS NOT NULL
-        ORDER BY SituacaoLink
-        """
-    )
-    dynamic = [str(r.get("Situacao") or "").strip() for r in rows if r.get("Situacao")]
+    dynamic = _distinct_andamento("SituacaoLink")
     merged = merge_catalog_labels("situacao", dynamic)
     return [SituacaoRow(Situacao=label) for label in merged]
 
@@ -77,15 +88,7 @@ def get_setores(response: Response) -> List[SetorRow]:
     from services.system_catalog_service import merge_catalog_labels
 
     _set_aux_lookup_cache(response)
-    rows = db.execute_query(
-        """
-        SELECT DISTINCT SetorLink as Setor
-        FROM tabAndamento
-        WHERE SetorLink IS NOT NULL
-        ORDER BY SetorLink
-        """
-    )
-    dynamic = [str(r.get("Setor") or "").strip() for r in rows if r.get("Setor")]
+    dynamic = _distinct_andamento("SetorLink")
     merged = merge_catalog_labels("setor", dynamic)
     return [SetorRow(Setor=label) for label in merged]
 

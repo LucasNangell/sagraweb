@@ -314,6 +314,8 @@ export function PapelariaCorelPanel({
   const [mobilePanel, setMobilePanel] = useState<"form" | "preview">("form");
   const [viewMode, setViewMode] = useState<PapelariaViewMode>("previa");
   const viewModeInitialized = useRef(false);
+  /** Estado (não ref): o efeito da prova aprovada vê junto o `viewMode` da aba inicial. */
+  const [abaInicialDefinida, setAbaInicialDefinida] = useState(false);
 
   const contextQuery = useQuery({
     queryKey: queryKeys.papelaria.contexto(anoNum, nroNum),
@@ -1243,10 +1245,11 @@ export function PapelariaCorelPanel({
     [clienteAlteracaoCiclo],
   );
 
-  // Prova aprovada: a prévia não é mais exibida.
+  // Prova aprovada: a prévia não é mais exibida. Espera a aba inicial (que pode
+  // ser a imposição), senão a prova abre por um instante e baixa o PDF à toa.
   useEffect(() => {
-    if (provaTravada && viewMode === "previa") setViewMode("prova");
-  }, [provaTravada, viewMode]);
+    if (provaTravada && abaInicialDefinida && viewMode === "previa") setViewMode("prova");
+  }, [provaTravada, abaInicialDefinida, viewMode]);
 
   /** Campos exibidos: modelo (sem variáveis só dos objetos do produto) + campos do produto. */
   const extrasCamposKey = modelosExtrasQueries.map((q) => q.dataUpdatedAt).join("|");
@@ -2264,17 +2267,18 @@ export function PapelariaCorelPanel({
     );
     // Situação da SP decide: «Saída p/» (trabalho novo / alteração) → prévia;
     // demais → última prova. Trabalho em andamento abre o acompanhamento.
-    setViewMode(
-      resolverVisualizacaoInicial({
-        situacao: contextQuery.data?.andamento?.situacao,
-        faseProva: contextQuery.data?.prova_status?.phase,
-        hasProof: hasFolderProof || hasJobProof,
-        hasImposicao: hasImposicaoPdf,
-        waitingApogee,
-        jobEmAndamento,
-      }),
-    );
+    const inicial = resolverVisualizacaoInicial({
+      situacao: contextQuery.data?.andamento?.situacao,
+      faseProva: contextQuery.data?.prova_status?.phase,
+      hasProof: hasFolderProof || hasJobProof,
+      hasImposicao: hasImposicaoPdf,
+      waitingApogee,
+      jobEmAndamento,
+    });
+    setViewMode(inicial === "previa" && provaTravada ? "prova" : inicial);
+    setAbaInicialDefinida(true);
   }, [
+    provaTravada,
     hasOs,
     contextReady,
     proofFilesQuery.isFetched,

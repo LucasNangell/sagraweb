@@ -98,7 +98,7 @@ describe("CotasGrafDashboard", () => {
     expect(screen.getByText("415 de 513 deputados")).toBeInTheDocument();
     expect(screen.getByText("Projeção ao fim do semestre")).toBeInTheDocument();
     expect(screen.getByText(/67 esgotada/)).toBeInTheDocument();
-    expect(screen.getByText("Cota debitada da CGRAF")).toBeInTheDocument();
+    expect(screen.getByText("Consumo de cota CGRAF")).toBeInTheDocument();
     expect(screen.getByText(/26 acima da cota por saldo acumulado/)).toBeInTheDocument();
     expect(screen.getByText(/1\.158 OPs solicitadas pela Coord\. de Serviços Gráficos - DEAPA/)).toBeInTheDocument();
     expect(screen.getByText("Sem consumo de deputados no período.")).toBeInTheDocument();

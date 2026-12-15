@@ -529,7 +529,7 @@ export function CotasGrafDashboard() {
         />
         <Kpi
           icone={<Landmark className="size-4" />}
-          rotulo="Cota debitada da CGRAF"
+          rotulo="Consumo de cota CGRAF"
           valor={formatCompacto(kpis.consumo_cgraf_os + kpis.consumo_cgraf_sp)}
           detalhe={`${formatInteiro(kpis.qtd_cgraf)} OPs solicitadas pela Coord. de Serviços Gráficos - DEAPA`}
           delta={
@@ -596,7 +596,9 @@ export function CotasGrafDashboard() {
           )})`}
         >
           {data.top_deputados.length ? (
-            <CotasChart config={configs.topDeputados} height={Math.max(220, data.top_deputados.length * 26)} ariaLabel="Ranking de deputados por uso da cota" />
+            <div className="max-h-[420px] overflow-y-auto">
+              <CotasChart config={configs.topDeputados} height={Math.max(220, data.top_deputados.length * 26)} ariaLabel="Ranking de deputados por uso da cota" />
+            </div>
           ) : (
             <p className="p-8 text-center text-sm text-neutral-500">Sem consumo de deputados no período.</p>
           )}

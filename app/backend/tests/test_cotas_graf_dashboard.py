@@ -191,3 +191,11 @@ def test_cgraf_e_o_solicitante_deapa_e_nao_o_campo_debitar():
     assert svc._CGRAF_EXPR == "(TRIM(p.NomeUsuario) = 'Coord. de Serviços Gráficos - DEAPA')"
     assert "DebitarCGRAF" not in svc._SQL_CLIENTES + svc._SQL_DIARIO + svc._SQL_PRODUTOS
     assert f"NOT {svc._CGRAF_EXPR}" in svc._SQL_CLIENTES
+
+
+def test_ranking_traz_todos_os_deputados_que_usaram():
+    clientes = [_cli(2, f"Dep-{i}", "Deputado", f"DEP {i}", os_=10 + i) for i in range(1, 31)]
+    clientes.append(_cli(2, "Dep-0", "Deputado", "SEM USO"))
+    top = _dashboard(clientes=clientes)["top_deputados"]
+    assert len(top) == 30
+    assert top[0]["cod"] == "Dep-30"

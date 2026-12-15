@@ -70,11 +70,11 @@ function extrairArquivo(
   mensagem: string,
 ): string | null {
   const det = achado.detalhes;
-  if (typeof det?.arquivo === "string" && det.arquivo.trim()) {
-    return det.arquivo.trim();
+  if (typeof det?.["arquivo"] === "string" && det["arquivo"].trim()) {
+    return det["arquivo"].trim();
   }
   const match = mensagem.match(ARQUIVO_ENTRE_ASPAS);
-  return match ? match[1] : null;
+  return match?.[1] ?? null;
 }
 
 function extrairPagina(
@@ -82,11 +82,11 @@ function extrairPagina(
   mensagem: string,
 ): number | undefined {
   const det = achado.detalhes;
-  if (typeof det?.pagina === "number" && det.pagina > 0) {
-    return det.pagina;
+  if (typeof det?.["pagina"] === "number" && det["pagina"] > 0) {
+    return det["pagina"];
   }
   const match = mensagem.match(PAGINA_NA_MENSAGEM);
-  if (match) {
+  if (match?.[1]) {
     return Number.parseInt(match[1], 10);
   }
   return undefined;
@@ -123,13 +123,13 @@ function extrairPaginas(
   mensagem: string,
 ): number[] {
   const det = achado.detalhes;
-  if (Array.isArray(det?.paginas)) {
-    return det.paginas
+  if (Array.isArray(det?.["paginas"])) {
+    return det["paginas"]
       .map((n) => Number(n))
       .filter((n) => Number.isFinite(n) && n > 0);
   }
   const lista = mensagem.match(/nas páginas:\s*([\d,\s]+)/i);
-  if (lista) {
+  if (lista?.[1]) {
     return lista[1]
       .split(",")
       .map((s) => Number.parseInt(s.trim(), 10))
@@ -141,15 +141,15 @@ function extrairPaginas(
 
 function formatPaginas(paginas: number[]): string {
   const sorted = [...new Set(paginas)].sort((a, b) => a - b);
-  if (sorted.length === 0) return "";
-  if (sorted.length === 1) return `Pág. ${sorted[0]}`;
+  const [first, ...rest] = sorted;
+  if (first === undefined) return "";
+  if (rest.length === 0) return `Pág. ${first}`;
 
   const partes: string[] = [];
-  let inicio = sorted[0];
-  let anterior = sorted[0];
+  let inicio = first;
+  let anterior = first;
 
-  for (let i = 1; i <= sorted.length; i++) {
-    const atual = sorted[i];
+  for (const atual of rest) {
     if (atual === anterior + 1) {
       anterior = atual;
       continue;
@@ -158,6 +158,7 @@ function formatPaginas(paginas: number[]): string {
     inicio = atual;
     anterior = atual;
   }
+  partes.push(inicio === anterior ? `${inicio}` : `${inicio}–${anterior}`);
 
   return `Páginas ${partes.join(", ")}`;
 }

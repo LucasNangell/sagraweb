@@ -898,7 +898,7 @@ export function OsOrdersTable({
       th?.closest("tr")
         ?.querySelectorAll<HTMLElement>("th[data-column-id]")
         .forEach((cell) => {
-          const id = cell.dataset.columnId;
+          const id = cell.dataset["columnId"];
           const width = cell.getBoundingClientRect().width;
           if (isOsHomeTableColumnId(id) && width > 0) {
             rendered.set(id, width);

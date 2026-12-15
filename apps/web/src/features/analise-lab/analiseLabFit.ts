@@ -81,7 +81,7 @@ export function buildSpreadRows<T>(
   if (modo === "simples") {
     return pages.map((p) => [p]);
   }
-  const rows: T[][] = [[pages[0]]];
+  const rows: T[][] = [pages.slice(0, 1)];
   for (let i = 1; i < pages.length; i += 2) {
     const pair = pages.slice(i, i + 2);
     rows.push(pair);
@@ -94,7 +94,7 @@ export function findRowIndexForPage<T extends { page: number }>(
   pageNumber: number,
 ): number {
   for (let i = 0; i < rows.length; i += 1) {
-    if (rows[i].some((p) => p.page === pageNumber)) return i;
+    if (rows[i]?.some((p) => p.page === pageNumber)) return i;
   }
   return 0;
 }

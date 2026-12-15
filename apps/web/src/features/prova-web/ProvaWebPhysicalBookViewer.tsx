@@ -100,9 +100,10 @@ export function ProvaWebPhysicalBookViewer({
       }
       setIndex(safe);
       const spread = spreads[safe];
+      const firstInsertPage = spread?.type === "insert" ? spread.item.pages[0] : undefined;
       const first =
         spread?.type === "insert"
-          ? pagesByNumber.get(spread.item.pages[0])
+          ? firstInsertPage === undefined ? undefined : pagesByNumber.get(firstInsertPage)
           : spread?.pages[0];
       if (first) onPageChange?.(first.page);
     },
@@ -328,7 +329,8 @@ export function buildPhysicalSpreads(
     for (let i = 0; i < pending.length; i += 2) {
       const pages = pending.slice(i, i + 2);
       const first = pages[0];
-      const last = pages[pages.length - 1];
+      if (!first) continue;
+      const last = pages.at(-1) ?? first;
       const placement =
         pages.length === 1 && first.role === "cover-front"
           ? "right-cover"
@@ -515,12 +517,13 @@ function TurnLeaf({
   pageUrl: (page: ProvaWebPageMeta) => string;
   onDone: () => void;
 }) {
+  const firstInsertPage = turn.from.type === "insert" ? turn.from.item.pages[0] : undefined;
   const page =
     turn.from.type === "pages"
       ? turn.direction === "forward"
         ? turn.from.pages[turn.from.pages.length - 1]
         : turn.from.pages[0]
-      : pagesByNumber.get(turn.from.item.pages[0]);
+      : firstInsertPage === undefined ? undefined : pagesByNumber.get(firstInsertPage);
   if (!page) return null;
   const { width, height } = physicalPageSize(page);
   return (

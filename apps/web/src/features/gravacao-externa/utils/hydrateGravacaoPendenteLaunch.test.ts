@@ -23,16 +23,16 @@ describe("hydrateGravacaoPendenteLaunch", () => {
       maquina: "M1",
       quantidade: "4",
     });
-    expect(result.chapas[0].arquivos).toHaveLength(2);
-    expect(result.chapas[0].espelhosPdf).toHaveLength(1);
-    expect(result.chapas[0].espelhosPdf[0].nome).toBe("espelho-m1.pdf");
+    expect(result.chapas[0]!.arquivos).toHaveLength(2);
+    expect(result.chapas[0]!.espelhosPdf).toHaveLength(1);
+    expect(result.chapas[0]!.espelhosPdf[0]!.nome).toBe("espelho-m1.pdf");
     expect(result.chapas[1]).toMatchObject({
       maquina: "M2",
       quantidade: "1",
     });
-    expect(result.chapas[1].arquivos).toHaveLength(1);
-    expect(result.chapas[1].espelhosPdf).toHaveLength(1);
-    expect(result.chapas[1].espelhosPdf[0].nome).toBe("espelho-m2.pdf");
+    expect(result.chapas[1]!.arquivos).toHaveLength(1);
+    expect(result.chapas[1]!.espelhosPdf).toHaveLength(1);
+    expect(result.chapas[1]!.espelhosPdf[0]!.nome).toBe("espelho-m2.pdf");
   });
 
   it("anexa PDFs legados sem máquina à primeira linha", () => {
@@ -45,8 +45,8 @@ describe("hydrateGravacaoPendenteLaunch", () => {
     );
 
     expect(result.chapas).toHaveLength(1);
-    expect(result.chapas[0].espelhosPdf).toHaveLength(1);
-    expect(result.chapas[0].espelhosPdf[0].nome).toBe("espelho.pdf");
+    expect(result.chapas[0]!.espelhosPdf).toHaveLength(1);
+    expect(result.chapas[0]!.espelhosPdf[0]!.nome).toBe("espelho.pdf");
   });
 
   it("cria linha só com PDF quando máquina tem apenas espelho", () => {
@@ -56,17 +56,17 @@ describe("hydrateGravacaoPendenteLaunch", () => {
     );
 
     expect(result.chapas).toHaveLength(1);
-    expect(result.chapas[0].maquina).toBe("Gravadora");
-    expect(result.chapas[0].arquivos).toHaveLength(0);
-    expect(result.chapas[0].espelhosPdf).toHaveLength(1);
+    expect(result.chapas[0]!.maquina).toBe("Gravadora");
+    expect(result.chapas[0]!.arquivos).toHaveLength(0);
+    expect(result.chapas[0]!.espelhosPdf).toHaveLength(1);
   });
 
   it("cria linha vazia quando não há dados", () => {
     const result = hydrateGravacaoPendenteLaunch([], []);
     expect(result.chapas).toHaveLength(1);
-    expect(result.chapas[0].maquina).toBe("");
-    expect(result.chapas[0].arquivos).toHaveLength(0);
-    expect(result.chapas[0].espelhosPdf).toHaveLength(0);
+    expect(result.chapas[0]!.maquina).toBe("");
+    expect(result.chapas[0]!.arquivos).toHaveLength(0);
+    expect(result.chapas[0]!.espelhosPdf).toHaveLength(0);
   });
 
   it("deriva quantidade pelo nº de TIFs quando chapas não informadas", () => {
@@ -78,7 +78,7 @@ describe("hydrateGravacaoPendenteLaunch", () => {
       [],
     );
     expect(result.chapas).toHaveLength(1);
-    expect(result.chapas[0].maquina).toBe("Gravadora");
-    expect(result.chapas[0].quantidade).toBe("2");
+    expect(result.chapas[0]!.maquina).toBe("Gravadora");
+    expect(result.chapas[0]!.quantidade).toBe("2");
   });
 });

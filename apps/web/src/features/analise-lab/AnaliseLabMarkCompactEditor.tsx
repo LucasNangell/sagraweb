@@ -8,19 +8,17 @@ import type {
   UpdateAnaliseLabMarkPayload,
 } from "@/api/analiseLab";
 
+import { AnaliseLabColorSwatches } from "./AnaliseLabColorSwatches";
 import {
   EDGE_OPTIONS,
   EDGE_OPTIONS_SANGRIA,
   labelEdge,
   labelTipo,
 } from "./analiseLabLabels";
-import { markCorToHex, nearestMarkCor } from "./analiseLabMarkColor";
 import { parsePageSpec, validatePageSpec } from "./analiseLabPageSpec";
 
 const inputClass =
   "h-7 rounded border border-sagra-border bg-white px-1.5 text-xs";
-const colorSwatchClass =
-  "h-7 w-7 cursor-pointer rounded border border-sagra-border bg-white p-0.5";
 
 interface AnaliseLabMarkCompactEditorProps {
   mark: AnaliseLabMark;
@@ -50,7 +48,7 @@ function buildPayload(args: {
   cor: AnaliseLabMarkCor;
   rotulo: string;
   espelhar: boolean;
-  geom: Record<string, number | string>;
+  geom: Record<string, number | string | number[][]>;
 }): UpdateAnaliseLabMarkPayload | null {
   const {
     mark,
@@ -129,7 +127,7 @@ export function AnaliseLabMarkCompactEditor({
   const [cor, setCor] = useState(mark.cor as AnaliseLabMarkCor);
   const [rotulo, setRotulo] = useState(mark.rotulo || "");
   const [espelhar, setEspelhar] = useState(Boolean(mark.espelhar));
-  const [geom, setGeom] = useState<Record<string, number | string>>({
+  const [geom, setGeom] = useState<Record<string, number | string | number[][]>>({
     ...mark.geometria,
   });
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -179,7 +177,7 @@ export function AnaliseLabMarkCompactEditor({
       cor: AnaliseLabMarkCor;
       rotulo: string;
       espelhar: boolean;
-      geom: Record<string, number | string>;
+      geom: Record<string, number | string | number[][]>;
     }> = {},
   ) => {
     const payload = buildPayload({
@@ -244,7 +242,7 @@ export function AnaliseLabMarkCompactEditor({
             <label className="flex items-center gap-1 text-xs text-neutral-600">
               Borda
               <select
-                value={String(geom.edge || "top")}
+                value={String(geom["edge"] || "top")}
                 disabled={busy}
                 onChange={(e) =>
                   setGeom((g) => ({
@@ -269,7 +267,7 @@ export function AnaliseLabMarkCompactEditor({
                   min={0}
                   step={0.5}
                   disabled={busy}
-                  value={Number(geom.offsetMm) || 0}
+                  value={Number(geom["offsetMm"]) || 0}
                   onChange={(e) =>
                     setNum("offsetMm", Number(e.target.value) || 0)
                   }
@@ -285,7 +283,7 @@ export function AnaliseLabMarkCompactEditor({
                     min={0}
                     step={0.5}
                     disabled={busy}
-                    value={Number(geom.fromMm) || 0}
+                    value={Number(geom["fromMm"]) || 0}
                     onChange={(e) =>
                       setNum("fromMm", Number(e.target.value) || 0)
                     }
@@ -299,7 +297,7 @@ export function AnaliseLabMarkCompactEditor({
                     min={0}
                     step={0.5}
                     disabled={busy}
-                    value={Number(geom.toMm) || 0}
+                    value={Number(geom["toMm"]) || 0}
                     onChange={(e) =>
                       setNum("toMm", Number(e.target.value) || 0)
                     }
@@ -316,7 +314,7 @@ export function AnaliseLabMarkCompactEditor({
             <label className="flex items-center gap-1 text-xs text-neutral-600">
               Borda
               <select
-                value={String(geom.edge || "left")}
+                value={String(geom["edge"] || "left")}
                 disabled={busy}
                 onChange={(e) =>
                   setGeom((g) => ({
@@ -341,7 +339,7 @@ export function AnaliseLabMarkCompactEditor({
                 max={50}
                 step={0.5}
                 disabled={busy}
-                value={Math.abs(Number(geom.fromMm) || 0)}
+                value={Math.abs(Number(geom["fromMm"]) || 0)}
                 onChange={(e) => {
                   const depth = Math.max(0.5, Number(e.target.value) || 5);
                   setGeom((g) => ({ ...g, fromMm: -depth, toMm: 0 }));
@@ -356,7 +354,7 @@ export function AnaliseLabMarkCompactEditor({
           <label className="flex items-center gap-1 text-xs text-neutral-600">
             Espessura
             <select
-              value={Number(geom.espessura) || 2}
+              value={Number(geom["espessura"]) || 2}
               disabled={busy}
               onChange={(e) =>
                 setNum("espessura", Number(e.target.value) || 2)
@@ -375,7 +373,7 @@ export function AnaliseLabMarkCompactEditor({
             <label className="flex items-center gap-1 text-xs text-neutral-600">
               Texto
               <input
-                value={String(geom.texto || "")}
+                value={String(geom["texto"] || "")}
                 disabled={busy}
                 maxLength={200}
                 onChange={(e) =>
@@ -391,7 +389,7 @@ export function AnaliseLabMarkCompactEditor({
                 min={6}
                 max={72}
                 disabled={busy}
-                value={Number(geom.tamanhoPt) || 12}
+                value={Number(geom["tamanhoPt"]) || 12}
                 onChange={(e) =>
                   setNum("tamanhoPt", Number(e.target.value) || 12)
                 }
@@ -409,7 +407,7 @@ export function AnaliseLabMarkCompactEditor({
               min={1}
               max={50}
               disabled={busy}
-              value={Number(geom.stepMm) || 10}
+              value={Number(geom["stepMm"]) || 10}
               onChange={(e) => setNum("stepMm", Number(e.target.value) || 10)}
               className={`${inputClass} w-12`}
             />
@@ -454,15 +452,7 @@ export function AnaliseLabMarkCompactEditor({
           </label>
         ) : null}
 
-        <input
-          type="color"
-          value={markCorToHex(cor)}
-          disabled={busy}
-          title="Cor"
-          aria-label="Cor da marca"
-          className={colorSwatchClass}
-          onChange={(e) => setCor(nearestMarkCor(e.target.value))}
-        />
+        <AnaliseLabColorSwatches value={cor} onChange={setCor} disabled={busy} />
 
         <label className="flex items-center gap-1 text-xs text-neutral-600">
           Rótulo

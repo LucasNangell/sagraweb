@@ -71,7 +71,7 @@ function NavItemContent({
 export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const { isReady, navItems, can } = useAccessControl();
   const selectedOs = useOsSelectionStore((s) => s.selected);
-  const pathname = useRouterState((s) => s.location.pathname);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const openLombadaModal = useLombadaUiStore((s) => s.openModal);
   const navRef = useRef<HTMLElement>(null);
   const linkRefs = useRef<Map<string, HTMLElement>>(new Map());

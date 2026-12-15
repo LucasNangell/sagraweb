@@ -288,17 +288,17 @@ export async function createGraphBoxScene(
   const netW = boxMockup.netWidthMm || 100;
   const netH = boxMockup.netHeightMm || 100;
   const cut = boxMockup.cutBboxMm ?? {};
-  const cutX0 = Number(cut.x0Mm ?? 0);
-  const cutY0 = Number(cut.y0Mm ?? 0);
+  const cutX0 = Number(cut["x0Mm"] ?? 0);
+  const cutY0 = Number(cut["y0Mm"] ?? 0);
   const frame: NetFrame = { cx: netW / 2 + cutX0, cy: netH / 2 + cutY0 };
   // Prefer cut bbox center when available
-  if (cut.x0Mm != null && cut.x1Mm != null) {
-    frame.cx = (Number(cut.x0Mm) + Number(cut.x1Mm)) / 2;
+  if (cut["x0Mm"] != null && cut["x1Mm"] != null) {
+    frame.cx = (Number(cut["x0Mm"]) + Number(cut["x1Mm"])) / 2;
   } else {
     frame.cx = cutX0 + netW / 2;
   }
-  if (cut.y0Mm != null && cut.y1Mm != null) {
-    frame.cy = (Number(cut.y0Mm) + Number(cut.y1Mm)) / 2;
+  if (cut["y0Mm"] != null && cut["y1Mm"] != null) {
+    frame.cy = (Number(cut["y0Mm"]) + Number(cut["y1Mm"])) / 2;
   } else {
     frame.cy = cutY0 + netH / 2;
   }

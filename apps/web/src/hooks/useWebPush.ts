@@ -144,13 +144,13 @@ async function trySubscribePush(): Promise<{
       }));
 
     const json = subscription.toJSON();
-    if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+    if (!json.endpoint || !json.keys?.["p256dh"] || !json.keys?.["auth"]) {
       throw new Error("Subscription push inválida.");
     }
 
     await registerPushSubscription({
       endpoint: json.endpoint,
-      keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+      keys: { p256dh: json.keys["p256dh"], auth: json.keys["auth"] },
       user_agent: navigator.userAgent,
     });
     return { status: "ok" };

@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { OBB } from "three/examples/jsm/math/OBB.js";
 
-import type { PanelMatrixMap } from "./foldKinematics";
 import {
   evaluateFoldState,
   type PanelMatrixMap,

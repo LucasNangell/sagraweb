@@ -252,7 +252,7 @@ export function OsNotificationHandler() {
       }
     },
     onMessage: (data) => {
-      if (data.type !== "notification_new") {
+      if (!ponto || data.type !== "notification_new") {
         return;
       }
       if (!isNotificationForUser(data, ponto)) {

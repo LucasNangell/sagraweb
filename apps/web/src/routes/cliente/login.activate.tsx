@@ -16,7 +16,7 @@ import {
 
 export const Route = createFileRoute("/cliente/login/activate")({
   validateSearch: (search: Record<string, unknown>) => ({
-    token: typeof search.token === "string" ? search.token : "",
+    token: typeof search["token"] === "string" ? search["token"] : "",
   }),
   component: ClienteActivatePage,
 });

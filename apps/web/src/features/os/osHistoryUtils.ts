@@ -72,10 +72,11 @@ export function pickLatestHistoryRow(
   if (!rows.length) {
     return undefined;
   }
-  let latest = rows[0];
+  const [first, ...rest] = rows;
+  if (!first) return null;
+  let latest = first;
   let latestTime = latest.Data ? Date.parse(latest.Data) : Number.NEGATIVE_INFINITY;
-  for (let i = 1; i < rows.length; i += 1) {
-    const row = rows[i];
+  for (const row of rest) {
     const time = row.Data ? Date.parse(row.Data) : Number.NEGATIVE_INFINITY;
     if (time >= latestTime) {
       latest = row;

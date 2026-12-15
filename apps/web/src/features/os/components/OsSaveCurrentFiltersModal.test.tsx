@@ -69,7 +69,7 @@ describe("OsSaveCurrentFiltersModal", () => {
     await waitFor(() => {
       expect(createSavedFilter).toHaveBeenCalledTimes(1);
     });
-    expect(createSavedFilter.mock.calls[0][0]).toEqual({
+    expect(createSavedFilter.mock.calls[0]![0]).toEqual({
       usuario: "Ana",
       ponto: "1234",
       nome: "Produção Arte",

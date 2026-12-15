@@ -44,7 +44,7 @@ export function resolveFormatoDimensions(
   }
 
   const match = text.match(DIM_PATTERN);
-  if (match) {
+  if (match?.[1] && match[2]) {
     const altura = parseFloat(match[1].replace(",", "."));
     const largura = parseFloat(match[2].replace(",", "."));
     if (altura > 0 && largura > 0) {
@@ -53,12 +53,12 @@ export function resolveFormatoDimensions(
   }
 
   if (/\bA4\s+PAISAGEM\b/i.test(text)) {
-    return ISO_FORMATOS_MM["A4 PAISAGEM"];
+    return ISO_FORMATOS_MM["A4 PAISAGEM"] ?? null;
   }
 
   for (const iso of ISO_SUFFIX_ORDER) {
     if (new RegExp(`\\b${iso}\\b`, "i").test(text)) {
-      return ISO_FORMATOS_MM[iso];
+      return ISO_FORMATOS_MM[iso] ?? null;
     }
   }
 

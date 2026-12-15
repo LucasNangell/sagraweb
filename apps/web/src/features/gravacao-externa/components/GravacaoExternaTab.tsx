@@ -288,7 +288,7 @@ export function GravacaoExternaTab() {
   const removerAguardandoMutation = useRemoverOsAguardandoEntregaMutation();
   const removerMutation = isAguardando ? removerAguardandoMutation : removerPendenteMutation;
 
-  const { toast, clearToast } = useGravacaoExternaRealtime(
+  const { toast: realtimeToast, clearToast } = useGravacaoExternaRealtime(
     selected?.ano ?? null,
     selected?.nr_os ?? null,
     Boolean(ponto) && !isAguardando,
@@ -980,7 +980,7 @@ export function GravacaoExternaTab() {
         onClose={() => setDownloadsPendentes(null)}
       />
 
-      <GravacaoRealtimeToast message={toast} onClear={clearToast} />
+      <GravacaoRealtimeToast message={realtimeToast} onClear={clearToast} />
     </>
   );
 }

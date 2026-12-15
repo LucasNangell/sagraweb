@@ -128,7 +128,7 @@ describe("hidratarCampos", () => {
     });
     const { mapa, orfaos } = hidratarCampos(data);
     expect(orfaos).toHaveLength(1);
-    expect(orfaos[0].marcador).toBe("ANTIGO");
+    expect(orfaos[0]!.marcador).toBe("ANTIGO");
     expect(mapa["1|ANTIGO"].template).toBe("{partido}");
     expect(mapa[chaveTexto(texto("NOVO"))].template).toBe("");
   });

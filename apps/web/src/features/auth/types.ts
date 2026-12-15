@@ -233,4 +233,5 @@ export interface SessionMeResponse {
   auth_mode?: string;
   setor?: string | null;
   fornecedor?: boolean;
+  ip_matches?: boolean;
 }

@@ -41,7 +41,7 @@ export function resolveSagraApiPrefix(): string {
     }
   }
 
-  const explicit = import.meta.env.VITE_API_PREFIX?.trim();
+  const explicit = import.meta.env["VITE_API_PREFIX"]?.trim();
   if (explicit) {
     return explicit.replace(/\/$/, "");
   }
@@ -134,13 +134,14 @@ function serverErrorMessage(status: number): string {
 
 /** Erro amigável a partir de uma resposta HTTP não-OK. */
 function buildHttpError(status: number, text: string): ApiRequestError {
-  let data: {
+  type ErrorBody = {
     detail?: string | ApiErrorDetail;
     message?: string;
     code?: string;
-  } | null = null;
+  };
+  let data: ErrorBody | null;
   try {
-    data = JSON.parse(text) as typeof data;
+    data = JSON.parse(text) as ErrorBody | null;
   } catch {
     data = null;
   }
@@ -257,7 +258,7 @@ export async function apiFetch<T>(
   const retryDelays = isIdempotentRequest(init) ? idempotentRetryDelaysMs : [];
   let res!: Response;
   for (let attempt = 0; ; attempt += 1) {
-    const canRetry = attempt < retryDelays.length;
+    const retryDelay = retryDelays[attempt];
     try {
       const { headers: initHeaders, ...restInit } = init ?? {};
       res = await fetch(url, {
@@ -273,15 +274,15 @@ export async function apiFetch<T>(
       if (err instanceof DOMException && err.name === "AbortError") {
         throw err;
       }
-      if (!canRetry) {
+      if (retryDelay === undefined) {
         throw createApiError(NETWORK_ERROR_MESSAGE, 0, { code: NETWORK_ERROR_CODE });
       }
-      await waitBeforeRetry(retryDelays[attempt], init?.signal);
+      await waitBeforeRetry(retryDelay, init?.signal);
       continue;
     }
-    if (canRetry && isRetriableGatewayStatus(res.status)) {
+    if (retryDelay !== undefined && isRetriableGatewayStatus(res.status)) {
       await res.text().catch(() => "");
-      await waitBeforeRetry(retryDelays[attempt], init?.signal);
+      await waitBeforeRetry(retryDelay, init?.signal);
       continue;
     }
     break;

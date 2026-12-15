@@ -8,9 +8,9 @@ export type MergeThreadResult = "appended" | "duplicate" | "cache_miss";
 export function normalizeSupportThreadMessage(
   raw: SupportThreadMessage | Record<string, unknown>,
 ): SupportThreadMessage | null {
-  const id = raw.Id ?? (raw as Record<string, unknown>).id;
-  const ticketId = raw.TicketId ?? (raw as Record<string, unknown>).ticketId;
-  const mensagem = raw.Mensagem ?? (raw as Record<string, unknown>).mensagem;
+  const id = raw.Id ?? (raw as Record<string, unknown>)["id"];
+  const ticketId = raw.TicketId ?? (raw as Record<string, unknown>)["ticketId"];
+  const mensagem = raw.Mensagem ?? (raw as Record<string, unknown>)["mensagem"];
   if (id == null || ticketId == null || mensagem == null) {
     return null;
   }
@@ -18,17 +18,17 @@ export function normalizeSupportThreadMessage(
     Id: Number(id),
     TicketId: Number(ticketId),
     AutorTipo: (raw.AutorTipo ??
-      (raw as Record<string, unknown>).autorTipo ??
+      (raw as Record<string, unknown>)["autorTipo"] ??
       "admin") as SupportThreadMessage["AutorTipo"],
     AutorPonto: (raw.AutorPonto ??
-      (raw as Record<string, unknown>).autorPonto ??
+      (raw as Record<string, unknown>)["autorPonto"] ??
       null) as string | null,
     AutorNome: (raw.AutorNome ??
-      (raw as Record<string, unknown>).autorNome ??
+      (raw as Record<string, unknown>)["autorNome"] ??
       null) as string | null,
     Mensagem: String(mensagem),
     DataCriacao: (raw.DataCriacao ??
-      (raw as Record<string, unknown>).dataCriacao ??
+      (raw as Record<string, unknown>)["dataCriacao"] ??
       null) as string | null,
   };
 }

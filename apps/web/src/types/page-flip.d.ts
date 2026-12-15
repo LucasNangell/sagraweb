@@ -43,6 +43,7 @@ declare module "page-flip" {
     getPageCount(): number;
     getCurrentPageIndex(): number;
     getOrientation(): "portrait" | "landscape";
+    getSettings(): FlipSettings;
     getBoundsRect(): { width: number; height: number };
     update(): void;
     destroy(): void;

@@ -31,12 +31,12 @@ const warning = "Novo arquivo detectado, requer nova análise.";
 describe("avisos de nova análise na lista de arquivos", () => {
   it("destaca apenas o novo PDF do componente que estava sem problemas, até a nova conclusão", () => {
     const firstReview = buildFileReview(
-      versions[0].path,
+      versions[0]!.path,
       classifyVersionPdfFiles(v1, { produto: "Livro" }),
       [problem],
     )!;
     const secondReview = buildFileReview(
-      versions[1].path,
+      versions[1]!.path,
       classifyVersionPdfFiles(v2, { produto: "Livro" }),
       [{ ...problem, versaoOrigem: "v2" }],
     )!;

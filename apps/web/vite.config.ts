@@ -85,7 +85,7 @@ function proxyWithClientIp(target: string) {
               ") — confira a janela SAGRA-API",
             );
           }
-          if (res && !res.headersSent && typeof res.writeHead === "function") {
+          if (res && !res.headersSent && typeof res.writeHead === "function" && typeof res.end === "function") {
             res.writeHead(502, { "Content-Type": "application/json" });
             res.end(
               JSON.stringify({
@@ -142,7 +142,7 @@ export default defineConfig(({ mode }) => {
     ...loadEnv(mode, repoRoot, ""),
     ...loadEnv(mode, path.join(repoRoot, "config"), ""),
   };
-  const apiPort = Number(env.PORT || env.VITE_API_PORT || 8001);
+  const apiPort = Number(env["PORT"] || env["VITE_API_PORT"] || 8001);
   const apiTarget = `http://127.0.0.1:${apiPort}`;
   const sagraBuildId = createSagraBuildId();
   const sagraVersion = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8")).version as string;

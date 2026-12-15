@@ -77,7 +77,8 @@ export function seedLabFontes(
 ): AnaliseLabFonte[] {
   if (!files.length) return [];
   if (modo === "unico") {
-    return [{ path: files[0].path, componente: "Arq. Único", ordem: 0 }];
+    const first = files[0];
+    return first ? [{ path: first.path, componente: "Arq. Único", ordem: 0 }] : [];
   }
 
   const fontes: AnaliseLabFonte[] = [];
@@ -144,6 +145,7 @@ export function moveFonte(
   if (index < 0 || nextIndex < 0 || nextIndex >= slot.length) return fontes;
   const swapped = slot.slice();
   const [item] = swapped.splice(index, 1);
+  if (!item) return fontes;
   swapped.splice(nextIndex, 0, item);
   const others = fontes.filter((f) => f.componente !== target.componente);
   return [

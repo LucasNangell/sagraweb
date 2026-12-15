@@ -342,7 +342,7 @@ export async function runPreAnaliseAll(
   };
 
   const onStream = (event: PreAnaliseStreamEvent) => {
-    const timing = timingFieldsFromEvent(event);
+    const timing = timingFieldsFromEvent(event.type === "error" ? {} : event);
     if (event.type === "heartbeat") {
       applyTiming({
         phase: "running",

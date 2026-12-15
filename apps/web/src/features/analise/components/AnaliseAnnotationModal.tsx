@@ -164,7 +164,7 @@ function hitTestStroke(x: number, y: number, stroke: Stroke, ctx: CanvasRenderin
     for (let i = 0; i < stroke.points.length - 1; i++) {
       const a = stroke.points[i];
       const b = stroke.points[i + 1];
-      if (distToSegment(x, y, a.x, a.y, b.x, b.y) <= HIT_PADDING + stroke.width / 2) {
+      if (a && b && distToSegment(x, y, a.x, a.y, b.x, b.y) <= HIT_PADDING + stroke.width / 2) {
         return true;
       }
     }
@@ -325,12 +325,14 @@ export function AnaliseAnnotationModal({
       } else if (s.kind === "arrow") {
         drawArrowShape(ctx, s.x1, s.y1, s.x2, s.y2, s.color, s.width);
       } else if (s.kind === "free" && s.points.length > 1) {
+        const [first, ...rest] = s.points;
+        if (!first) continue;
         ctx.strokeStyle = s.color;
         ctx.lineWidth = s.width;
         ctx.beginPath();
-        ctx.moveTo(s.points[0].x, s.points[0].y);
-        for (let i = 1; i < s.points.length; i++) {
-          ctx.lineTo(s.points[i].x, s.points[i].y);
+        ctx.moveTo(first.x, first.y);
+        for (const point of rest) {
+          ctx.lineTo(point.x, point.y);
         }
         ctx.stroke();
       } else if (s.kind === "text") {
@@ -412,7 +414,6 @@ export function AnaliseAnnotationModal({
         await page.render({
           canvasContext: tempCtx,
           viewport,
-          canvas: tempCanvas,
           intent: "display",
         }).promise;
         if (cancelled) return;
@@ -564,8 +565,9 @@ export function AnaliseAnnotationModal({
     const ctx = drawRef.current?.getContext("2d");
     if (!ctx) return null;
     for (let i = strokesRef.current.length - 1; i >= 0; i--) {
-      if (hitTestStroke(x, y, strokesRef.current[i], ctx)) {
-        return strokesRef.current[i].id;
+      const stroke = strokesRef.current[i];
+      if (stroke && hitTestStroke(x, y, stroke, ctx)) {
+        return stroke.id;
       }
     }
     return null;
@@ -652,13 +654,13 @@ export function AnaliseAnnotationModal({
       const ctx = canvas?.getContext("2d");
       if (!ctx || !canvas) return;
       redraw();
-      const pts = freePointsRef.current;
-      if (pts.length < 2) return;
+      const [first, ...rest] = freePointsRef.current;
+      if (!first || !rest.length) return;
       ctx.strokeStyle = color;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.moveTo(first.x, first.y);
+      for (const point of rest) ctx.lineTo(point.x, point.y);
       ctx.stroke();
     } else if (tool === "rect") {
       redraw();

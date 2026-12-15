@@ -14,15 +14,15 @@ export const Route = createFileRoute(
   "/_authenticated/os/$ano/$id/comparar-versoes",
 )({
   validateSearch: (search: Record<string, unknown>): CompararVersoesSearch => {
-    const autoRaw = search.auto;
+    const autoRaw = search["auto"];
     const auto =
       autoRaw === true ||
       autoRaw === 1 ||
       autoRaw === "1" ||
       autoRaw === "true";
     return {
-      previous: searchParamAsString(search.previous) || undefined,
-      current: searchParamAsString(search.current) || undefined,
+      previous: searchParamAsString(search["previous"]) || undefined,
+      current: searchParamAsString(search["current"]) || undefined,
       auto: auto || undefined,
     };
   },

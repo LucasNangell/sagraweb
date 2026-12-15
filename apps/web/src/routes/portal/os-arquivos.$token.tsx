@@ -4,8 +4,8 @@ import { PortalOsArquivosPage } from "@/features/portal/PortalOsArquivosPage";
 
 export const Route = createFileRoute("/portal/os-arquivos/$token")({
   validateSearch: (search: Record<string, unknown>) => ({
-    os: Number(search.os) || 0,
-    ano: Number(search.ano) || 0,
+    os: Number(search["os"]) || 0,
+    ano: Number(search["ano"]) || 0,
   }),
   component: PortalOsArquivosRoute,
 });

@@ -9,22 +9,20 @@ import {
   sangriaSvgRect,
   type MarkCropFrame,
 } from "./analiseLabGeometry";
+import { MARK_HALO, MARK_HALO_FILTER, markCorToHex } from "./analiseLabMarkColor";
 import { isMarkVisibleOnPage } from "./analiseLabPageSpec";
 
-const COLOR_MAP: Record<string, string> = {
-  red: "#dc2626",
-  orange: "#ea580c",
-  yellow: "#ca8a04",
-  green: "#16a34a",
-  blue: "#2563eb",
-  purple: "#9333ea",
-  black: "#111827",
-  white: "#f8fafc",
-};
+const stroke = markCorToHex;
 
-function stroke(cor: string): string {
-  return COLOR_MAP[cor] || COLOR_MAP.red;
-}
+/** Rótulo neon com contorno escuro: legível sobre qualquer arte. */
+const LABEL = {
+  fontSize: 12,
+  fontWeight: 600,
+  stroke: MARK_HALO,
+  strokeWidth: 3,
+  strokeLinejoin: "round",
+  paintOrder: "stroke",
+} as const;
 
 const SIDE_EDGES = ["top", "right", "bottom", "left"] as const;
 
@@ -89,7 +87,7 @@ function drawOffset(
           x={Math.min(x1, x2) + 4}
           y={Math.min(y1, y2) + 14}
           fill={color}
-          fontSize={11}
+          {...LABEL}
         >
           {rotulo}
         </text>
@@ -136,7 +134,7 @@ function drawFaixa(
       width={Math.max(1, w)}
       height={Math.max(1, h)}
       fill={color}
-      fillOpacity={selected ? 0.28 : 0.18}
+      fillOpacity={selected ? 0.36 : 0.26}
       stroke={color}
       strokeWidth={selected ? 2 : 1}
     />
@@ -176,7 +174,7 @@ function drawSangria(
       width={r.width}
       height={r.height}
       fill={color}
-      fillOpacity={selected ? 0.32 : 0.22}
+      fillOpacity={selected ? 0.4 : 0.3}
       stroke={color}
       strokeWidth={selected ? 2 : 1}
     />
@@ -213,6 +211,7 @@ export function AnaliseLabMarksLayer({
       className="pointer-events-none absolute overflow-visible"
       style={{
         overflow: "visible",
+        filter: MARK_HALO_FILTER,
         left: -bleedX,
         top: -bleedY,
         width: displayWidth + bleedX * 2,
@@ -300,7 +299,7 @@ export function AnaliseLabMarksLayer({
                     width={rect.width}
                     height={rect.height}
                     fill={color}
-                    fillOpacity={selected ? 0.32 : 0.22}
+                    fillOpacity={selected ? 0.4 : 0.3}
                     stroke={color}
                     strokeWidth={selected ? 2 : 1}
                   />
@@ -310,7 +309,7 @@ export function AnaliseLabMarksLayer({
                     x={2}
                     y={-Math.abs(from) * sy - 3}
                     fill={color}
-                    fontSize={11}
+                    {...LABEL}
                   >
                     {mark.rotulo}
                   </text>
@@ -350,7 +349,7 @@ export function AnaliseLabMarksLayer({
                   x={r.x + 2}
                   y={r.y + 12}
                   fill={color}
-                  fontSize={11}
+                  {...LABEL}
                 >
                   {mark.rotulo}
                 </text>
@@ -375,7 +374,7 @@ export function AnaliseLabMarksLayer({
                 strokeWidth={selected ? 2.5 : 1.5}
               />
               {mark.rotulo ? (
-                <text x={x + 2} y={y - 4} fill={color} fontSize={11}>
+                <text x={x + 2} y={y - 4} fill={color} {...LABEL}>
                   {mark.rotulo}
                 </text>
               ) : null}
@@ -394,7 +393,7 @@ export function AnaliseLabMarksLayer({
                 fill={color}
               />
               {mark.rotulo ? (
-                <text x={x + 6} y={y - 6} fill={color} fontSize={11}>
+                <text x={x + 6} y={y - 6} fill={color} {...LABEL}>
                   {mark.rotulo}
                 </text>
               ) : null}
@@ -432,7 +431,7 @@ export function AnaliseLabMarksLayer({
                 x={(x1 + x2) / 2 + 4}
                 y={(y1 + y2) / 2 - 4}
                 fill={color}
-                fontSize={11}
+                {...LABEL}
               >
                 {label}
               </text>
@@ -505,7 +504,7 @@ export function AnaliseLabMarksLayer({
                   x={(x1 + x2) / 2 + 4}
                   y={(y1 + y2) / 2 - 4}
                   fill={color}
-                  fontSize={11}
+                  {...LABEL}
                 >
                   {mark.rotulo}
                 </text>
@@ -531,7 +530,7 @@ export function AnaliseLabMarksLayer({
                 strokeWidth={selected ? lw + 1 : lw}
               />
               {mark.rotulo ? (
-                <text x={x + 2} y={y - 4} fill={color} fontSize={11}>
+                <text x={x + 2} y={y - 4} fill={color} {...LABEL}>
                   {mark.rotulo}
                 </text>
               ) : null}
@@ -550,7 +549,11 @@ export function AnaliseLabMarksLayer({
                 y={y}
                 fill={color}
                 fontSize={fontSize}
-                fontWeight={selected ? 700 : 500}
+                fontWeight={selected ? 700 : 600}
+                stroke={MARK_HALO}
+                strokeWidth={Math.max(2, fontSize / 5)}
+                strokeLinejoin="round"
+                paintOrder="stroke"
               >
                 {label}
               </text>

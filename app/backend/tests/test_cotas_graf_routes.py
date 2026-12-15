@@ -1,6 +1,6 @@
 """Testes das rotas e serviço Cotas Graf."""
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
@@ -259,14 +259,18 @@ def test_lancar_cotas_graf_sync_req_entregue_mdb():
         "routers.mdb_writer.db"
     ) as mock_db, patch(
         "routers.mdb_writer._execute_mdb_transaction"
-    ) as mock_tx:
+    ) as mock_tx, patch("routers.mdb_writer.get_mdb_path", return_value="synthetic.mdb"), patch(
+        "routers.mdb_writer._write_protocolo_extra_cols", return_value=1
+    ) as mock_write:
         mock_cfg.is_mdb_write_enabled.return_value = True
         mock_db.execute_query.return_value = [{"NroProtocolo": 100, "AnoProtocolo": 2026, "ReqEntregue": 1}]
+        mock_tx.side_effect = lambda _nro, _stage, work: work(None, MagicMock())
         from routers.mdb_writer import sync_protocolo_req_entregue_to_mdb
 
         assert sync_protocolo_req_entregue_to_mdb(100, 2026) is True
         mock_tx.assert_called_once()
         assert mock_tx.call_args[0][1] == "protocolo_req_entregue_100_2026"
+        mock_write.assert_called_once()
 
 
 def test_lancar_cotas_graf_not_found():

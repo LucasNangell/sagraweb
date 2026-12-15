@@ -202,7 +202,7 @@ export async function fetchLocalPdfCompareProgress(
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
     throw new Error(
-      String(data.error || `Falha ao consultar progresso local (${res.status}).`),
+      String(data["error"] || `Falha ao consultar progresso local (${res.status}).`),
     );
   }
   return data as {
@@ -228,7 +228,7 @@ export async function fetchLocalPdfCompareResult(
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
     throw new Error(
-      String(data.error || `Falha ao obter resultado local (${res.status}).`),
+      String(data["error"] || `Falha ao obter resultado local (${res.status}).`),
     );
   }
   return data;

@@ -5,7 +5,7 @@ import { UserSupportMessagesPage } from "@/features/support/components/UserSuppo
 
 export const Route = createFileRoute("/_authenticated/mensagens")({
   validateSearch: (search: Record<string, unknown>) => {
-    const raw = search.ticket;
+    const raw = search["ticket"];
     const ticket =
       typeof raw === "number"
         ? raw

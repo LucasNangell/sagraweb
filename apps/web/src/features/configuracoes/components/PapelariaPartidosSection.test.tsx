@@ -41,7 +41,7 @@ describe("PapelariaPartidosSection", () => {
     Object.values(api).forEach((f) => f.mockReset());
     api.fetchPapelariaPartidos.mockResolvedValue({ partidos });
     api.savePapelariaPartidos.mockImplementation(async (lista: Array<Record<string, unknown>>) => ({
-      partidos: lista.map((p) => ({ ...p, chave: p.chave || normalizarSigla(String(p.sigla)), logos: [] })),
+      partidos: lista.map((p) => ({ ...p, chave: p["chave"] || normalizarSigla(String(p["sigla"])), logos: [] })),
     }));
     api.uploadPapelariaPartidoLogo.mockResolvedValue({ partidos });
     api.atualizarPapelariaPartidoLogo.mockResolvedValue({ partidos });

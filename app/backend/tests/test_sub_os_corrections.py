@@ -258,6 +258,11 @@ class TestListSubOsWithCurrentStatus:
 
 
 class TestAddOsHistoryMainTargetGuard:
+    @pytest.fixture(autouse=True)
+    def isolate_guards(self, monkeypatch):
+        monkeypatch.setattr("services.os_protocolo_guard.require_protocolo_mysql", lambda _id, ano: ano)
+        monkeypatch.setattr("services.os_edit_lock_service.enforce_interactive_lock", lambda *_args: None)
+
     def test_rejeita_sem_confirmacao_quando_tem_sub_os(self):
         from fastapi import HTTPException
 
@@ -276,6 +281,7 @@ class TestAddOsHistoryMainTargetGuard:
                             usuario="918713",
                             confirm_main_os_target=False,
                         ),
+                        request=MagicMock(),
                     )
         assert exc.value.status_code == 403
 
@@ -297,6 +303,7 @@ class TestAddOsHistoryMainTargetGuard:
                                 usuario="918713",
                                 confirm_main_os_target=True,
                             ),
+                            request=MagicMock(),
                         )
 
     def test_aceita_sem_confirmacao_quando_sem_sub_os_nem_componentes(self):
@@ -317,6 +324,7 @@ class TestAddOsHistoryMainTargetGuard:
                                 usuario="918713",
                                 confirm_main_os_target=False,
                             ),
+                            request=MagicMock(),
                         )
 
 

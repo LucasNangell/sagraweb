@@ -76,7 +76,7 @@ function splitTrailingIndication(html: string): { main: string; trailing: string
 
 function extractBodyFragment(html: string): string {
   const bodyMatch = html.match(/<body[^>]*>([\s\S]*)<\/body>/i);
-  if (bodyMatch) return bodyMatch[1];
+  if (bodyMatch?.[1] !== undefined) return bodyMatch[1];
   return html
     .replace(/<!DOCTYPE[^>]*>/gi, "")
     .replace(/<\/?html[^>]*>/gi, "")
@@ -171,7 +171,7 @@ export function stripRedundantPtItemLabels(html: string, _itemTitulo?: string): 
     /^\s*<(p|h1|h2|h3|h4|h5|h6|span|strong|b)(\s[^>]*)?>([\s\S]*?)<\/\1>\s*/i;
   while (true) {
     const match = leadingBlockRe.exec(body);
-    if (!match || !isManualTecnicoLabel(match[3])) break;
+    if (!match?.[3] || !isManualTecnicoLabel(match[3])) break;
     body = body.slice(match[0].length);
   }
 

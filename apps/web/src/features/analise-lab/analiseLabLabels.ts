@@ -13,12 +13,12 @@ export const EDGE_LABELS: Record<string, string> = {
 };
 
 export const COLOR_LABELS: Record<string, string> = {
-  red: "Vermelho",
-  orange: "Laranja",
-  yellow: "Amarelo",
-  green: "Verde",
-  blue: "Azul",
-  purple: "Roxo",
+  red: "Vermelho neon",
+  orange: "Laranja neon",
+  yellow: "Amarelo-limão",
+  green: "Verde neon",
+  blue: "Ciano elétrico",
+  purple: "Magenta",
   black: "Preto",
   white: "Branco",
 };
@@ -60,8 +60,6 @@ export const COLOR_OPTIONS: AnaliseLabMarkCor[] = [
   "green",
   "blue",
   "purple",
-  "black",
-  "white",
 ];
 
 export function labelEdge(edge: string): string {

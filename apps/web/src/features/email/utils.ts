@@ -38,19 +38,19 @@ export function parseOsAno(subject: string | null | undefined): {
   if (!subject) return { os: "", ano: "" };
 
   const matchPadrao = subject.match(/(\d{1,5})\s*\/\s*(\d{2,4})/);
-  if (matchPadrao) {
+  if (matchPadrao?.[1] && matchPadrao[2]) {
     const os = parseInt(matchPadrao[1], 10);
     const ano = normalizeAno(parseInt(matchPadrao[2], 10));
     return { os, ano: ano ?? "" };
   }
 
   const matchSimples = subject.match(/OS\s*:?\s*(\d{1,5})/i);
-  if (matchSimples) {
+  if (matchSimples?.[1]) {
     const os = parseInt(matchSimples[1], 10);
     const currentYear = new Date().getFullYear();
     const matchAno = subject.match(/\b(20\d{2})\b/);
     const ano = normalizeAno(
-      matchAno ? parseInt(matchAno[1], 10) : currentYear,
+      matchAno?.[1] ? parseInt(matchAno[1], 10) : currentYear,
     );
     return { os, ano: ano ?? "" };
   }
@@ -219,7 +219,7 @@ export function resolveInlineCidImagesInHtml(
 
   out = out.replace(/<v:imagedata\b[^>]*>/gi, (tag) => {
     const srcMatch = /\bsrc=["']([^"']*)["']/i.exec(tag);
-    if (!srcMatch) return tag;
+    if (srcMatch?.[1] === undefined) return tag;
     const src = srcMatch[1].trim();
     if (!/^cid:/i.test(src)) return tag;
     const index = lookupInlineImageIndex(src, inlineImages);
@@ -261,7 +261,7 @@ export function resolveInlineCidImages(
 ): string {
   return html.replace(/<img\b[^>]*>/gi, (tag) => {
     const srcMatch = /\bsrc=["']([^"']*)["']/i.exec(tag);
-    if (!srcMatch) return tag;
+    if (srcMatch?.[1] === undefined) return tag;
 
     const src = srcMatch[1].trim();
     if (!/^cid:/i.test(src)) return tag;
@@ -289,7 +289,7 @@ export function removeBrokenEmailImages(html: string): string {
 
   out = out.replace(/<img\b[^>]*>/gi, (tag) => {
     const srcMatch = /\bsrc=["']([^"']*)["']/i.exec(tag);
-    if (!srcMatch) return tag;
+    if (srcMatch?.[1] === undefined) return tag;
     return isUnresolvableImageSrc(srcMatch[1]) ? "" : tag;
   });
 
@@ -429,7 +429,7 @@ export function splitEmailHtmlDocument(html: string): {
 } {
   const match = html.match(/^([\s\S]*?<body[^>]*>)([\s\S]*)(<\/body>[\s\S]*)$/i);
   if (match) {
-    return { beforeBody: match[1], bodyHtml: match[2], afterBody: match[3] };
+    return { beforeBody: match[1] ?? "", bodyHtml: match[2] ?? "", afterBody: match[3] ?? "" };
   }
   return { beforeBody: "", bodyHtml: html, afterBody: "" };
 }
@@ -503,9 +503,10 @@ export function formatEmailDate(raw: string | null | undefined): string {
 
 export function senderInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
-  return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
+  const [first] = parts;
+  const last = parts.length > 1 ? parts.at(-1) : undefined;
+  if (!first) return "?";
+  return `${first.charAt(0)}${last?.charAt(0) ?? ""}`.toUpperCase();
 }
 
 export function attachmentIconClass(name: string | undefined): string {

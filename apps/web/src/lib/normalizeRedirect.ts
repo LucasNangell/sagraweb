@@ -7,7 +7,7 @@ export function normalizeAppRedirect(
   if (!raw || typeof raw !== "string") {
     return undefined;
   }
-  const path = raw.split("?")[0].split("#")[0].trim();
+  const path = raw.split(/[?#]/, 1)[0]?.trim();
   if (!path) {
     return undefined;
   }

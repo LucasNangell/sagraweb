@@ -21,11 +21,11 @@ type GerenciaSearch = {
 
 export const Route = createFileRoute("/_authenticated/gerencia")({
   validateSearch: (search: Record<string, unknown>): GerenciaSearch => ({
-    ano: searchParamAsString(search.ano),
-    id: searchParamAsString(search.id),
-    action: searchParamAsString(search.action),
-    type: searchParamAsString(search.type),
-    modo: searchParamAsString(search.modo),
+    ano: searchParamAsString(search["ano"]),
+    id: searchParamAsString(search["id"]),
+    action: searchParamAsString(search["action"]),
+    type: searchParamAsString(search["type"]),
+    modo: searchParamAsString(search["modo"]),
   }),
   component: GerenciaRoute,
 });

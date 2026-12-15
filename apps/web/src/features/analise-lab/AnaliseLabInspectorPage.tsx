@@ -7,6 +7,7 @@ import type {
 } from "@/api/analiseLab";
 import type { ProvaWebPageMeta } from "@/api/provaWeb";
 
+import { MARK_HALO, MARK_HALO_FILTER, markCorToHex } from "./analiseLabMarkColor";
 import { AnaliseLabMarksLayer } from "./AnaliseLabMarksLayer";
 import type { AnaliseLabTool } from "./AnaliseLabMarkTools";
 import { hitTestMarkAt } from "./analiseLabHitTest";
@@ -141,7 +142,7 @@ export function AnaliseLabInspectorPage({
   marks,
   tool,
   edge,
-  cor: _cor,
+  cor,
   espessura,
   pageImageMode = "cropped",
   sangriaMm = 5,
@@ -192,7 +193,7 @@ export function AnaliseLabInspectorPage({
   const [rulerDrag, setRulerDrag] = useState<RulerDrag | null>(null);
   const [guideDrag, setGuideDrag] = useState<GuideDrag | null>(null);
   const [textDraft, setTextDraft] = useState<TextDraft | null>(null);
-  const [freePoints, setFreePoints] = useState<number[][] | null>(null);
+  const [freePoints, setFreePoints] = useState<[number, number][] | null>(null);
   const [measureDraft, setMeasureDraft] = useState<MmPoint | null>(null);
 
   useEffect(() => {
@@ -618,6 +619,7 @@ export function AnaliseLabInspectorPage({
     setFreePoints((prev) => {
       if (!prev?.length) return [[pt.xMm, pt.yMm]];
       const last = prev[prev.length - 1];
+      if (!last) return [[pt.xMm, pt.yMm]];
       const dx = pt.xMm - last[0];
       const dy = pt.yMm - last[1];
       if (Math.hypot(dx, dy) < 0.5) return prev;
@@ -680,6 +682,8 @@ export function AnaliseLabInspectorPage({
     Boolean(measureArea || measureRuler || measureDraft);
   const guideHitPointer =
     guidesSelectable && Boolean(onMoveGuide || onMoveGuideById);
+
+  const previewColor = markCorToHex(cor);
 
   const twoClickPreview =
     draft &&
@@ -1158,6 +1162,7 @@ export function AnaliseLabInspectorPage({
       {twoClickPreview && draft && hoverMm ? (
         <svg
           className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+          style={{ filter: MARK_HALO_FILTER }}
           viewBox={`0 0 ${displayW} ${displayH}`}
           aria-hidden
         >
@@ -1174,8 +1179,9 @@ export function AnaliseLabInspectorPage({
                 sx,
                 sy,
               )}
-              fill="rgba(14,165,233,0.25)"
-              stroke="#0ea5e9"
+              fill={previewColor}
+              fillOpacity={0.25}
+              stroke={previewColor}
               strokeWidth={1.5}
               strokeDasharray="4 3"
             />
@@ -1186,7 +1192,7 @@ export function AnaliseLabInspectorPage({
                 y1={(draft.yMm / heightMm) * displayH}
                 x2={(hoverMm.x / widthMm) * displayW}
                 y2={(hoverMm.y / heightMm) * displayH}
-                stroke="#0ea5e9"
+                stroke={previewColor}
                 strokeWidth={1.5}
                 strokeDasharray="4 3"
               />
@@ -1198,9 +1204,13 @@ export function AnaliseLabInspectorPage({
                   y={
                     (((draft.yMm + hoverMm.y) / 2) / heightMm) * displayH - 4
                   }
-                  fill="#0369a1"
+                  fill={previewColor}
                   fontSize={12}
                   fontWeight={600}
+                  stroke={MARK_HALO}
+                  strokeWidth={3}
+                  strokeLinejoin="round"
+                  paintOrder="stroke"
                 >
                   {formatMm(
                     distanceMm(draft.xMm, draft.yMm, hoverMm.x, hoverMm.y),
@@ -1224,8 +1234,9 @@ export function AnaliseLabInspectorPage({
               }
               rx={(Math.abs(hoverMm.x - draft.xMm) / 2 / widthMm) * displayW}
               ry={(Math.abs(hoverMm.y - draft.yMm) / 2 / heightMm) * displayH}
-              fill="rgba(14,165,233,0.12)"
-              stroke="#0ea5e9"
+              fill={previewColor}
+              fillOpacity={0.12}
+              stroke={previewColor}
               strokeWidth={1.5}
               strokeDasharray="4 3"
             />
@@ -1235,8 +1246,9 @@ export function AnaliseLabInspectorPage({
               y={(Math.min(draft.yMm, hoverMm.y) / heightMm) * displayH}
               width={(Math.abs(hoverMm.x - draft.xMm) / widthMm) * displayW}
               height={(Math.abs(hoverMm.y - draft.yMm) / heightMm) * displayH}
-              fill="rgba(14,165,233,0.15)"
-              stroke="#0ea5e9"
+              fill={previewColor}
+              fillOpacity={0.15}
+              stroke={previewColor}
               strokeWidth={1.5}
               strokeDasharray="4 3"
             />
@@ -1344,6 +1356,7 @@ export function AnaliseLabInspectorPage({
       {freePoints && freePoints.length > 1 ? (
         <svg
           className="pointer-events-none absolute inset-0 h-full w-full"
+          style={{ filter: MARK_HALO_FILTER }}
           viewBox={`0 0 ${displayW} ${displayH}`}
           aria-hidden
         >
@@ -1356,7 +1369,7 @@ export function AnaliseLabInspectorPage({
               })
               .join(" ")}
             fill="none"
-            stroke="#0ea5e9"
+            stroke={previewColor}
             strokeWidth={espessura}
             strokeLinecap="round"
             strokeLinejoin="round"

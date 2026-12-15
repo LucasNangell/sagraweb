@@ -135,6 +135,7 @@ export interface GerenciaOsDetails {
   MaquinaLink?: string | null;
   Tiragem?: string | number | null;
   Pags?: string | number | null;
+  Mult4?: string | boolean | number | null;
   FrenteVerso?: boolean | number | null;
   ModelosArq?: string | null;
   EntregPrazoLink?: string | null;

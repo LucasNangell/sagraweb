@@ -13,8 +13,8 @@ const AnalisePage = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/analise")({
   validateSearch: (search: Record<string, unknown>): AnaliseSearchParams => ({
-    ano: typeof search.ano === "string" ? search.ano : undefined,
-    id: typeof search.id === "string" ? search.id : undefined,
+    ano: typeof search["ano"] === "string" ? search["ano"] : undefined,
+    id: typeof search["id"] === "string" ? search["id"] : undefined,
   }),
   component: AnaliseRoute,
 });

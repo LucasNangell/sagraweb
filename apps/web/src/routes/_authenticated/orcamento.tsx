@@ -18,8 +18,8 @@ type OrcamentoSearch = {
 
 export const Route = createFileRoute("/_authenticated/orcamento")({
   validateSearch: (search: Record<string, unknown>): OrcamentoSearch => ({
-    ano: searchParamAsString(search.ano),
-    id: searchParamAsString(search.id),
+    ano: searchParamAsString(search["ano"]),
+    id: searchParamAsString(search["id"]),
   }),
   component: OrcamentoRoute,
 });

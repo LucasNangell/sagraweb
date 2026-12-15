@@ -181,8 +181,8 @@ export function mergeOsHomeTableLayout(raw: unknown): OsHomeTableLayout {
   }
 
   const order: OsHomeTableColumnId[] = [];
-  if (Array.isArray(raw.order)) {
-    for (const id of raw.order) {
+  if (Array.isArray(raw["order"])) {
+    for (const id of raw["order"]) {
       if (isOsHomeTableColumnId(id) && !order.includes(id)) {
         order.push(id);
       }
@@ -195,9 +195,9 @@ export function mergeOsHomeTableLayout(raw: unknown): OsHomeTableLayout {
   }
 
   const visibility = { ...base.visibility };
-  if (isRecord(raw.visibility)) {
+  if (isRecord(raw["visibility"])) {
     for (const id of OS_HOME_TABLE_COLUMN_IDS) {
-      const value = raw.visibility[id];
+      const value = raw["visibility"][id];
       if (typeof value === "boolean") {
         visibility[id] = value;
       }
@@ -208,9 +208,9 @@ export function mergeOsHomeTableLayout(raw: unknown): OsHomeTableLayout {
   }
 
   const widths = { ...base.widths };
-  if (isRecord(raw.widths)) {
+  if (isRecord(raw["widths"])) {
     for (const id of OS_HOME_TABLE_COLUMN_IDS) {
-      const value = raw.widths[id];
+      const value = raw["widths"][id];
       if (typeof value === "number" && Number.isFinite(value) && value > 0) {
         widths[id] = clampOsHomeTableWidth(id, value);
       }

@@ -6,11 +6,10 @@ import type {
   AnaliseLabMarkCor,
 } from "@/api/analiseLab";
 
+import { AnaliseLabColorSwatches } from "./AnaliseLabColorSwatches";
 import {
-  COLOR_OPTIONS,
   EDGE_OPTIONS,
   EDGE_OPTIONS_SANGRIA,
-  labelCor,
   labelEdge,
 } from "./analiseLabLabels";
 import {
@@ -244,22 +243,10 @@ export function AnaliseLabMarkCreateOptions({
           </label>
         ) : null}
 
-        <label className="flex items-center gap-1 text-xs text-neutral-600">
+        <div className="flex items-center gap-1 text-xs text-neutral-600">
           Cor
-          <select
-            value={cor}
-            onChange={(e) =>
-              onCorChange(e.target.value as AnaliseLabMarkCor)
-            }
-            className={inputClass}
-          >
-            {COLOR_OPTIONS.map((c) => (
-              <option key={c} value={c}>
-                {labelCor(c)}
-              </option>
-            ))}
-          </select>
-        </label>
+          <AnaliseLabColorSwatches value={cor} onChange={onCorChange} />
+        </div>
 
         <label className="flex items-center gap-1 text-xs text-neutral-600">
           Rótulo

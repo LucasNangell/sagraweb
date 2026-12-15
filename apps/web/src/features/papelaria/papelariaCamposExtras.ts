@@ -127,8 +127,8 @@ export function normalizarRedesDoExtra(raw: unknown, fallbackChave = "", fallbac
     for (const item of raw) {
       if (!item || typeof item !== "object") continue;
       const o = item as Record<string, unknown>;
-      const chave = String(o.chave ?? "").trim().toLowerCase();
-      const valor = String(o.valor ?? "").trim();
+      const chave = String(o["chave"] ?? "").trim().toLowerCase();
+      const valor = String(o["valor"] ?? "").trim();
       if (!chave || chave.length > 64 || seen.has(chave)) continue;
       if (valor.length > 200) continue;
       seen.add(chave);
@@ -168,28 +168,28 @@ export function normalizarCamposExtras(raw: unknown): CampoExtra[] {
   for (const item of lista) {
     if (!item || typeof item !== "object") continue;
     const o = item as Record<string, unknown>;
-    const id = String(o.id ?? "").trim();
-    const tipo = String(o.tipo ?? "").trim().toLowerCase();
-    const direcao = String(o.direcao ?? "").trim().toLowerCase();
-    const ancora = String(o.ancora_chave ?? "").trim();
+    const id = String(o["id"] ?? "").trim();
+    const tipo = String(o["tipo"] ?? "").trim().toLowerCase();
+    const direcao = String(o["direcao"] ?? "").trim().toLowerCase();
+    const ancora = String(o["ancora_chave"] ?? "").trim();
     if (!id || ids.has(id)) continue;
     if (tipo !== "texto" && tipo !== "rede" && tipo !== "partido") continue;
     if (!["acima", "abaixo", "esquerda", "direita"].includes(direcao)) continue;
     if (!ancora) continue;
     if (tipo === "partido" && out.some((e) => e.tipo === "partido")) continue;
     ids.add(id);
-    const texto = tipo === "texto" ? String(o.texto ?? "") : "";
-    let tamanho = numOuNull(o.tamanho_pt);
+    const texto = tipo === "texto" ? String(o["texto"] ?? "") : "";
+    let tamanho = numOuNull(o["tamanho_pt"]);
     if (tamanho != null && (tamanho < 4 || tamanho > 72)) tamanho = null;
-    let icone = numOuNull(o.icone_pt);
+    let icone = numOuNull(o["icone_pt"]);
     if (icone != null && (icone < 4 || icone > 72)) icone = null;
     const redes =
       tipo === "rede"
-        ? normalizarRedesDoExtra(o.redes, String(o.rede_chave ?? ""), String(o.rede_valor ?? ""))
+        ? normalizarRedesDoExtra(o["redes"], String(o["rede_chave"] ?? ""), String(o["rede_valor"] ?? ""))
         : [];
     if (tipo === "rede" && !redes.length) continue;
     const espelho = espelhoRedePrincipal(redes);
-    let alturaLogo = numOuNull(o.logo_altura_pt);
+    let alturaLogo = numOuNull(o["logo_altura_pt"]);
     if (
       alturaLogo != null &&
       (alturaLogo < LOGO_PARTIDO_ALTURA_MIN_PT || alturaLogo > LOGO_PARTIDO_ALTURA_MAX_PT)
@@ -205,19 +205,19 @@ export function normalizarCamposExtras(raw: unknown): CampoExtra[] {
       rede_chave: espelho.rede_chave,
       rede_valor: espelho.rede_valor,
       redes,
-      estilo: tipo === "rede" ? estiloLogo(o.estilo) : null,
+      estilo: tipo === "rede" ? estiloLogo(o["estilo"]) : null,
       icone_pt: tipo === "rede" ? icone : null,
-      x_pt: numOuNull(o.x_pt),
-      y_pt: numOuNull(o.y_pt),
-      offset_x_pt: numOuZero(o.offset_x_pt),
-      offset_y_pt: numOuZero(o.offset_y_pt),
-      align_h: alignH(o.align_h),
-      align_v: alignV(o.align_v),
+      x_pt: numOuNull(o["x_pt"]),
+      y_pt: numOuNull(o["y_pt"]),
+      offset_x_pt: numOuZero(o["offset_x_pt"]),
+      offset_y_pt: numOuZero(o["offset_y_pt"]),
+      align_h: alignH(o["align_h"]),
+      align_v: alignV(o["align_v"]),
       tamanho_pt: tamanho,
-      negrito: tipo === "texto" ? normalizarNegrito(o.negrito, texto.length) : [],
+      negrito: tipo === "texto" ? normalizarNegrito(o["negrito"], texto.length) : [],
       ...(tipo === "partido"
         ? {
-            logo_id: String(o.logo_id ?? "").trim() || null,
+            logo_id: String(o["logo_id"] ?? "").trim() || null,
             logo_altura_pt: alturaLogo,
           }
         : {}),

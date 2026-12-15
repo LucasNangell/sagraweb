@@ -335,7 +335,7 @@ export function PapelariaCorelPanel({
       contextQuery.data?.prova_pdf_modelos?.includes(selectedModelId),
   );
   const enrichNome = (
-    contextQuery.data?.prefill?.nome_deputado ||
+    contextQuery.data?.prefill?.["nome_deputado"] ||
     contextQuery.data?.os?.titular ||
     contextQuery.data?.os?.solicitante ||
     ""

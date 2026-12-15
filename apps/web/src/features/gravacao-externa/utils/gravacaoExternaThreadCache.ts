@@ -11,26 +11,26 @@ export type MergeGravacaoMessageResult = "appended" | "duplicate" | "cache_miss"
 function normalizeGravacaoMensagem(
   raw: GravacaoExternaMensagem | Record<string, unknown>,
 ): GravacaoExternaMensagem | null {
-  const id = raw.id ?? (raw as Record<string, unknown>).Id;
-  const mensagem = raw.mensagem ?? (raw as Record<string, unknown>).Mensagem;
+  const id = raw.id ?? (raw as Record<string, unknown>)["Id"];
+  const mensagem = raw.mensagem ?? (raw as Record<string, unknown>)["Mensagem"];
   if (id == null || mensagem == null) {
     return null;
   }
   return {
     id: Number(id),
     autor_ponto: String(
-      raw.autor_ponto ?? (raw as Record<string, unknown>).AutorPonto ?? "",
+      raw.autor_ponto ?? (raw as Record<string, unknown>)["AutorPonto"] ?? "",
     ),
     autor_nome:
-      (raw.autor_nome ?? (raw as Record<string, unknown>).AutorNome ?? null) as
+      (raw.autor_nome ?? (raw as Record<string, unknown>)["AutorNome"] ?? null) as
         | string
         | null,
     autor_papel: String(
-      raw.autor_papel ?? (raw as Record<string, unknown>).AutorPapel ?? "",
+      raw.autor_papel ?? (raw as Record<string, unknown>)["AutorPapel"] ?? "",
     ),
     mensagem: String(mensagem),
     criado_em:
-      (raw.criado_em ?? (raw as Record<string, unknown>).CriadoEm ?? null) as
+      (raw.criado_em ?? (raw as Record<string, unknown>)["CriadoEm"] ?? null) as
         | string
         | null,
   };

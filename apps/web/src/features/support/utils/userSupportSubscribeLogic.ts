@@ -17,7 +17,7 @@ export function ticketToUnsubscribeBeforeChange(
   return subscribedTicketId;
 }
 
-export function shouldClearSubscription(selectedTicketId: number | null): boolean {
+export function shouldClearSubscription(selectedTicketId: number | null): selectedTicketId is null {
   return selectedTicketId == null;
 }
 

@@ -42,7 +42,7 @@ describe("deputadoLookupToCorelPrefill", () => {
   it("infere gênero feminino", () => {
     expect(
       deputadoLookupToCorelPrefill(dep({ sexo: "F", nome_eleitoral: "Maria" }))
-        .genero,
+        ["genero"],
     ).toBe("Deputada");
   });
 });

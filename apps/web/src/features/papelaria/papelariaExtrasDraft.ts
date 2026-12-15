@@ -67,13 +67,13 @@ function normalizarRedesDraft(raw: unknown): RedeEscolha[] {
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
     const o = item as Record<string, unknown>;
-    const chave = String(o.chave ?? "").trim().toLowerCase();
+    const chave = String(o["chave"] ?? "").trim().toLowerCase();
     if (!chave || seen.has(chave)) continue;
     seen.add(chave);
     out.push({
       chave,
-      valor: String(o.valor ?? ""),
-      ativo: Boolean(o.ativo),
+      valor: String(o["valor"] ?? ""),
+      ativo: Boolean(o["ativo"]),
     });
   }
   return out;
@@ -104,13 +104,13 @@ export function loadPreviaDraft(ano: number, nro: number): PapelariaPreviaDraft 
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const o = parsed as Record<string, unknown>;
     const draft: PapelariaPreviaDraft = {
-      extras: normalizarCamposExtras(o.extras ?? o.__campos_extras),
-      estilos: normalizarCamposEstilo(o.estilos ?? o.__campos_estilo),
-      textos: normalizarTextos(o.textos ?? o.__textos),
-      fieldValues: normalizarFieldValues(o.fieldValues ?? o.campos),
-      redes: normalizarRedesDraft(o.redes),
-      redesEstilo: normalizarRedesEstilo(o.redesEstilo ?? o.__redes_estilo),
-      updatedAt: Number(o.updatedAt) || Date.now(),
+      extras: normalizarCamposExtras(o["extras"] ?? o["__campos_extras"]),
+      estilos: normalizarCamposEstilo(o["estilos"] ?? o["__campos_estilo"]),
+      textos: normalizarTextos(o["textos"] ?? o["__textos"]),
+      fieldValues: normalizarFieldValues(o["fieldValues"] ?? o["campos"]),
+      redes: normalizarRedesDraft(o["redes"]),
+      redesEstilo: normalizarRedesEstilo(o["redesEstilo"] ?? o["__redes_estilo"]),
+      updatedAt: Number(o["updatedAt"]) || Date.now(),
     };
     if (draftVazio(draft)) return null;
     return draft;
@@ -196,7 +196,7 @@ export function extrasDeInternos(internos: Record<string, string> | null | undef
 } {
   if (!internos) return { extras: [], estilos: {} };
   return {
-    extras: normalizarCamposExtras(internos.__campos_extras),
-    estilos: normalizarCamposEstilo(internos.__campos_estilo),
+    extras: normalizarCamposExtras(internos["__campos_extras"]),
+    estilos: normalizarCamposEstilo(internos["__campos_estilo"]),
   };
 }

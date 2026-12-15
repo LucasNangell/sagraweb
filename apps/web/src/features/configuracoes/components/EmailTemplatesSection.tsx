@@ -87,7 +87,7 @@ type EmailListSelection =
 const MAILBOX_OPTIONS = [
   { value: "sepim.deapa@camara.leg.br", label: "sepim.deapa@camara.leg.br" },
   { value: "papelaria.deapa@camara.leg.br", label: "papelaria.deapa@camara.leg.br" },
-];
+] as const;
 
 function variablesHint(vars: string[]) {
   if (!vars.length) return null;
@@ -133,8 +133,8 @@ export function EmailTemplatesSection() {
   const [html, setHtml] = useState("");
   const [previewSubject, setPreviewSubject] = useState("");
   const [previewHtml, setPreviewHtml] = useState("");
-  const [osLt, setOsLt] = useState(MAILBOX_OPTIONS[0].value);
-  const [osGte, setOsGte] = useState(MAILBOX_OPTIONS[1].value);
+  const [osLt, setOsLt] = useState<string>(MAILBOX_OPTIONS[0].value);
+  const [osGte, setOsGte] = useState<string>(MAILBOX_OPTIONS[1].value);
   const [activationBox, setActivationBox] = useState("");
   const [autoReceiveOs, setAutoReceiveOs] = useState(false);
   const [autoReceiveSp, setAutoReceiveSp] = useState(false);
@@ -218,6 +218,7 @@ export function EmailTemplatesSection() {
     if (!templates.length) return;
     if (!listSelection) {
       const first = systemTemplatesOrdered[0] ?? templates[0];
+      if (!first) return;
       setListSelection({ kind: "system", id: first.id });
       setSelectedId(first.id);
       applyTemplate(first);

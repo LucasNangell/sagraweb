@@ -21,7 +21,10 @@ import {
   ConfigSectionHeader,
 } from "./ConfigSectionLayout";
 
-const EMPTY_LAYOUT: CredenciaisDepolLayout = {
+type SvgKey = "1" | "2" | "3";
+type EditableLayout = CredenciaisDepolLayout & { svgs: Record<SvgKey, CredenciaisDepolSvgBox> };
+
+const EMPTY_LAYOUT: EditableLayout = {
   page_w_mm: 85,
   page_h_mm: 120,
   // x/y = centro único do bloco SVG (mesmo para TXT01/02/03)
@@ -32,9 +35,7 @@ const EMPTY_LAYOUT: CredenciaisDepolLayout = {
   },
 };
 
-type SvgKey = "1" | "2" | "3";
-
-function cloneLayout(layout?: CredenciaisDepolLayout | null): CredenciaisDepolLayout {
+function cloneLayout(layout?: CredenciaisDepolLayout | null): EditableLayout {
   const base = layout ?? EMPTY_LAYOUT;
   const b1 = base.svgs?.["1"] ?? EMPTY_LAYOUT.svgs["1"];
   const b2 = base.svgs?.["2"] ?? EMPTY_LAYOUT.svgs["2"];
@@ -83,7 +84,7 @@ export function CredenciaisDepolModelosSection() {
   const [nome, setNome] = useState("");
   const [ativo, setAtivo] = useState(true);
   const [ordem, setOrdem] = useState(0);
-  const [layout, setLayout] = useState<CredenciaisDepolLayout>(cloneLayout());
+  const [layout, setLayout] = useState<EditableLayout>(cloneLayout);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [autoCriarOs, setAutoCriarOs] = useState(false);
@@ -140,7 +141,7 @@ export function CredenciaisDepolModelosSection() {
 
   useEffect(() => {
     if (!selected && modelos.length && selectedId == null) {
-      setSelectedId(modelos[0].id ?? null);
+      setSelectedId(modelos[0]?.id ?? null);
     }
   }, [modelos, selected, selectedId]);
 

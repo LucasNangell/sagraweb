@@ -122,9 +122,9 @@ describe("TrabalhoComponentes — lista de componentes", () => {
     ]);
     expect(headers).not.toContain("Descrição");
     const grupos = within(table).getAllByRole("rowgroup");
-    expect(within(grupos[1]).getByText("Capa")).toBeInTheDocument();
-    expect(within(grupos[1]).getByText("8 pg")).toBeInTheDocument();
-    expect(within(grupos[2]).getByText("Miolo")).toBeInTheDocument();
+    expect(within(grupos[1]!).getByText("Capa")).toBeInTheDocument();
+    expect(within(grupos[1]!).getByText("8 pg")).toBeInTheDocument();
+    expect(within(grupos[2]!).getByText("Miolo")).toBeInTheDocument();
     expect(screen.getByLabelText("Papel Capa 2")).toHaveTextContent("Offset 90");
     expect(screen.getByLabelText("Papel Miolo 1")).toHaveTextContent("Offset 90");
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
@@ -137,8 +137,8 @@ describe("TrabalhoComponentes — lista de componentes", () => {
     fireEvent.change(input, { target: { value: "Miolo: colorido" } });
     fireEvent.keyDown(input, { key: "Enter" });
     const next = lastSpec(onChange);
-    expect(next.componentes[1].nome).toBe("Miolo colorido");
-    expect(next.componentes[1].tipo).toBe("MIOLO");
+    expect(next.componentes[1]!.nome).toBe("Miolo colorido");
+    expect(next.componentes[1]!.tipo).toBe("MIOLO");
   });
 
   it("recusa nome repetido", () => {
@@ -159,7 +159,7 @@ describe("TrabalhoComponentes — lista de componentes", () => {
     fireEvent.click(within(menu).getByText("Encarte"));
     const next = lastSpec(onChange);
     expect(next.componentes.map((c) => c.nome)).toEqual(["Capa", "Miolo", "Encarte"]);
-    expect(next.componentes[2].lotes[0].maquina_link).toBe("Offset");
+    expect(next.componentes[2]!.lotes[0]!.maquina_link).toBe("Offset");
   });
 
   it("somente leitura: sem renomear, sem + e sem remover", () => {
@@ -178,7 +178,7 @@ describe("TrabalhoComponentes — tabela de variações", () => {
     fireEvent.click(screen.getByLabelText("Papel Capa 2"));
     const list = screen.getByRole("listbox", { name: "Papel Capa 2" });
     fireEvent.click(within(list).getByText("CF 250g"));
-    expect(lastSpec(onChange).componentes[0].lotes[1].papel_link).toBe("CF 250g");
+    expect(lastSpec(onChange).componentes[0]!.lotes[1]!.papel_link).toBe("CF 250g");
   });
 
   it("papel fora do catálogo vai para papel_desc", () => {
@@ -187,7 +187,7 @@ describe("TrabalhoComponentes — tabela de variações", () => {
     const busca = screen.getByLabelText("Buscar Papel Capa 1");
     fireEvent.change(busca, { target: { value: "Kraft 300g" } });
     fireEvent.keyDown(busca, { key: "Enter" });
-    const lote = lastSpec(onChange).componentes[0].lotes[0];
+    const lote = lastSpec(onChange).componentes[0]!.lotes[0];
     expect(lote.papel_link).toBe("");
     expect(lote.papel_desc).toBe("Kraft 300g");
   });
@@ -196,7 +196,7 @@ describe("TrabalhoComponentes — tabela de variações", () => {
     const onChange = renderComp();
     fireEvent.click(screen.getByLabelText("Impressão Capa 1"));
     fireEvent.click(within(screen.getByRole("listbox")).getByText("4/0"));
-    const lote = lastSpec(onChange).componentes[0].lotes[0];
+    const lote = lastSpec(onChange).componentes[0]!.lotes[0];
     expect(lote.impressao).toBe("4/0");
     expect(lote.frente_verso).toBe(false);
   });
@@ -210,7 +210,7 @@ describe("TrabalhoComponentes — tabela de variações", () => {
     expect(screen.getByLabelText("Formato Capa 1")).toHaveTextContent("A4");
     fireEvent.click(screen.getByLabelText("Formato Capa 1"));
     fireEvent.click(within(screen.getByRole("listbox")).getByText("A5"));
-    expect(lastSpec(onChange).componentes[0].lotes[0].formato).toBe("A5");
+    expect(lastSpec(onChange).componentes[0]!.lotes[0]!.formato).toBe("A5");
   });
 
   it("escolher o formato da OS remove o override", () => {
@@ -233,23 +233,23 @@ describe("TrabalhoComponentes — tabela de variações", () => {
     expect(screen.getByLabelText("Formato Capa 1")).toHaveTextContent("A5");
     fireEvent.click(screen.getByLabelText("Formato Capa 1"));
     fireEvent.click(within(screen.getByRole("listbox")).getByText("A4"));
-    expect(lastSpec(onChange).componentes[0].lotes[0].formato).toBeUndefined();
+    expect(lastSpec(onChange).componentes[0]!.lotes[0]!.formato).toBeUndefined();
   });
 
   it("o + no fim da linha insere variação abaixo herdando papel e máquina", () => {
     const onChange = renderComp();
     fireEvent.click(screen.getByRole("button", { name: "Adicionar variação após Capa 1" }));
-    const lotes = lastSpec(onChange).componentes[0].lotes;
+    const lotes = lastSpec(onChange).componentes[0]!.lotes;
     expect(lotes).toHaveLength(3);
     expect(lotes[1]).toMatchObject({ paginas: 0, papel_link: "CF 250g", maquina_link: "Offset", acabamentos: [] });
-    expect(lotes[2].id).toBe("l2");
+    expect(lotes[2]!.id).toBe("l2");
   });
 
   it("Impressão define Cores e F/V quando determinável", () => {
     const onChange = renderComp({ cores: ["4x4", "P/B", "Policromia", "Preto"] });
     fireEvent.click(screen.getByLabelText("Impressão Capa 1"));
     fireEvent.click(within(screen.getByRole("listbox")).getByText("1/0"));
-    expect(lastSpec(onChange).componentes[0].lotes[0]).toMatchObject({
+    expect(lastSpec(onChange).componentes[0]!.lotes[0]).toMatchObject({
       impressao: "1/0",
       frente_verso: false,
       cores_link: "Preto",
@@ -263,7 +263,7 @@ describe("TrabalhoComponentes — tabela de variações", () => {
     expect(screen.getByLabelText("F/V Capa 2")).toHaveTextContent("Não");
     fireEvent.click(screen.getByLabelText("F/V Capa 1"));
     fireEvent.click(within(screen.getByRole("listbox")).getByText("Não"));
-    expect(lastSpec(onChange).componentes[0].lotes[0]).toMatchObject({
+    expect(lastSpec(onChange).componentes[0]!.lotes[0]).toMatchObject({
       impressao: "4/0",
       frente_verso: false,
       cores_link: "Policromia",
@@ -274,7 +274,7 @@ describe("TrabalhoComponentes — tabela de variações", () => {
     const onChange = renderComp({ cores: ["Policromia", "Preto"] });
     fireEvent.click(screen.getByLabelText("Cores Miolo 1"));
     fireEvent.click(within(screen.getByRole("listbox")).getByText("Policromia"));
-    expect(lastSpec(onChange).componentes[1].lotes[0]).toMatchObject({
+    expect(lastSpec(onChange).componentes[1]!.lotes[0]).toMatchObject({
       cores_link: "Policromia",
       impressao: "4/4",
       frente_verso: true,
@@ -289,7 +289,7 @@ describe("TrabalhoComponentes — tabela de variações", () => {
     const input = screen.getByLabelText("Páginas específicas");
     fireEvent.change(input, { target: { value: "9-12, 1 a 4" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(lastSpec(onChange).componentes[1].lotes[0]).toMatchObject({
+    expect(lastSpec(onChange).componentes[1]!.lotes[0]).toMatchObject({
       faixa_paginas: "1-4, 9-12",
       paginas: 8,
     });
@@ -322,19 +322,19 @@ describe("TrabalhoComponentes — acabamentos", () => {
 
   it("inclui acabamento simples e mostra o + para o próximo", () => {
     const onChange = renderComp({ acabamentos: catalog });
-    fireEvent.click(screen.getAllByRole("button", { name: "Adicionar acabamento" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Adicionar acabamento" })[0]!);
     fireEvent.click(screen.getByRole("menuitem", { name: "Verniz" }));
-    const acab = lastSpec(onChange).componentes[0].lotes[0].acabamentos;
+    const acab = lastSpec(onChange).componentes[0]!.lotes[0]!.acabamentos;
     expect(acab.at(-1)).toEqual({ catalog_id: 1, label: "Verniz" });
   });
 
   it("acabamento com variações abre submenu à direita", () => {
     const onChange = renderComp({ acabamentos: catalog });
-    fireEvent.click(screen.getAllByRole("button", { name: "Adicionar acabamento" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Adicionar acabamento" })[0]!);
     fireEvent.click(screen.getByRole("menuitem", { name: "Laminação" }));
     const sub = screen.getByRole("menu", { name: "Variações de Laminação" });
     fireEvent.click(within(sub).getByRole("menuitem", { name: "Fosca" }));
-    expect(lastSpec(onChange).componentes[0].lotes[0].acabamentos.at(-1)).toEqual({
+    expect(lastSpec(onChange).componentes[0]!.lotes[0]!.acabamentos.at(-1)).toEqual({
       catalog_id: 2,
       label: "Laminação",
       variacao_id: 21,
@@ -344,14 +344,14 @@ describe("TrabalhoComponentes — acabamentos", () => {
 
   it("lombada abre o modal de configuração e grava o valor digitado", () => {
     const onChange = renderComp({ acabamentos: catalog });
-    fireEvent.click(screen.getAllByRole("button", { name: "Adicionar acabamento" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Adicionar acabamento" })[0]!);
     fireEvent.click(screen.getByRole("menuitem", { name: "Lombada" }));
     const dialog = screen.getByRole("dialog", { name: "Configurar lombada" });
     fireEvent.change(within(dialog).getByLabelText("Valor da lombada"), {
       target: { value: "12 mm" },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
-    expect(lastSpec(onChange).componentes[0].lotes[0].acabamentos.at(-1)).toEqual({
+    expect(lastSpec(onChange).componentes[0]!.lotes[0]!.acabamentos.at(-1)).toEqual({
       catalog_id: 3,
       label: "Lombada",
       obs: "12 mm",
@@ -366,7 +366,7 @@ describe("TrabalhoComponentes — acabamentos", () => {
     fireEvent.click(within(dialog).getByText("Usar sugerida"));
     expect(within(dialog).getByLabelText("Valor da lombada")).toHaveValue("9 mm");
     fireEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
-    expect(lastSpec(onChange).componentes[1].lotes[0].acabamentos).toEqual([
+    expect(lastSpec(onChange).componentes[1]!.lotes[0]!.acabamentos).toEqual([
       { catalog_id: 3, label: "Lombada", obs: "9 mm" },
     ]);
   });
@@ -396,7 +396,7 @@ describe("TrabalhoComponentes — acabamentos", () => {
     fireEvent.change(input, { target: { value: "30mm" } });
     expect(screen.getByTestId("acabamento-desc-preview")).toHaveTextContent("Orelhas 30mm");
     fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
-    const item = atual.componentes[1].lotes[0].acabamentos[0];
+    const item = atual.componentes[1]!.lotes[0]!.acabamentos[0];
     expect(item).toEqual({ catalog_id: 9, label: "Orelhas", obs: "30mm" });
     expect(formatAcabamentoLabel(item)).toBe("Orelhas 30mm");
     expect(screen.getByRole("button", { name: "Remover Orelhas 30mm" })).toBeInTheDocument();
@@ -411,7 +411,7 @@ describe("TrabalhoComponentes — acabamentos", () => {
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(atual.componentes[1].lotes[0].acabamentos[0].obs).toBe("30mm");
+    expect(atual.componentes[1]!.lotes[0]!.acabamentos[0]!.obs).toBe("30mm");
   });
 
   it("miolo acima de 80 páginas inclui Lombada calculada nos acabamentos do produto", async () => {
@@ -430,7 +430,7 @@ describe("TrabalhoComponentes — acabamentos", () => {
 
   it("remove acabamento pelo x do chip", () => {
     const onChange = renderComp({ acabamentos: catalog });
-    fireEvent.click(screen.getAllByRole("button", { name: "Remover Grampo" })[0]);
-    expect(lastSpec(onChange).componentes[0].lotes[1].acabamentos).toEqual([]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Remover Grampo" })[0]!);
+    expect(lastSpec(onChange).componentes[0]!.lotes[1]!.acabamentos).toEqual([]);
   });
 });

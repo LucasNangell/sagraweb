@@ -142,7 +142,7 @@ describe("CalculosCustosPanel", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Calcular" }));
     expect(update).toHaveBeenCalledTimes(1);
-    const updater = update.mock.calls[0][0];
+    const updater = update.mock.calls[0]![0];
     expect(typeof updater).toBe("function");
     const next = updater(form);
     expect(next.calc_cota_total).not.toBe("999");

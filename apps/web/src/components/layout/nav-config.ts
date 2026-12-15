@@ -221,7 +221,7 @@ export const ROUTE_PERMISSIONS: Record<string, PermissionKey> = {
 };
 
 function normalizeRoutePath(path: string): string {
-  const base = path.split("?")[0].split("#")[0].trim() || "/";
+  const base = path.split(/[?#]/, 1)[0]?.trim() || "/";
   if (base !== "/" && base.endsWith("/")) {
     return base.slice(0, -1);
   }

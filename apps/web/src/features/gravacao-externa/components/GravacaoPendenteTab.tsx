@@ -309,7 +309,7 @@ export function GravacaoPendenteTab() {
   useEffect(() => {
     if (selectedMaquinaKeys.length === 0) {
       if (
-        previewSelection != null &&
+        previewSelection?.sessionId != null &&
         sessionIds.includes(previewSelection.sessionId)
       ) {
         setPreviewSelection(null);

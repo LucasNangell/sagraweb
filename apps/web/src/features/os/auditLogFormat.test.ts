@@ -131,7 +131,7 @@ describe("origem das alterações (web x Access)", () => {
         campo: "Obs", valor_novo: "x" }),
     ]);
     expect(grouped).toHaveLength(2);
-    expect(grouped[0].maquina).toBe("DC-402437");
-    expect(grouped[0].rows).toHaveLength(2);
+    expect(grouped[0]!.maquina).toBe("DC-402437");
+    expect(grouped[0]!.rows).toHaveLength(2);
   });
 });

@@ -185,7 +185,7 @@ export function SupportHelpMenu({
               </button>
             ) : null}
             <div className="mt-1 border-t border-slate-200 px-3 pt-2 pb-1 text-xs text-slate-500">
-              Versão {import.meta.env.VITE_SAGRA_VERSION}
+              Versão {import.meta.env["VITE_SAGRA_VERSION"]}
             </div>
           </div>
         ) : null}

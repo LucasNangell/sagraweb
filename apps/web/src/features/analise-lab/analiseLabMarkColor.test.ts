@@ -1,32 +1,36 @@
 import { describe, expect, it } from "vitest";
 
 import { itemOccurrences } from "./analiseLabComponente";
-import { nearestMarkCor, markCorToHex } from "./analiseLabMarkColor";
+import { COLOR_OPTIONS } from "./analiseLabLabels";
+import { markCorToHex } from "./analiseLabMarkColor";
 import { formatPageSpec, parsePageSpec } from "./analiseLabPageSpec";
 
-describe("nearestMarkCor", () => {
-  it("mapeia hex exato para o nome", () => {
-    expect(nearestMarkCor("#dc2626")).toBe("red");
-    expect(nearestMarkCor("#2563eb")).toBe("blue");
-    expect(nearestMarkCor(markCorToHex("green"))).toBe("green");
+describe("paleta das marcas", () => {
+  it("seletor oferece só cores fluorescentes (sem preto/branco)", () => {
+    expect(COLOR_OPTIONS).not.toContain("black");
+    expect(COLOR_OPTIONS).not.toContain("white");
+    for (const c of COLOR_OPTIONS) {
+      const hex = markCorToHex(c);
+      const n = Number.parseInt(hex.slice(1), 16);
+      const max = Math.max((n >> 16) & 255, (n >> 8) & 255, n & 255);
+      expect(max, `${c} ${hex}`).toBe(255);
+    }
   });
 
-  it("escolhe o nome mais próximo em RGB", () => {
-    expect(nearestMarkCor("#e11d48")).toBe("red");
-    expect(nearestMarkCor("#1d4ed8")).toBe("blue");
-    expect(nearestMarkCor("#fafafa")).toBe("white");
-    expect(nearestMarkCor("#0a0a0a")).toBe("black");
-  });
-
-  it("retorna red para hex inválido", () => {
-    expect(nearestMarkCor("não-é-hex")).toBe("red");
+  it("cores legadas continuam desenhadas e desconhecida cai no vermelho", () => {
+    expect(markCorToHex("black")).toBe("#111827");
+    expect(markCorToHex("??")).toBe(markCorToHex("red"));
   });
 });
 
 describe("mark todas as páginas = escopo do item", () => {
   const pages = [1, 2, 3, 4, 5, 10].map((page) => ({
     page,
-    role: "page",
+    role: "page" as const,
+    file: `page-${page}.png`,
+    url: `/page-${page}.png`,
+    width: 595,
+    height: 842,
     widthPt: 595,
     heightPt: 842,
   }));

@@ -38,7 +38,7 @@ describe("GerenciaSolicitanteSection foto", () => {
     const file = new File(["fake"], "foto.jpg", { type: "image/jpeg" });
     fireEvent.change(input, { target: { files: [file] } });
     expect(onChangePhoto).toHaveBeenCalledTimes(1);
-    expect(onChangePhoto.mock.calls[0][0]).toBeInstanceOf(File);
+    expect(onChangePhoto.mock.calls[0]![0]).toBeInstanceOf(File);
   });
 
   it("não mostra o botão Alterar no layout da página", () => {

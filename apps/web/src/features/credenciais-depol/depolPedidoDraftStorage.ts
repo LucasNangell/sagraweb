@@ -22,11 +22,11 @@ function isDraftItem(v: unknown): v is CredenciaisDepolDraftItem {
   if (!v || typeof v !== "object") return false;
   const o = v as Record<string, unknown>;
   return (
-    typeof o.key === "string" &&
-    typeof o.modelo_arquivo === "string" &&
-    typeof o.linha1 === "string" &&
-    typeof o.linha2 === "string" &&
-    typeof o.linha3 === "string"
+    typeof o["key"] === "string" &&
+    typeof o["modelo_arquivo"] === "string" &&
+    typeof o["linha1"] === "string" &&
+    typeof o["linha2"] === "string" &&
+    typeof o["linha3"] === "string"
   );
 }
 

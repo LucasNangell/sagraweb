@@ -21,12 +21,12 @@ interface NormalizedLote {
 function normalizeLote(raw: unknown): NormalizedLote {
   const l = (raw ?? {}) as Record<string, unknown>;
   return {
-    paginas: Number(l.paginas) || 0,
-    maquina_link: String(l.maquina_link ?? "").trim(),
-    papel_link: String(l.papel_link ?? "").trim(),
-    cores_link: String(l.cores_link ?? "").trim(),
-    papel_desc: String(l.papel_desc ?? "").trim(),
-    cores_desc: String(l.cores_desc ?? "").trim(),
+    paginas: Number(l["paginas"]) || 0,
+    maquina_link: String(l["maquina_link"] ?? "").trim(),
+    papel_link: String(l["papel_link"] ?? "").trim(),
+    cores_link: String(l["cores_link"] ?? "").trim(),
+    papel_desc: String(l["papel_desc"] ?? "").trim(),
+    cores_desc: String(l["cores_desc"] ?? "").trim(),
   };
 }
 

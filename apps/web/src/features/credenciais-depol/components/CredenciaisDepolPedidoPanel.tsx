@@ -153,7 +153,7 @@ export function CredenciaisDepolPedidoPanel({
       setError(null);
       const nItens = Array.isArray(pedido.itens) ? pedido.itens.length : 0;
       setOkMsg(
-        pedido.nro_protocolo && pedido.ano_protocolo
+        "nro_protocolo" in pedido && pedido.nro_protocolo && pedido.ano_protocolo
           ? `Pedido #${pedido.id} criado e vinculado à OS ${pedido.nro_protocolo}/${pedido.ano_protocolo}.`
           : `Pedido #${pedido.id} criado com ${nItens} credencial(is).`,
       );

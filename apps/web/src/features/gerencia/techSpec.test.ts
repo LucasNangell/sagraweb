@@ -108,17 +108,17 @@ describe("Arquivo", () => {
     };
     const spec = ensureGenericoComponentes(createEmptyTechSpec(), form);
     expect(spec.componentes).toHaveLength(1);
-    expect(isGenericoComponente(spec.componentes[0])).toBe(true);
-    expect(spec.componentes[0].lotes[0].paginas).toBe(12);
-    expect(spec.componentes[0].lotes[0].papel_link).toBe("Offset 90");
+    expect(isGenericoComponente(spec.componentes[0]!)).toBe(true);
+    expect(spec.componentes[0]!.lotes[0]!.paginas).toBe(12);
+    expect(spec.componentes[0]!.lotes[0]!.papel_link).toBe("Offset 90");
     expect(spec.acabamentosGerais?.[0]?.label).toBe("Dobra manual");
-    expect(spec.componentes[0].lotes[0].acabamentos).toEqual([]);
+    expect(spec.componentes[0]!.lotes[0]!.acabamentos).toEqual([]);
     expect(buildDescAcabamentoFromTechSpec(spec)).toBe("Dobra manual");
   });
 
   it("não substitui componentes já existentes", () => {
     const spec = ensureGenericoComponentes(capaSpec);
-    expect(spec.componentes[0].tipo).toBe("CAPA");
+    expect(spec.componentes[0]!.tipo).toBe("CAPA");
     expect(spec.componentes.some(isGenericoComponente)).toBe(false);
   });
 });
@@ -139,8 +139,8 @@ describe("parser de memos MDB", () => {
     };
     const spec = ensureGenericoComponentes(createEmptyTechSpec(), form);
     expect(spec.componentes.map((c) => c.tipo)).toEqual(["CAPA", "MIOLO"]);
-    expect(spec.componentes[0].lotes[0].papel_desc).toBe("CF 250g");
-    expect(spec.componentes[1].lotes[0].papel_desc).toBe("CF 115g");
+    expect(spec.componentes[0]!.lotes[0]!.papel_desc).toBe("CF 250g");
+    expect(spec.componentes[1]!.lotes[0]!.papel_desc).toBe("CF 115g");
     expect(spec.acabamentosGerais?.[0]?.label).toBe("Laminação fosca");
     expect(buildPapelDescFromTechSpec(spec)).toBe("Capa: CF 250g | Miolo: CF 115g");
     expect(buildDescAcabamentoFromTechSpec(spec)).toBe("Laminação fosca");
@@ -159,8 +159,8 @@ describe("parser de memos MDB", () => {
       createEmptyGerenciaForm(),
     );
     expect(spec.componentes.map((c) => c.tipo)).toEqual(["CAPA", "MIOLO"]);
-    expect(spec.componentes[0].lotes[0].papel_desc).toContain("Couchê 250g");
-    expect(spec.componentes[1].lotes[0].papel_desc).toContain("Offset 90g");
+    expect(spec.componentes[0]!.lotes[0]!.papel_desc).toContain("Couchê 250g");
+    expect(spec.componentes[1]!.lotes[0]!.papel_desc).toContain("Offset 90g");
   });
 
   it("texto sem rótulo permanece no Arquivo", () => {
@@ -169,8 +169,8 @@ describe("parser de memos MDB", () => {
       txt_papel_desc: "Sulfite 75g extra branco",
     });
     expect(spec.componentes).toHaveLength(1);
-    expect(isGenericoComponente(spec.componentes[0])).toBe(true);
-    expect(spec.componentes[0].lotes[0].papel_desc).toBe("Sulfite 75g extra branco");
+    expect(isGenericoComponente(spec.componentes[0]!)).toBe(true);
+    expect(spec.componentes[0]!.lotes[0]!.papel_desc).toBe("Sulfite 75g extra branco");
   });
 });
 
@@ -180,7 +180,7 @@ describe("F/V por lote", () => {
       ...createEmptyGerenciaForm(),
       chk_fv: true,
     });
-    expect(spec.componentes[0].lotes[0].frente_verso).toBe(true);
+    expect(spec.componentes[0]!.lotes[0]!.frente_verso).toBe(true);
     expect(specHasFrenteVerso(spec)).toBe(true);
   });
 
@@ -275,7 +275,7 @@ describe("flatten para colunas Access", () => {
 
   it("JSON antigo no componente migra para o primeiro lote", () => {
     const migrated = ensureTechSpecIntegrity(capaSpec);
-    expect(migrated.componentes[0].lotes[0].acabamentos.map((a) => a.label)).toEqual(
+    expect(migrated.componentes[0]!.lotes[0]!.acabamentos.map((a) => a.label)).toEqual(
       ["Laminação", "Grampo"],
     );
   });
@@ -423,7 +423,7 @@ describe("createGenericoComponente", () => {
       ensureTechSpecIntegrity({
         version: 1,
         componentes: [{ nome: "Genérico", lotes: [] }],
-      }).componentes[0].nome,
+      }).componentes[0]!.nome,
     ).toBe("Arquivo");
   });
 });
@@ -454,14 +454,14 @@ describe("Capa verso em branco", () => {
     expect(calculateTotalPagesFromTechSpec(spec)).toBe(4);
     expect(calculateCotaPagesFromTechSpec(spec)).toBe(2);
     const calcs = computeComponentCalcs(spec);
-    expect(calcs[0].color).toBe(2);
-    expect(calcs[0].total).toBe(2);
+    expect(calcs[0]!.color).toBe(2);
+    expect(calcs[0]!.total).toBe(2);
   });
 
   it("não altera a cota quando a opção está desmarcada", () => {
     const spec = capa4Color(false);
     expect(calculateCotaPagesFromTechSpec(spec)).toBe(4);
-    expect(computeComponentCalcs(spec)[0].color).toBe(4);
+    expect(computeComponentCalcs(spec)[0]!.color).toBe(4);
   });
 
   it("grava calc da capa com 2 páginas e Pags da OS com 4", () => {
@@ -472,9 +472,9 @@ describe("Capa verso em branco", () => {
 
   it("migra verso_em_branco para impressao 4/0 e deixa de gravar o flag", () => {
     const migrated = ensureTechSpecIntegrity(capa4Color(true));
-    expect(migrated.componentes[0].verso_em_branco).toBeUndefined();
-    expect(migrated.componentes[0].lotes[0].impressao).toBe("4/0");
-    expect(migrated.componentes[0].lotes[0].frente_verso).toBe(false);
+    expect(migrated.componentes[0]!.verso_em_branco).toBeUndefined();
+    expect(migrated.componentes[0]!.lotes[0]!.impressao).toBe("4/0");
+    expect(migrated.componentes[0]!.lotes[0]!.frente_verso).toBe(false);
     expect(calculateCotaPagesFromTechSpec(migrated)).toBe(2);
   });
 });
@@ -566,8 +566,8 @@ describe("Impressão N/M", () => {
     };
     expect(calculateTotalPagesFromTechSpec(spec)).toBe(4);
     expect(calculateCotaPagesFromTechSpec(spec)).toBe(2);
-    expect(computeComponentCalcs(spec)[0].color).toBe(2);
-    expect(computeComponentCalcs(spec)[0].pb).toBe(0);
+    expect(computeComponentCalcs(spec)[0]!.color).toBe(2);
+    expect(computeComponentCalcs(spec)[0]!.pb).toBe(0);
   });
 
   it("4/1 reparte frente policromia e verso P/B", () => {
@@ -749,10 +749,10 @@ describe("máquina Capa/Miolo com barra", () => {
       val_maquina: "Digital Cor/PB",
       txt_papel_desc: "Capa: CF 250g\nMiolo: Offset 90g",
     });
-    expect(spec.componentes.find((c) => c.tipo === "CAPA")?.lotes[0].maquina_link).toBe(
+    expect(spec.componentes.find((c) => c.tipo === "CAPA")?.lotes[0]!.maquina_link).toBe(
       "Digital Cor",
     );
-    expect(spec.componentes.find((c) => c.tipo === "MIOLO")?.lotes[0].maquina_link).toBe(
+    expect(spec.componentes.find((c) => c.tipo === "MIOLO")?.lotes[0]!.maquina_link).toBe(
       "Digital PB",
     );
   });
@@ -776,8 +776,8 @@ describe("máquina Capa/Miolo com barra", () => {
       },
       { ...createEmptyGerenciaForm(), val_maquina: "PM52/SM74" },
     );
-    expect(spec.componentes[0].lotes[0].maquina_link).toBe("PM52");
-    expect(spec.componentes[1].lotes[0].maquina_link).toBe("SM74");
+    expect(spec.componentes[0]!.lotes[0]!.maquina_link).toBe("PM52");
+    expect(spec.componentes[1]!.lotes[0]!.maquina_link).toBe("SM74");
   });
 
   it("não sobrescreve máquinas já distintas", () => {
@@ -799,8 +799,8 @@ describe("máquina Capa/Miolo com barra", () => {
       },
       { ...createEmptyGerenciaForm(), val_maquina: "Offset/Digital" },
     );
-    expect(spec.componentes[0].lotes[0].maquina_link).toBe("Offset");
-    expect(spec.componentes[1].lotes[0].maquina_link).toBe("Digital");
+    expect(spec.componentes[0]!.lotes[0]!.maquina_link).toBe("Offset");
+    expect(spec.componentes[1]!.lotes[0]!.maquina_link).toBe("Digital");
   });
 });
 
@@ -825,8 +825,8 @@ describe("formato por lote", () => {
         },
       ],
     });
-    expect(spec.componentes[0].lotes[0].formato).toBe("A5");
-    expect(spec.componentes[0].lotes[1].formato).toBeUndefined();
+    expect(spec.componentes[0]!.lotes[0]!.formato).toBe("A5");
+    expect(spec.componentes[0]!.lotes[1]!.formato).toBeUndefined();
     expect(specHasLoteFormatoOverride(spec)).toBe(true);
   });
 

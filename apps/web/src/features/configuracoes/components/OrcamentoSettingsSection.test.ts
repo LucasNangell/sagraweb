@@ -27,12 +27,12 @@ describe("mão de obra no save de parâmetros", () => {
     expect(spec).toEqual(expect.objectContaining({ chave: "pessoal_por_hora", kind: "bool" }));
 
     const ligado = buildOrcamentoParametrosPayload({ pessoal_por_hora: "1" });
-    expect(ligado.pessoal_por_hora).toBe("1");
+    expect(ligado["pessoal_por_hora"]).toBe("1");
 
     const desligado = buildOrcamentoParametrosPayload({ pessoal_por_hora: "0" });
-    expect(desligado.pessoal_por_hora).toBe("0");
+    expect(desligado["pessoal_por_hora"]).toBe("0");
 
     const vazio = buildOrcamentoParametrosPayload({});
-    expect(vazio.pessoal_por_hora).toBe("0");
+    expect(vazio["pessoal_por_hora"]).toBe("0");
   });
 });

@@ -5,7 +5,7 @@ import { AdminSupportMessagesPage } from "@/features/support/components/AdminSup
 
 export const Route = createFileRoute("/_authenticated/admin/mensagens")({
   validateSearch: (search: Record<string, unknown>) => {
-    const raw = search.ticket;
+    const raw = search["ticket"];
     const ticket =
       typeof raw === "number"
         ? raw

@@ -63,10 +63,11 @@ export function EmailGalLookupField({
         setOpen(false);
         return;
       }
-      if (res.items.length === 1) {
-        onChange(res.items[0].email);
+      const [match] = res.items;
+      if (res.items.length === 1 && match) {
+        onChange(match.email);
         setOpen(false);
-        onToast?.(`${res.items[0].name} → ${res.items[0].email}`);
+        onToast?.(`${match.name} → ${match.email}`);
         return;
       }
       setOptions(res.items);

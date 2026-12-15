@@ -159,7 +159,7 @@ export function aplicarLombadaAutomatica(
   const atual = gerais.filter(isAutoLombada);
   const jaCerto =
     limpo === spec &&
-    (obs == null ? atual.length === 0 : atual.length === 1 && atual[0].obs === obs);
+    (obs == null ? atual.length === 0 : atual.length === 1 && atual[0]?.obs === obs);
   if (jaCerto) return null;
 
   let nextGerais: TechSpecAcabamento[];

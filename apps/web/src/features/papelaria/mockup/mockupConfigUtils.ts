@@ -34,29 +34,29 @@ export function validateMockupConfigObject(data: unknown): string | null {
     return "Configuração deve ser um objeto JSON.";
   }
   const obj = data as Record<string, unknown>;
-  if (typeof obj.modo !== "string" || !VALID_MODOS.has(obj.modo)) {
+  if (typeof obj["modo"] !== "string" || !VALID_MODOS.has(obj["modo"])) {
     return "Campo obrigatório inválido: modo.";
   }
-  if (!Array.isArray(obj.faces) || obj.faces.length === 0) {
+  if (!Array.isArray(obj["faces"]) || obj["faces"].length === 0) {
     return "Campo obrigatório inválido: faces.";
   }
-  for (const face of obj.faces) {
+  for (const face of obj["faces"]) {
     if (!face || typeof face !== "object") return "Cada face deve ser um objeto.";
     const f = face as Record<string, unknown>;
-    if (typeof f.id !== "string" || !f.id.trim()) {
+    if (typeof f["id"] !== "string" || !f["id"].trim()) {
       return "Cada face precisa de id.";
     }
-    if (typeof f.pageIndex !== "number") {
-      return `Face '${f.id}': pageIndex numérico obrigatório.`;
+    if (typeof f["pageIndex"] !== "number") {
+      return `Face '${f["id"]}': pageIndex numérico obrigatório.`;
     }
-    if (!f.style3d || typeof f.style3d !== "object") {
-      return `Face '${f.id}': style3d obrigatório.`;
+    if (!f["style3d"] || typeof f["style3d"] !== "object") {
+      return `Face '${f["id"]}': style3d obrigatório.`;
     }
   }
-  if (typeof obj.larguraAbertaMm !== "number" || obj.larguraAbertaMm <= 0) {
+  if (typeof obj["larguraAbertaMm"] !== "number" || obj["larguraAbertaMm"] <= 0) {
     return "larguraAbertaMm numérico positivo obrigatório.";
   }
-  if (typeof obj.alturaAbertaMm !== "number" || obj.alturaAbertaMm <= 0) {
+  if (typeof obj["alturaAbertaMm"] !== "number" || obj["alturaAbertaMm"] <= 0) {
     return "alturaAbertaMm numérico positivo obrigatório.";
   }
   return null;

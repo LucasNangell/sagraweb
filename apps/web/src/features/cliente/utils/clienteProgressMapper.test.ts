@@ -47,7 +47,7 @@ describe("lastCompletedIndex", () => {
 describe("deriveStepVisualState", () => {
   it("marca pendência como warning", () => {
     const steps = [makeStep({ pendencia_label: "Resolver" })];
-    expect(deriveStepVisualState(steps[0], 0, steps)).toBe("warning");
+    expect(deriveStepVisualState(steps[0]!, 0, steps)).toBe("warning");
   });
 
   it("marca concluído como done", () => {
@@ -55,7 +55,7 @@ describe("deriveStepVisualState", () => {
       makeStep({ ordem: 1, concluido: true }),
       makeStep({ ordem: 2, concluido: false }),
     ];
-    expect(deriveStepVisualState(steps[0], 0, steps)).toBe("done");
+    expect(deriveStepVisualState(steps[0]!, 0, steps)).toBe("done");
   });
 });
 
@@ -80,8 +80,8 @@ describe("mapTimelineToProgressSteps", () => {
     );
     const result = mapTimelineToProgressSteps(steps);
     expect(result).toHaveLength(7);
-    expect(result[0].state).toBe("done");
-    expect(result[2].state).toBe("current");
+    expect(result[0]!.state).toBe("done");
+    expect(result[2]!.state).toBe("current");
   });
 });
 

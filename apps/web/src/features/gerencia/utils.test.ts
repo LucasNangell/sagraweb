@@ -149,6 +149,7 @@ function baseForm(
   GerenciaFormState,
   | "req_categoria"
   | "op_os"
+  | "val_produto"
   | "val_pgs"
   | "val_modelos"
   | "chk_fv"
@@ -704,7 +705,7 @@ describe("recalculateGerenciaCalcs", () => {
       componentes: [
         {
           ...mixed.componentes[0],
-          lotes: mixed.componentes[0].lotes.map((l) => ({
+          lotes: mixed.componentes[0]!.lotes.map((l) => ({
             ...l,
             formato: undefined,
           })),

@@ -23,6 +23,7 @@ import {
   type SyncDeletePolicy,
   type SyncMode,
   type SyncPolicyRow,
+  type SyncServiceCard,
   type SyncTableName,
   type SystemWatchdogSyncStatus,
 } from "@/api/adminSync";
@@ -244,8 +245,8 @@ export function SincronizacaoSettingsSection() {
           ) : null}
           {counts ? (
             <p className="mt-3 text-xs text-slate-600">
-              Fila de exclusões OS: pendentes {counts.pending ?? 0}, quarentena{" "}
-              {counts.blocked ?? 0}, aprovadas {counts.approved ?? 0}.
+              Fila de exclusões OS: pendentes {counts["pending"] ?? 0}, quarentena{" "}
+              {counts["blocked"] ?? 0}, aprovadas {counts["approved"] ?? 0}.
             </p>
           ) : null}
         </ConfigSectionBody>
@@ -505,14 +506,9 @@ function ServiceCard({
   onRestart,
 }: {
   title: string;
-  service?: {
-    exists: boolean;
-    status: string | null;
-    healthy: boolean;
-    data_stale?: boolean;
-    mdb_count?: number | null;
-    mysql_count?: number | null;
-  };
+  service?: Pick<SyncServiceCard,
+    "exists" | "status" | "healthy" | "data_stale" | "data_lagging" | "mdb_count" | "mysql_count" | "sample"
+  >;
   heartbeat?: {
     present: boolean;
     phase: string | null;

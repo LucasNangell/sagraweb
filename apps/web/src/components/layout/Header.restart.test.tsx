@@ -25,7 +25,7 @@ describe("Header restart button", () => {
       isAuthenticated: true,
       isHydrating: false,
       user: { ponto: 1, nome: "Admin", ip: "127.0.0.1" },
-      permissions: parsePermissionsFromApi({ sb_inicio: true }),
+      permissions: parsePermissionsFromApi({ ip: "127.0.0.1", sb_inicio: true }),
     });
   });
 
@@ -37,6 +37,7 @@ describe("Header restart button", () => {
   it("mostra o botão com sb_reiniciar_sistema", () => {
     useAuthStore.setState({
       permissions: parsePermissionsFromApi({
+        ip: "127.0.0.1",
         sb_inicio: true,
         sb_reiniciar_sistema: true,
       }),

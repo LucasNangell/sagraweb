@@ -16,10 +16,10 @@ export async function fetchProblemasPadrao(): Promise<ProblemaPadrao[]> {
 
 function normalizeProblemaPadrao(raw: Record<string, unknown>): ProblemaPadrao {
   return {
-    ID: Number(raw.ID ?? raw.id ?? 0),
-    TituloPT: String(raw.TituloPT ?? raw.titulopt ?? raw.titulo ?? ""),
-    ProbTecHTML: String(raw.ProbTecHTML ?? raw.probtechhtml ?? raw.html ?? ""),
-    Categoria: String(raw.Categoria ?? raw.categoria ?? "Geral"),
+    ID: Number(raw["ID"] ?? raw["id"] ?? 0),
+    TituloPT: String(raw["TituloPT"] ?? raw["titulopt"] ?? raw["titulo"] ?? ""),
+    ProbTecHTML: String(raw["ProbTecHTML"] ?? raw["probtechhtml"] ?? raw["html"] ?? ""),
+    Categoria: String(raw["Categoria"] ?? raw["categoria"] ?? "Geral"),
   };
 }
 

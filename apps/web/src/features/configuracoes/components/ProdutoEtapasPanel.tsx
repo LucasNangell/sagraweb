@@ -375,7 +375,10 @@ export function ProdutoEtapasPanel({
                     setDraft((d) => {
                       if (idx === 0) return d;
                       const next = d.slice();
-                      [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                      const previous = next[idx - 1];
+                      const current = next[idx];
+                      if (!previous || !current) return d;
+                      [next[idx - 1], next[idx]] = [current, previous];
                       return next;
                     })
                   }
@@ -391,7 +394,10 @@ export function ProdutoEtapasPanel({
                     setDraft((d) => {
                       if (idx >= d.length - 1) return d;
                       const next = d.slice();
-                      [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                      const current = next[idx];
+                      const following = next[idx + 1];
+                      if (!current || !following) return d;
+                      [next[idx], next[idx + 1]] = [following, current];
                       return next;
                     })
                   }

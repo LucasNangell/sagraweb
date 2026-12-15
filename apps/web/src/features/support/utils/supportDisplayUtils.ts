@@ -20,7 +20,7 @@ export function supportTicketStatusLabel(ticket: SupportMessage): string {
     return "Aberto";
   }
   const last = thread[thread.length - 1];
-  if (last.AutorTipo === "admin") {
+  if (last?.AutorTipo === "admin") {
     return "Respondido";
   }
   return "Aguardando resposta";
@@ -57,7 +57,7 @@ export function supportTicketStatusTone(
     return "open";
   }
   const last = thread[thread.length - 1];
-  if (last.AutorTipo === "admin") {
+  if (last?.AutorTipo === "admin") {
     return "answered";
   }
   return "waiting";

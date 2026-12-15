@@ -88,20 +88,20 @@ function pickBoolean(value: unknown): boolean | null {
 
 function extractDetalhes(data: Record<string, unknown>): Record<string, unknown> | null {
   return (
-    parseJsonObject(data.DetalhesJson) ??
-    parseJsonObject(data.detalhesJson) ??
-    parseJsonObject(data.detalhes) ??
-    parseJsonObject(data.details) ??
-    parseJsonObject(data.payload)
+    parseJsonObject(data["DetalhesJson"]) ??
+    parseJsonObject(data["detalhesJson"]) ??
+    parseJsonObject(data["detalhes"]) ??
+    parseJsonObject(data["details"]) ??
+    parseJsonObject(data["payload"])
   );
 }
 
 function extractRawMessage(data: Record<string, unknown>): SupportThreadMessage | null {
   const payload =
-    data.payload && typeof data.payload === "object"
-      ? (data.payload as Record<string, unknown>)
+    data["payload"] && typeof data["payload"] === "object"
+      ? (data["payload"] as Record<string, unknown>)
       : null;
-  const candidates = [data.message, payload?.message];
+  const candidates = [data["message"], payload?.["message"]];
   for (const candidate of candidates) {
     if (candidate && typeof candidate === "object") {
       const normalized = normalizeSupportThreadMessage(
@@ -142,84 +142,84 @@ export function normalizeSupportWsEvent(data: unknown): NormalizedSupportWsEvent
   const raw = data as Record<string, unknown>;
   const detalhes = extractDetalhes(raw);
   const payload =
-    raw.payload && typeof raw.payload === "object"
-      ? (raw.payload as Record<string, unknown>)
+    raw["payload"] && typeof raw["payload"] === "object"
+      ? (raw["payload"] as Record<string, unknown>)
       : null;
   const ticketObj =
-    raw.ticket && typeof raw.ticket === "object"
-      ? (raw.ticket as Record<string, unknown>)
+    raw["ticket"] && typeof raw["ticket"] === "object"
+      ? (raw["ticket"] as Record<string, unknown>)
       : null;
 
-  const type = pickString(raw.type, payload?.type);
-  const action = pickString(raw.action, payload?.action, detalhes?.type, detalhes?.action);
+  const type = pickString(raw["type"], payload?.["type"]);
+  const action = pickString(raw["action"], payload?.["action"], detalhes?.["type"], detalhes?.["action"]);
 
   const message = extractRawMessage(raw);
   const messageId = pickNumber(
-    raw.message_id,
-    raw.messageId,
+    raw["message_id"],
+    raw["messageId"],
     message?.Id,
-    detalhes?.message_id,
-    detalhes?.messageId,
+    detalhes?.["message_id"],
+    detalhes?.["messageId"],
   );
 
   const ticketId = pickNumber(
-    raw.ticket_id,
-    raw.ticketId,
-    raw.support_message_id,
-    raw.supportMessageId,
-    ticketObj?.id,
-    ticketObj?.Id,
-    payload?.ticket_id,
-    payload?.ticketId,
-    payload?.support_message_id,
-    detalhes?.ticket_id,
-    detalhes?.ticketId,
-    detalhes?.support_message_id,
+    raw["ticket_id"],
+    raw["ticketId"],
+    raw["support_message_id"],
+    raw["supportMessageId"],
+    ticketObj?.["id"],
+    ticketObj?.["Id"],
+    payload?.["ticket_id"],
+    payload?.["ticketId"],
+    payload?.["support_message_id"],
+    detalhes?.["ticket_id"],
+    detalhes?.["ticketId"],
+    detalhes?.["support_message_id"],
     message?.TicketId,
   );
 
   const authorRole = pickString(
-    raw.author_role,
-    raw.authorRole,
-    payload?.author_role,
+    raw["author_role"],
+    raw["authorRole"],
+    payload?.["author_role"],
     message?.AutorTipo,
-    detalhes?.author_role,
+    detalhes?.["author_role"],
   );
 
   const authorLabel = pickString(
-    raw.author_label,
-    raw.authorLabel,
-    payload?.author_label,
+    raw["author_label"],
+    raw["authorLabel"],
+    payload?.["author_label"],
     message?.AutorNome,
-    detalhes?.author_label,
+    detalhes?.["author_label"],
   );
 
-  const typing = pickBoolean(raw.typing ?? payload?.typing);
+  const typing = pickBoolean(raw["typing"] ?? payload?.["typing"]);
 
   const targetPonto = pickString(
-    raw.target_ponto,
-    raw.targetPonto,
-    raw.target_user,
-    raw.targetUser,
-    payload?.target_ponto,
-    detalhes?.target_ponto,
+    raw["target_ponto"],
+    raw["targetPonto"],
+    raw["target_user"],
+    raw["targetUser"],
+    payload?.["target_ponto"],
+    detalhes?.["target_ponto"],
   );
 
-  const recipientUserId = pickString(raw.target_user, raw.targetUser, raw.recipient_user_id);
+  const recipientUserId = pickString(raw["target_user"], raw["targetUser"], raw["recipient_user_id"]);
 
-  const ticketStatus = pickString(raw.ticket_status, raw.ticketStatus, payload?.ticket_status);
+  const ticketStatus = pickString(raw["ticket_status"], raw["ticketStatus"], payload?.["ticket_status"]);
 
-  const notificationId = pickNumber(raw.notification_id, raw.notificationId);
+  const notificationId = pickNumber(raw["notification_id"], raw["notificationId"]);
 
   const isSupportEvent =
-    Boolean(type && !NON_SUPPORT_WS_TYPES.has(type)) &&
+    type !== null && !NON_SUPPORT_WS_TYPES.has(type) &&
     (type.startsWith("support_") ||
       action === "support_reply" ||
       action === "support_incoming" ||
       action === "cliente_support" ||
-      detalhes?.type === "support_reply" ||
-      detalhes?.type === "support_incoming" ||
-      detalhes?.type === "cliente_support");
+      detalhes?.["type"] === "support_reply" ||
+      detalhes?.["type"] === "support_incoming" ||
+      detalhes?.["type"] === "cliente_support");
 
   return {
     type,

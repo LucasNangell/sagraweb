@@ -1,4 +1,4 @@
-import type { HistoryPayload } from "../types";
+import type { HistoryPayload } from "./types";
 
 export function mergeGravacaoPendenteObservacoes(
   homeObs: string,

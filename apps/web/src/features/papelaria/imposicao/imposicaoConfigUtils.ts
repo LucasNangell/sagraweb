@@ -92,9 +92,9 @@ function normalizeOcupadas(
         throw new Error(`${label}.${key} deve ser inteiro.`);
       }
     }
-    const col = rec.col as number;
-    const row = rec.row as number;
-    const pagina = rec.pagina as number;
+    const col = rec["col"] as number;
+    const row = rec["row"] as number;
+    const pagina = rec["pagina"] as number;
     if (col < 0 || col >= cols) {
       throw new Error(`${label}.col fora da grade (0..${cols - 1}).`);
     }
@@ -109,7 +109,7 @@ function normalizeOcupadas(
       throw new Error(`${label}: célula (${col},${row}) duplicada.`);
     }
     seenCells.add(cellKey);
-    const rotacao = normalizeRotacao(rec.rotacao, label);
+    const rotacao = normalizeRotacao(rec["rotacao"], label);
     out.push(
       rotacao === 0
         ? { col, row, pagina }
@@ -202,26 +202,26 @@ export function fillGridWithPagina(
 function coerceRaw(data: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...data };
 
-  if (!out.folha_mm && out.folha && typeof out.folha === "object") {
-    const f = out.folha as Record<string, unknown>;
-    out.folha_mm = {
-      largura: f.largura_mm ?? f.largura,
-      altura: f.altura_mm ?? f.altura,
+  if (!out["folha_mm"] && out["folha"] && typeof out["folha"] === "object") {
+    const f = out["folha"] as Record<string, unknown>;
+    out["folha_mm"] = {
+      largura: f["largura_mm"] ?? f["largura"],
+      altura: f["altura_mm"] ?? f["altura"],
     };
   }
 
-  if (!out.espacamento_mm) {
-    out.espacamento_mm = { horizontal: 0, vertical: 0 };
+  if (!out["espacamento_mm"]) {
+    out["espacamento_mm"] = { horizontal: 0, vertical: 0 };
   }
 
-  if (out.sangria_mm == null) out.sangria_mm = 0;
-  if (out.marcas_corte == null) out.marcas_corte = false;
-  if (out.marcas_pdf_path === undefined) out.marcas_pdf_path = null;
-  if (out.imposicao_pdf_path === undefined) out.imposicao_pdf_path = null;
-  if (out.centralizar_na_folha == null) out.centralizar_na_folha = true;
-  if (out.work_style == null) out.work_style = "Simplex";
-  if (out.usar_pre_impresso == null) out.usar_pre_impresso = false;
-  if (out.jdf_import_root === undefined) out.jdf_import_root = null;
+  if (out["sangria_mm"] == null) out["sangria_mm"] = 0;
+  if (out["marcas_corte"] == null) out["marcas_corte"] = false;
+  if (out["marcas_pdf_path"] === undefined) out["marcas_pdf_path"] = null;
+  if (out["imposicao_pdf_path"] === undefined) out["imposicao_pdf_path"] = null;
+  if (out["centralizar_na_folha"] == null) out["centralizar_na_folha"] = true;
+  if (out["work_style"] == null) out["work_style"] = "Simplex";
+  if (out["usar_pre_impresso"] == null) out["usar_pre_impresso"] = false;
+  if (out["jdf_import_root"] === undefined) out["jdf_import_root"] = null;
 
   return out;
 }
@@ -238,40 +238,40 @@ export function validateImposicaoConfigObject(
   }
   const raw = coerceRaw(data as Record<string, unknown>);
 
-  const folhaRaw = raw.folha_mm;
+  const folhaRaw = raw["folha_mm"];
   if (!folhaRaw || typeof folhaRaw !== "object" || Array.isArray(folhaRaw)) {
     throw new Error("Campo obrigatório ausente: folha_mm.");
   }
   const folha = folhaRaw as Record<string, unknown>;
 
-  const paginaRaw = raw.pagina;
+  const paginaRaw = raw["pagina"];
   if (!paginaRaw || typeof paginaRaw !== "object" || Array.isArray(paginaRaw)) {
     throw new Error("Campo obrigatório ausente: pagina.");
   }
   const pagina = paginaRaw as Record<string, unknown>;
-  const origem = pagina.origem;
+  const origem = pagina["origem"];
   if (origem !== "borda" && origem !== "fixixa") {
     throw new Error("pagina.origem inválido. Valores: borda, fixixa.");
   }
 
-  const gridRaw = raw.grid;
+  const gridRaw = raw["grid"];
   if (!gridRaw || typeof gridRaw !== "object" || Array.isArray(gridRaw)) {
     throw new Error("Campo obrigatório ausente: grid.");
   }
   const grid = gridRaw as Record<string, unknown>;
 
-  const espRaw = raw.espacamento_mm;
+  const espRaw = raw["espacamento_mm"];
   if (!espRaw || typeof espRaw !== "object" || Array.isArray(espRaw)) {
     throw new Error("Campo obrigatório ausente: espacamento_mm.");
   }
   const esp = espRaw as Record<string, unknown>;
 
-  const sangria = raw.sangria_mm;
+  const sangria = raw["sangria_mm"];
   if (!isNumber(sangria) || sangria < 0) {
     throw new Error("sangria_mm deve ser numérico >= 0.");
   }
 
-  const workStyle = raw.work_style;
+  const workStyle = raw["work_style"];
   if (
     typeof workStyle !== "string" ||
     !VALID_WORK_STYLES.includes(workStyle as PapelariaImposicaoWorkStyle)
@@ -294,13 +294,13 @@ export function validateImposicaoConfigObject(
     colunas: cols,
     linhas: rows,
   };
-  if (grid.ocupadas !== undefined && grid.ocupadas !== null) {
-    gridOut.ocupadas = normalizeOcupadas(grid.ocupadas, cols, rows, "grid.ocupadas");
+  if (grid["ocupadas"] !== undefined && grid["ocupadas"] !== null) {
+    gridOut.ocupadas = normalizeOcupadas(grid["ocupadas"], cols, rows, "grid.ocupadas");
   }
   if (work_style === "Duplex") {
-    if (grid.ocupadas_verso !== undefined && grid.ocupadas_verso !== null) {
+    if (grid["ocupadas_verso"] !== undefined && grid["ocupadas_verso"] !== null) {
       gridOut.ocupadas_verso = normalizeOcupadas(
-        grid.ocupadas_verso,
+        grid["ocupadas_verso"],
         cols,
         rows,
         "grid.ocupadas_verso",
@@ -323,7 +323,7 @@ export function validateImposicaoConfigObject(
     marcas_corte: requireBool(raw, "marcas_corte"),
     marcas_pdf_path: (() => {
       const marcas = requireBool(raw, "marcas_corte");
-      const pathRaw = raw.marcas_pdf_path;
+      const pathRaw = raw["marcas_pdf_path"];
       if (pathRaw == null || pathRaw === "") {
         if (marcas && requireMarcasPdf) {
           throw new Error(
@@ -344,11 +344,11 @@ export function validateImposicaoConfigObject(
     centralizar_na_folha: requireBool(raw, "centralizar_na_folha"),
     work_style,
     usar_pre_impresso:
-      raw.usar_pre_impresso == null
+      raw["usar_pre_impresso"] == null
         ? false
         : requireBool(raw, "usar_pre_impresso"),
     jdf_import_root: (() => {
-      const pathRaw = raw.jdf_import_root;
+      const pathRaw = raw["jdf_import_root"];
       if (pathRaw == null || pathRaw === "") return null;
       if (typeof pathRaw !== "string") {
         throw new Error("jdf_import_root deve ser texto.");
@@ -357,7 +357,7 @@ export function validateImposicaoConfigObject(
       return path || null;
     })(),
     imposicao_pdf_path: (() => {
-      const pathRaw = raw.imposicao_pdf_path;
+      const pathRaw = raw["imposicao_pdf_path"];
       if (pathRaw == null || pathRaw === "") return null;
       if (typeof pathRaw !== "string") {
         throw new Error("imposicao_pdf_path deve ser texto.");
@@ -447,11 +447,11 @@ export function parseImposicaoVariantsJson(
   if (isVariantsEnvelope(obj)) {
     return {
       digital:
-        obj.digital == null
+        obj["digital"] == null
           ? null
-          : validateImposicaoConfigObject(obj.digital),
+          : validateImposicaoConfigObject(obj["digital"]),
       offset:
-        obj.offset == null ? null : validateImposicaoConfigObject(obj.offset),
+        obj["offset"] == null ? null : validateImposicaoConfigObject(obj["offset"]),
     };
   }
   const single = validateImposicaoConfigObject(obj);

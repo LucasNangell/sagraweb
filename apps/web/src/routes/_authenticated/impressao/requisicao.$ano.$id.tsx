@@ -14,8 +14,8 @@ export const Route = createFileRoute(
   "/_authenticated/impressao/requisicao/$ano/$id",
 )({
   validateSearch: (search: Record<string, unknown>) => ({
-    mode: parseMode(search.mode),
-    print: search.print === "1" || search.print === 1 || search.print === true,
+    mode: parseMode(search["mode"]),
+    print: search["print"] === "1" || search["print"] === 1 || search["print"] === true,
   }),
   component: RequisicaoPrintRoute,
 });

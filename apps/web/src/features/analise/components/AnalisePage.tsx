@@ -296,7 +296,7 @@ export function AnalisePage({ search }: AnalisePageProps) {
     for (let i = 0; i < osVersions.length; i++) {
       const version = osVersions[i];
       const query = versionPdfPageQueries[i];
-      if (query?.isSuccess && query.data) {
+      if (version && query?.isSuccess && query.data) {
         map[`v${version.version}`] = query.data.perFile;
       }
     }
@@ -418,7 +418,7 @@ export function AnalisePage({ search }: AnalisePageProps) {
     setVersaoKey((prev) => {
       if (prev) return prev;
       const last = versions[versions.length - 1];
-      return `v${last.version}`;
+      return last ? `v${last.version}` : prev;
     });
   }, [versionsQuery.data]);
 
@@ -1815,7 +1815,7 @@ export function AnalisePage({ search }: AnalisePageProps) {
                     <ActionChip onClick={() => void handleOpenAnnotation()}>
                       <PenSquare className="size-3" /> Indicar no arquivo
                     </ActionChip>
-                    {hasIndicationInAnaliseHtml(selectedItem.html || "") ? (
+                    {hasIndicationInAnaliseHtml(selectedItem?.html || "") ? (
                       <ActionChip onClick={handleRemoveIndication}>
                         <Trash2 className="size-3" /> Remover indicação
                       </ActionChip>

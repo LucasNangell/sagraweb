@@ -17,7 +17,7 @@ Para conferir os gatilhos sem aceitar tarefas, acrescente `--observar`. Para sup
 
 Por padrão, o recebimento em Expedição, Correspondência ou SEDIR produz um inventário no log. Compare a lista com os derivados sintéticos permitidos. Para validar a exclusão no ambiente de teste, reinicie com a opção `--limpeza` e as mesmas OS sintéticas. A limpeza remove arquivos identificados no catálogo. Ela preserva os originais e as tabelas de itens, marcas e providências.
 
-O aviso de capacidade de DEV é registrado no log e em `tabAnaliseLabVolume`. Os destinatários administrativos configurados no SAGRA são usados no perfil de produção. A reserva padrão é de 2 GiB e pode ser ajustada por `--reserva-gib`.
+O aviso de capacidade de DEV é registrado no log e em `tabAnaliseLabVolume`. Para ensaiar a entrega no DEV, acrescente `--destinatario-teste PONTO` com o ponto sintético autorizado. Essa opção envia o aviso somente ao ponto informado. Os destinatários administrativos configurados no SAGRA são usados no perfil de produção. A reserva padrão é de 2 GiB e pode ser ajustada por `--reserva-gib`.
 
 ## Pausa e retomada
 

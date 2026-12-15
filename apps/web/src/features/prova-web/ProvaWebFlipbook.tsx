@@ -1142,10 +1142,10 @@ function resolveVisiblePages(
     return [];
   }
   if (pageIndex <= 0) {
-    return [pages[0]];
+    return pages.slice(0, 1);
   }
   if (pageIndex >= total - 1) {
-    return [pages[total - 1]];
+    return pages.slice(-1);
   }
   const left = pageIndex % 2 === 1 ? pageIndex : pageIndex - 1;
   return pages.slice(left, Math.min(left + 2, total - 1));
@@ -1158,7 +1158,8 @@ function spreadLabel(pages: ProvaWebPageMeta[], pageIndex: number): string {
   }
   const visible = resolveVisiblePages(pages, pageIndex);
   const first = visible[0];
-  const last = visible[visible.length - 1];
+  if (!first) return "";
+  const last = visible.at(-1) ?? first;
   if (first.role === "cover-front" && visible.length === 1) {
     return `Capa · ${total} páginas`;
   }

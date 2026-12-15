@@ -32,7 +32,7 @@ describe("fieldSizing from DB audit", () => {
   });
 
   it("keeps stats snapshot for key fields", () => {
-    expect(FIELD_LENGTH_STATS.val_titulo.p90).toBe(40);
-    expect(FIELD_LENGTH_STATS.txt_obs.p90).toBe(146);
+    expect(FIELD_LENGTH_STATS["val_titulo"].p90).toBe(40);
+    expect(FIELD_LENGTH_STATS["txt_obs"].p90).toBe(146);
   });
 });

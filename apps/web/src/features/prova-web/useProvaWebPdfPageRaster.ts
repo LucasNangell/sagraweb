@@ -51,7 +51,7 @@ export async function renderProvaWebUsablePage(args: {
   full.height = Math.max(1, Math.floor(viewport.height));
   const fullCtx = full.getContext("2d");
   if (!fullCtx) throw new Error("Canvas 2D indisponível.");
-  await page.render({ canvasContext: fullCtx, viewport, canvas: full }).promise;
+  await page.render({ canvasContext: fullCtx, viewport }).promise;
 
   const sx = full.width / Math.max(1e-6, pageWidthMm);
   const sy = full.height / Math.max(1e-6, pageHeightMm);

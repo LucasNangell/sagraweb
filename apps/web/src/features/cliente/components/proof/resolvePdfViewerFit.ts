@@ -1,5 +1,5 @@
 import type { PdfViewerFit } from "./ClienteProofViewer";
-import type { PapelariaMockupOrientacao } from "@/features/papelaria/mockup";
+import type { PapelariaMockupOrientacao } from "@/features/papelaria/mockup/types";
 
 /** Retrato → ajuste pela altura; paisagem → pela largura. */
 export function resolvePdfViewerFit(

@@ -132,34 +132,16 @@ function lotePristine(lote: TechSpecLote): boolean {
   );
 }
 
-function componentePristine(comp: TechSpecComponente): boolean {
-  return (
+function pristineLote(comp: TechSpecComponente): TechSpecLote | undefined {
+  const [lote] = comp.lotes;
+  if (
     comp.componente_id == null &&
     comp.lotes.length === 1 &&
     (comp.acabamentos ?? []).length === 0 &&
-    lotePristine(comp.lotes[0])
-  );
-}
-
-function isPristineGenerico(spec: TechSpec): boolean {
-  return (
-    spec.componentes.length === 1 &&
-    isGenericoComponente(spec.componentes[0]) &&
-    componentePristine(spec.componentes[0])
-  );
-}
-
-function isPristineCapaMiolo(spec: TechSpec): boolean {
-  if (spec.componentes.length !== 2) return false;
-  const [a, b] = spec.componentes;
-  return (
-    a.tipo === "CAPA" &&
-    b.tipo === "MIOLO" &&
-    normKey(a.nome) === normKey(COMPONENTE_LABELS.CAPA) &&
-    normKey(b.nome) === normKey(COMPONENTE_LABELS.MIOLO) &&
-    componentePristine(a) &&
-    componentePristine(b)
-  );
+    lote && lotePristine(lote)
+  ) {
+    return lote;
+  }
 }
 
 /**
@@ -172,24 +154,35 @@ export function componentesPadraoParaProduto(
   spec: TechSpec,
   produto: string,
 ): TechSpec | null {
+  const [first, second] = spec.componentes;
   if (produtoTemCapa(produto)) {
-    if (!isPristineGenerico(spec)) return null;
-    const base = spec.componentes[0].lotes[0];
+    if (spec.componentes.length !== 1 || !first || !isGenericoComponente(first)) return null;
+    const base = pristineLote(first);
+    if (!base) return null;
     const total = Number(base.paginas) || 0;
     const capa = createComponente("CAPA");
     const miolo = createComponente("MIOLO", {
       paginasInicial: total > 4 ? total - 4 : undefined,
     });
-    capa.lotes[0].maquina_link = base.maquina_link;
-    miolo.lotes[0].maquina_link = base.maquina_link;
+    for (const lote of [...capa.lotes, ...miolo.lotes]) {
+      lote.maquina_link = base.maquina_link;
+    }
     return { ...spec, componentes: [capa, miolo] };
   }
-  if (!isPristineCapaMiolo(spec)) return null;
-  const [capa, miolo] = spec.componentes;
+  if (
+    spec.componentes.length !== 2 ||
+    first?.tipo !== "CAPA" ||
+    second?.tipo !== "MIOLO" ||
+    normKey(first.nome) !== normKey(COMPONENTE_LABELS.CAPA) ||
+    normKey(second.nome) !== normKey(COMPONENTE_LABELS.MIOLO)
+  ) return null;
+  const capa = pristineLote(first);
+  const miolo = pristineLote(second);
+  if (!capa || !miolo) return null;
   const paginas =
-    (Number(capa.lotes[0].paginas) || 0) + (Number(miolo.lotes[0].paginas) || 0);
-  const maqCapa = capa.lotes[0].maquina_link.trim();
-  const maqMiolo = miolo.lotes[0].maquina_link.trim();
+    (Number(capa.paginas) || 0) + (Number(miolo.paginas) || 0);
+  const maqCapa = capa.maquina_link.trim();
+  const maqMiolo = miolo.maquina_link.trim();
   const generico = createGenericoComponente({
     paginas,
     maquina: maqCapa === maqMiolo ? maqCapa : maqMiolo || maqCapa,

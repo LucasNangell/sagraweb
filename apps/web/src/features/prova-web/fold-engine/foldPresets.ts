@@ -289,6 +289,6 @@ export function sheetFromPreset(
   heightMm: number,
 ): { creases: FoldCrease[]; operations: FoldOperation[] } {
   const gen =
-    FOLD_PRESET_GENERATORS[preset] ?? FOLD_PRESET_GENERATORS.biparte_vertical!;
+    FOLD_PRESET_GENERATORS[preset] ?? FOLD_PRESET_GENERATORS["biparte_vertical"]!;
   return gen(widthMm, heightMm);
 }

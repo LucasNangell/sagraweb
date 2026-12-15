@@ -83,9 +83,9 @@ describe("producaoGanttLayout", () => {
     const end = new Date("2026-06-15T11:00:00");
     const cols = buildHourColumns(start, end);
     expect(cols.length).toBe(3);
-    expect(cols[0].widthPx).toBe(64);
+    expect(cols[0]!.widthPx).toBe(64);
     expect(timelineWidthPx(cols)).toBe(192);
-    expect(cols[0].label).toMatch(/08:00/);
+    expect(cols[0]!.label).toMatch(/08:00/);
     expect(ganttMetaWidthPx()).toBe(220 + 80 + 80 + 150);
   });
 });

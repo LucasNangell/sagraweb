@@ -24,9 +24,9 @@ const PONTO_HINT = "Informe somente números do ponto, sem letras, pontos ou tra
 const LOGIN_HINT = "Use o e-mail cadastrado ou o ponto numérico.";
 
 export const Route = createFileRoute("/login/")({
-  validateSearch: (search: Record<string, unknown>) => ({
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } => ({
     redirect: normalizeAppRedirect(
-      typeof search.redirect === "string" ? search.redirect : undefined,
+      typeof search["redirect"] === "string" ? search["redirect"] : undefined,
     ),
   }),
   component: LoginPage,

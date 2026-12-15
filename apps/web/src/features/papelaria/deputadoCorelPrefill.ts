@@ -47,31 +47,31 @@ export function deputadoLookupToCorelPrefill(
 ): Record<string, string> {
   const out: Record<string, string> = {};
   const nome = (dep.nome_eleitoral || dep.nome || "").trim();
-  if (nome) out.nome_deputado = nome;
+  if (nome) out["nome_deputado"] = nome;
 
   const genero = inferirGeneroCargo(dep.sexo);
-  if (genero) out.genero = genero;
+  if (genero) out["genero"] = genero;
 
   const partido = (dep.partido || "").trim();
-  if (partido) out.partido = partido;
+  if (partido) out["partido"] = partido;
 
   const uf = (dep.uf || "").trim().toUpperCase();
-  if (uf) out.uf = uf;
+  if (uf) out["uf"] = uf;
 
   const gabRaw = (dep.gabinete || "").trim();
   if (gabRaw) {
     const anexo = extrairAnexo(gabRaw);
-    if (anexo) out.anexo = anexo;
+    if (anexo) out["anexo"] = anexo;
     const gabinete = extrairNumeroGabinete(gabRaw);
-    if (gabinete) out.gabinete = gabinete;
+    if (gabinete) out["gabinete"] = gabinete;
   }
 
   const email = (dep.email || "").trim().toLowerCase();
-  if (email) out.email = email;
+  if (email) out["email"] = email;
 
   const fones =
     (dep.fones_camara || "").trim() || formatarFonesCamara(dep.ramal);
-  if (fones) out.contato_assessor = fones;
+  if (fones) out["contato_assessor"] = fones;
 
   return out;
 }
@@ -94,7 +94,7 @@ export function applyCamaraCorelEnrichment(
   for (const [key, raw] of Object.entries(enrich)) {
     const valor = (raw || "").trim();
     if (!valor) continue;
-    if (key === "contato_assessor" && (next.contato_assessor || "").trim()) {
+    if (key === "contato_assessor" && (next["contato_assessor"] || "").trim()) {
       continue;
     }
     next[key] = valor;

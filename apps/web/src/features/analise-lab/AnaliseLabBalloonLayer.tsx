@@ -97,6 +97,7 @@ export function AnaliseLabBalloonLayer({
     const single = !isSpread || visiblePages.length === 1;
     if (single) {
       const page = visiblePages[0];
+      if (!page) return map;
       const { widthMm, heightMm } = pageSizeMm(page.widthPt, page.heightPt);
       map[page.page] = {
         left: slotWidth - pageSize.width,

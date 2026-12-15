@@ -289,7 +289,7 @@ class TestDeleteSubOsHistory:
 
         mdb_called: list[str] = []
 
-        def fake_dispatch(_name, cb):
+        def fake_dispatch(_name, cb, **kwargs):
             cb()
             mdb_called.append("ok")
 
@@ -324,6 +324,10 @@ class TestDeleteSubOsHistory:
 
 
 class TestAddOsHistoryGuardWithComponentes:
+    @pytest.fixture(autouse=True)
+    def isolate_protocol_guard(self, monkeypatch):
+        monkeypatch.setattr("services.os_protocolo_guard.require_protocolo_mysql", lambda _id, ano: ano)
+
     def test_rejeita_sem_confirmacao_quando_tem_componentes_ativos(self):
         from fastapi import HTTPException
 
@@ -342,5 +346,6 @@ class TestAddOsHistoryGuardWithComponentes:
                             usuario="918713",
                             confirm_main_os_target=False,
                         ),
+                        request=MagicMock(),
                     )
         assert exc.value.status_code == 403

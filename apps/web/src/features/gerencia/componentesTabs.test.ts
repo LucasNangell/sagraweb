@@ -51,7 +51,7 @@ describe("abas padrão por produto", () => {
   it("produto com capa troca Arquivo vazio por Capa + Miolo", () => {
     const base = spec(createGenericoComponente({ paginas: 40, maquina: "Offset" }));
     const next = componentesPadraoParaProduto(base, "Livro");
-    expect(next?.componentes.map((c) => [c.nome, c.tipo, c.lotes[0].paginas, c.lotes[0].maquina_link])).toEqual([
+    expect(next?.componentes.map((c) => [c.nome, c.tipo, c.lotes[0]!.paginas, c.lotes[0]!.maquina_link])).toEqual([
       ["Capa", "CAPA", 4, "Offset"],
       ["Miolo", "MIOLO", 36, "Offset"],
     ]);
@@ -60,14 +60,14 @@ describe("abas padrão por produto", () => {
   it("produto sem capa volta Capa + Miolo vazios para Arquivo", () => {
     const base = componentesPadraoParaProduto(spec(createGenericoComponente({ paginas: 40 })), "Livro")!;
     const next = componentesPadraoParaProduto(base, "Folder");
-    expect(next?.componentes.map((c) => [c.nome, c.lotes[0].paginas])).toEqual([["Arquivo", 40]]);
+    expect(next?.componentes.map((c) => [c.nome, c.lotes[0]!.paginas])).toEqual([["Arquivo", 40]]);
   });
 
   it("não reestrutura componentes já especificados", () => {
     const g = createGenericoComponente({ paginas: 40, papel: "Offset 90" });
     expect(componentesPadraoParaProduto(spec(g), "Livro")).toBeNull();
     const capa = createComponente("CAPA");
-    capa.lotes[0].papel_link = "CF 250g";
+    capa.lotes[0]!.papel_link = "CF 250g";
     expect(componentesPadraoParaProduto(spec(capa, createComponente("MIOLO")), "Folder")).toBeNull();
   });
 });

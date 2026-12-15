@@ -93,10 +93,10 @@ describe("especificação vinda do backend", () => {
   it("mantém ids, acabamentos do componente e gerais", () => {
     const spec = techSpecFromEspecificacao(raw);
     expect(spec.componentes.map((c) => c.componente_id)).toEqual([10, 11]);
-    expect(spec.componentes[0].acabamentos).toEqual([
+    expect(spec.componentes[0]!.acabamentos).toEqual([
       expect.objectContaining({ catalog_id: 5, label: "Laminação Brilho" }),
     ]);
-    expect(spec.componentes[0].lotes[0].papel_link).toBe("Couché Fosco 250gr");
+    expect(spec.componentes[0]!.lotes[0]!.papel_link).toBe("Couché Fosco 250gr");
     expect(spec.acabamentosGerais?.[0]?.label).toBe("- Furo para wire-o");
   });
 

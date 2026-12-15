@@ -14,10 +14,10 @@ describe("imposicaoGridLayout", () => {
     expect(folhaW).toBe(297);
     expect(cells).toHaveLength(2);
     // Sem ocupadas explícitas: step & repeat da página 1.
-    expect(cells[0].pagina).toBe(1);
-    expect(cells[1].pagina).toBe(1);
-    expect(cells[0].xMm).toBeCloseTo(0.5, 2);
-    expect(cells[1].xMm).toBeCloseTo(148.5, 2);
+    expect(cells[0]!.pagina).toBe(1);
+    expect(cells[1]!.pagina).toBe(1);
+    expect(cells[0]!.xMm).toBeCloseTo(0.5, 2);
+    expect(cells[1]!.xMm).toBeCloseTo(148.5, 2);
   });
 
   it("permite repetir a mesma página e grade do verso", () => {
@@ -86,7 +86,7 @@ describe("imposicaoGridLayout", () => {
     expect(buildImposicaoGridLayout({
       ...DEFAULT_IMPOSICAO_CONFIG,
       grid: { colunas: 2, linhas: 1, ocupadas: cells },
-    }).cells[0].rotacao).toBe(0);
+    }).cells[0]!.rotacao).toBe(0);
   });
 
   it("paint permite repetir a mesma página", () => {

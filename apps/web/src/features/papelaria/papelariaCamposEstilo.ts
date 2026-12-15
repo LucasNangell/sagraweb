@@ -69,17 +69,17 @@ export function normalizarCamposEstilo(raw: unknown): Record<string, CampoEstilo
     if (!chave || !valor || typeof valor !== "object") continue;
     const v = valor as Record<string, unknown>;
     const entry: CampoEstilo = {};
-    const tam = v.tamanho_pt == null || v.tamanho_pt === "" ? null : Number(v.tamanho_pt);
+    const tam = v["tamanho_pt"] == null || v["tamanho_pt"] === "" ? null : Number(v["tamanho_pt"]);
     if (tam != null && Number.isFinite(tam) && tam >= 4 && tam <= 72) entry.tamanho_pt = tam;
-    const ah = String(v.align_h ?? "").toLowerCase();
+    const ah = String(v["align_h"] ?? "").toLowerCase();
     if (ah === "esquerda" || ah === "centro" || ah === "direita") entry.align_h = ah;
-    const av = String(v.align_v ?? "").toLowerCase();
+    const av = String(v["align_v"] ?? "").toLowerCase();
     if (av === "topo" || av === "meio" || av === "base") entry.align_v = av;
-    const x = coordEstilo(v.x_pt);
-    const y = coordEstilo(v.y_pt);
+    const x = coordEstilo(v["x_pt"]);
+    const y = coordEstilo(v["y_pt"]);
     if (x != null) entry.x_pt = x;
     if (y != null) entry.y_pt = y;
-    const grupo = String(v.grupo ?? "");
+    const grupo = String(v["grupo"] ?? "");
     if (GRUPO_RE.test(grupo)) entry.grupo = grupo;
     if (
       entry.tamanho_pt != null ||

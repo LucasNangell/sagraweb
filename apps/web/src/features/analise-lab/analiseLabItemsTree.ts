@@ -83,7 +83,7 @@ export function parseLabComponentDropId(
   id: string,
 ): { versaoLabel: string; componente: string } | null {
   const m = /^lab-comp:(.+)::(.+)$/.exec(id);
-  if (!m) return null;
+  if (!m || !m[1] || !m[2]) return null;
   return { versaoLabel: m[1], componente: m[2] };
 }
 

@@ -12,7 +12,7 @@ import {
 
 export const Route = createFileRoute("/login/reset")({
   validateSearch: (search: Record<string, unknown>) => ({
-    token: typeof search.token === "string" ? search.token : "",
+    token: typeof search["token"] === "string" ? search["token"] : "",
   }),
   component: ResetPasswordPage,
 });

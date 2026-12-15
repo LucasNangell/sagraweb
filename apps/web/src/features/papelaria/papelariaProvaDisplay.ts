@@ -26,7 +26,7 @@ function resolveVersao(
   jobVersao: number | null | undefined,
 ): number | null {
   const fromName = extractProvaVersionFromFilename(displayFile);
-  const fromDados = Number(dados.prova_numero);
+  const fromDados = Number(dados["prova_numero"]);
   const fromJob = Number(jobVersao);
   return (
     fromName ??
@@ -62,8 +62,8 @@ export function resolvePapelariaProvaDisplay(
   if (!arquivo && !suggested) return null;
 
   const dados = (job.dados ?? {}) as Record<string, unknown>;
-  const provaWebName = String(dados.prova_web_pdf_name ?? "").trim();
-  const provaEmailName = String(dados.prova_email_pdf_name ?? "").trim();
+  const provaWebName = String(dados["prova_web_pdf_name"] ?? "").trim();
+  const provaEmailName = String(dados["prova_email_pdf_name"] ?? "").trim();
   const prefersProvaFile =
     Boolean(arquivo) &&
     BASE_SEFOC_RE.test(arquivo) &&

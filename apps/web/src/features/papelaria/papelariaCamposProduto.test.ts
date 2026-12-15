@@ -88,9 +88,9 @@ describe("construirCamposProduto", () => {
     );
     expect(camposProduto?.arquivo).toBe("06592_Base.cdr");
     expect(Object.keys(camposProduto!.objetos)).toEqual(["NomeDep", "Endereco", "Contato"]);
-    const nome = camposProduto!.objetos.NomeDep;
+    const nome = camposProduto!.objetos["NomeDep"];
     expect(nome.map((e) => e.face)).toEqual(["Frente", "Verso"]);
-    expect(valores[nome[1].key]).toBe("Everton Rocha\nChefe de Gabinete");
+    expect(valores[nome[1]!.key]).toBe("Everton Rocha\nChefe de Gabinete");
     expect(camposProduto!.campos.map((c) => c.label)).toContain("Endereco — Frente (direita)");
     expect(new Set(camposProduto!.campos.map((c) => c.key)).size).toBe(5);
   });
@@ -110,8 +110,8 @@ describe("construirCamposProduto", () => {
     }));
     const escolhas = { ...escolhasIniciais(comChave), [chaveEscolha("NomeDep", 1)]: "Fulano\nAssessor" };
     const { camposProduto, valores } = construirCamposProduto(comChave, escolhas);
-    expect(camposProduto!.objetos.NomeDep[1].key).toBe("obj_nomedep_2");
-    expect(valores.obj_nomedep_2).toBe("Fulano\nAssessor");
+    expect(camposProduto!.objetos["NomeDep"][1]!.key).toBe("obj_nomedep_2");
+    expect(valores["obj_nomedep_2"]).toBe("Fulano\nAssessor");
   });
 
   it("mantém objetos do produto anterior fora das diferenças", () => {
@@ -143,7 +143,7 @@ describe("formulário e prévia com campos do produto", () => {
 
   it("prévia textual e ao vivo usam os campos do produto", () => {
     const tpl = camposModeloComProduto(CAMPOS_MODELO, camposProduto);
-    expect(tpl.NomeDep).toMatch(/^Frente:\n\{obj_nomedep_\d\}\nVerso:\n\{obj_nomedep_\d\}$/);
+    expect(tpl["NomeDep"]).toMatch(/^Frente:\n\{obj_nomedep_\d\}\nVerso:\n\{obj_nomedep_\d\}$/);
     const cfg = {
       faces: [
         { elementos: [{ id: "NomeDep", template: "{nome_deputado}" }] },
@@ -151,7 +151,7 @@ describe("formulário e prévia com campos do produto", () => {
       ],
     };
     const out = JSON.parse(previewConfigComProduto(JSON.stringify(cfg), camposProduto)!);
-    const [frente, verso] = camposProduto!.objetos.NomeDep;
+    const [frente, verso] = camposProduto!.objetos["NomeDep"];
     expect(out.faces[0].elementos[0].template).toBe(`{${frente.key}}`);
     expect(out.faces[1].elementos[0].template).toBe(`{${verso.key}}`);
   });

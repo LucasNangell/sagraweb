@@ -291,8 +291,9 @@ function mergeAcabamentos(
       const key = acabamentoKey(normalized);
       const existingIdx = seen.get(key);
       if (existingIdx != null) {
-        if (!out[existingIdx].obs && normalized.obs) {
-          out[existingIdx] = { ...out[existingIdx], obs: normalized.obs };
+        const existing = out[existingIdx];
+        if (existing && !existing.obs && normalized.obs) {
+          out[existingIdx] = { ...existing, obs: normalized.obs };
         }
         continue;
       }
@@ -456,7 +457,8 @@ export function parseLabeledMemo(text: string | undefined): LabeledMemoSegment[]
   const hits: { index: number; tipo: ComponenteTipo; nome: string }[] = [];
   let match: RegExpExecArray | null;
   while ((match = re.exec(src))) {
-    const tipo = LABEL_TO_TIPO[match[1].toLowerCase()];
+    const label = match[1];
+    const tipo = label && LABEL_TO_TIPO[label.toLowerCase()];
     if (!tipo) continue;
     hits.push({
       index: match.index,
@@ -466,16 +468,16 @@ export function parseLabeledMemo(text: string | undefined): LabeledMemoSegment[]
   }
   if (!hits.length) return [];
   const segments: LabeledMemoSegment[] = [];
-  for (let i = 0; i < hits.length; i++) {
-    const colonAt = src.indexOf(":", hits[i].index);
-    const start = colonAt >= 0 ? colonAt + 1 : hits[i].index;
-    const end = i + 1 < hits.length ? hits[i + 1].index : src.length;
+  for (const [i, hit] of hits.entries()) {
+    const colonAt = src.indexOf(":", hit.index);
+    const start = colonAt >= 0 ? colonAt + 1 : hit.index;
+    const end = hits[i + 1]?.index ?? src.length;
     const value = src
       .slice(start, end)
       .replace(/^[|\s,;]+|[|\s,;]+$/g, "")
       .trim();
     if (value) {
-      segments.push({ tipo: hits[i].tipo, nome: hits[i].nome, value });
+      segments.push({ tipo: hit.tipo, nome: hit.nome, value });
     }
   }
   return segments;
@@ -521,8 +523,9 @@ function findOrCreateComponent(
   const created = seg.tipo
     ? createComponente(seg.tipo)
     : createNamedComponente(seg.nome);
-  if (maquina && !created.lotes[0].maquina_link) {
-    created.lotes[0].maquina_link = maquina;
+  const [first] = created.lotes;
+  if (maquina && first && !first.maquina_link) {
+    first.maquina_link = maquina;
   }
   componentes.push(created);
   return created;
@@ -578,6 +581,7 @@ function parseComponentesFromPapelCores(
 
   for (const comp of componentes) {
     const lote = comp.lotes[0];
+    if (!lote) continue;
     lote.maquina_link =
       lote.maquina_link || maquinaForTipo(form.val_maquina, comp.tipo);
     lote.frente_verso = Boolean(form.chk_fv);
@@ -602,20 +606,21 @@ function parseComponentesFromPapelCores(
 
   const totalPages = parseInt(String(form.val_pgs || "").trim(), 10) || 0;
   if (componentes.length === 1) {
-    if (totalPages > 0 && componentes[0].lotes[0].paginas <= 0) {
-      componentes[0].lotes[0].paginas = totalPages;
+    const lote = componentes[0]?.lotes[0];
+    if (totalPages > 0 && lote && lote.paginas <= 0) {
+      lote.paginas = totalPages;
     }
   } else {
-    const capa = componentes.find((c) => c.tipo === "CAPA");
-    const miolo = componentes.find((c) => c.tipo === "MIOLO");
-    if (capa && capa.lotes[0].paginas <= 0) capa.lotes[0].paginas = 4;
+    const capa = componentes.find((c) => c.tipo === "CAPA")?.lotes[0];
+    const miolo = componentes.find((c) => c.tipo === "MIOLO")?.lotes[0];
+    if (capa && capa.paginas <= 0) capa.paginas = 4;
     const used = componentes.reduce(
       (sum, c) => sum + c.lotes.reduce((s, l) => s + (Number(l.paginas) || 0), 0),
       0,
     );
     const leftover = Math.max(0, totalPages - used);
-    if (leftover > 0 && miolo && miolo.lotes[0].paginas <= 0) {
-      miolo.lotes[0].paginas = leftover;
+    if (leftover > 0 && miolo && miolo.paginas <= 0) {
+      miolo.paginas = leftover;
     }
   }
 
@@ -688,16 +693,14 @@ function applyOsFrenteVerso(spec: TechSpec, chkFv: boolean | undefined): TechSpe
   };
 }
 
-function shouldRepairLabeledGenerico(spec: TechSpec): boolean {
-  if (spec.componentes.length !== 1) return false;
+function findLabeledGenericoLote(spec: TechSpec): TechSpecLote | undefined {
+  if (spec.componentes.length !== 1) return;
   const only = spec.componentes[0];
-  if (!isGenericoComponente(only)) return false;
+  if (!only || !isGenericoComponente(only)) return;
   const lote = only.lotes[0];
-  if (!lote) return false;
-  return (
-    memoHasComponentLabels(lote.papel_desc) ||
-    memoHasComponentLabels(lote.cores_desc)
-  );
+  if (lote && (memoHasComponentLabels(lote.papel_desc) || memoHasComponentLabels(lote.cores_desc))) {
+    return lote;
+  }
 }
 
 function migrateLegacyAcabamentosToLote(comp: TechSpecComponente): TechSpecComponente {
@@ -706,7 +709,7 @@ function migrateLegacyAcabamentosToLote(comp: TechSpecComponente): TechSpecCompo
   if (firstHasKey) return { ...comp, lotes };
   const legacy = comp.acabamentos ?? [];
   if (!legacy.length) return { ...comp, lotes };
-  const [first, ...rest] = lotes;
+  const [first = createDefaultLote(), ...rest] = lotes;
   return {
     ...comp,
     acabamentos: [],
@@ -730,8 +733,8 @@ export function ensureGenericoComponentes(
 ): TechSpec {
   let safe = ensureTechSpecIntegrity(spec);
 
-  if (shouldRepairLabeledGenerico(safe) && form) {
-    const lote = safe.componentes[0].lotes[0];
+  const lote = findLabeledGenericoLote(safe);
+  if (lote && form) {
     safe = ensureTechSpecIntegrity({
       version: 1,
       componentes: [],
@@ -798,7 +801,7 @@ export function ensureGenericoComponentes(
 }
 
 function normalizeLote(
-  l: Partial<TechSpecLote> & Record<string, unknown>,
+  l: Partial<TechSpecLote>,
   options?: { versoEmBranco?: boolean },
 ): TechSpecLote {
   const rawAcab = Array.isArray(l.acabamentos) ? l.acabamentos : undefined;
@@ -829,7 +832,7 @@ function normalizeLote(
   };
 }
 
-function loteRawHasAcabamentosKey(l: Partial<TechSpecLote> & Record<string, unknown>): boolean {
+function loteRawHasAcabamentosKey(l: Partial<TechSpecLote>): boolean {
   return Object.prototype.hasOwnProperty.call(l, "acabamentos");
 }
 
@@ -938,15 +941,15 @@ export function techSpecFromEspecificacao(
     version: 1,
     acabamentosGerais: (raw?.acabamentosGerais ?? []) as unknown as TechSpecAcabamento[],
     componentes: comps.map((row) => {
-      const tipoRaw = typeof row.tipo === "string" ? (row.tipo.toUpperCase() as ComponenteTipo) : undefined;
+      const tipoRaw = typeof row["tipo"] === "string" ? (row["tipo"].toUpperCase() as ComponenteTipo) : undefined;
       const comp: TechSpecComponente = {
-        nome: typeof row.nome === "string" ? row.nome : "",
+        nome: typeof row["nome"] === "string" ? row["nome"] : "",
         tipo: tipoRaw && COMPONENTE_TIPOS.includes(tipoRaw) ? tipoRaw : undefined,
-        lotes: (Array.isArray(row.lotes) ? row.lotes : []) as TechSpecLote[],
-        acabamentos: (Array.isArray(row.acabamentos) ? row.acabamentos : []) as TechSpecAcabamento[],
-        verso_em_branco: Boolean(row.verso_em_branco),
+        lotes: (Array.isArray(row["lotes"]) ? row["lotes"] : []) as TechSpecLote[],
+        acabamentos: (Array.isArray(row["acabamentos"]) ? row["acabamentos"] : []) as TechSpecAcabamento[],
+        verso_em_branco: Boolean(row["verso_em_branco"]),
       };
-      const id = Number(row.componente_id);
+      const id = Number(row["componente_id"]);
       if (!options?.stripIds && Number.isFinite(id) && id > 0) {
         comp.componente_id = id;
       }
@@ -1203,8 +1206,9 @@ export function buildMaquinaLinkFromTechSpec(spec: TechSpec): string {
   const values = collectLoteFieldValues(spec, (lote) => lote.maquina_link).filter(
     (v) => !isIgnoredMaquina(v),
   );
-  if (values.length === 0) return "";
-  if (values.length === 1) return values[0];
+  const [first, second] = values;
+  if (first === undefined) return "";
+  if (second === undefined) return first;
   if (values.length === 2) {
     const capaMaquina = firstLoteMaquinaByTipo(spec, "CAPA");
     const mioloMaquina = firstLoteMaquinaByTipo(spec, "MIOLO");
@@ -1221,7 +1225,7 @@ export function buildMaquinaLinkFromTechSpec(spec: TechSpec): string {
         return joinCapaMioloMaquina(capaMaquina, mioloMaquina);
       }
     }
-    return joinCapaMioloMaquina(values[0], values[1]);
+    return joinCapaMioloMaquina(first, second);
   }
   return values.join("/");
 }
@@ -1327,8 +1331,8 @@ function memoBlock(text: string): string {
     .replace(/\r\n?/g, "\n")
     .split("\n")
     .map((ln) => ln.trimEnd());
-  while (lines.length && !lines[0].trim()) lines.shift();
-  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  while (lines.length && !lines[0]?.trim()) lines.shift();
+  while (lines.length && !lines.at(-1)?.trim()) lines.pop();
   return lines.join("\n");
 }
 
@@ -1440,7 +1444,7 @@ export function getCalculosDisplayRows(
         total: c + p,
       };
     })
-    .filter((r): r is ComponenteCalcResumo => r !== null);
+    .filter((r) => r !== null);
 }
 
 /** Atualiza cálculos e campos legados (Pags, papel, cores, máquina, acabamento) para o MDB.

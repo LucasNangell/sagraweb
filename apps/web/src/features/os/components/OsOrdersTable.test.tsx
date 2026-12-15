@@ -169,7 +169,7 @@ describe("OsOrdersTable list expand toggle", () => {
       onListExpandedChange,
     });
 
-    fireEvent.click(screen.getAllByTestId("os-table-row-2026-2244")[0]);
+    fireEvent.click(screen.getAllByTestId("os-table-row-2026-2244")[0]!);
     expect(onSelectRow).toHaveBeenCalled();
     expect(onListExpandedChange).toHaveBeenCalledWith(false);
   });
@@ -292,8 +292,8 @@ describe("OsOrdersTable column resize", () => {
       DEFAULT_IDS.map((id) => [id, colPercent(container, id)]),
     );
     expect(Object.values(after).reduce((a, b) => a + b, 0)).toBeCloseTo(100, 2);
-    expect(after.titulo).toBeCloseTo(((350 + 60) / DEFAULT_TOTAL_WIDTH) * 100, 3);
-    expect(after.situacao).toBeCloseTo(((140 - 60) / DEFAULT_TOTAL_WIDTH) * 100, 3);
+    expect(after["titulo"]).toBeCloseTo(((350 + 60) / DEFAULT_TOTAL_WIDTH) * 100, 3);
+    expect(after["situacao"]).toBeCloseTo(((140 - 60) / DEFAULT_TOTAL_WIDTH) * 100, 3);
     for (const id of DEFAULT_IDS) {
       if (id === "titulo" || id === "situacao") continue;
       expect(after[id]).toBeCloseTo(before[id]!, 3);

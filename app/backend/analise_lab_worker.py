@@ -18,7 +18,9 @@ from services.analise_lab_preprocess import classify_movement, list_original_pdf
 logger = logging.getLogger(__name__)
 
 
-def _update_capacity(cursor, root, environment, reserve):
+def _update_capacity(cursor, root, environment, reserve, *, test_recipient=None):
+    if test_recipient is not None and environment != "development":
+        raise ValueError("O destinatário de teste só pode ser usado em DEV.")
     sample = capacity(root)
     cursor.execute("SELECT Nivel, Normal, Pendente FROM tabAnaliseLabVolume WHERE Ambiente = %s", (environment,))
     previous = cursor.fetchone() or {"Nivel": 0, "Normal": 0, "Pendente": False}
@@ -42,11 +44,11 @@ def _update_capacity(cursor, root, environment, reserve):
             f"{['espaço normalizado', 'aviso de espaço', 'espaço crítico', 'fila pausada'][level]} · "
             f"{sample.free / 1024 ** 3:.1f} de {sample.total / 1024 ** 3:.1f} GiB livres"
         )
-        if environment == "development":
+        if environment == "development" and test_recipient is None:
             logger.warning("Aviso DEV simulado. %s", message)
             cursor.execute("UPDATE tabAnaliseLabVolume SET Pendente = FALSE WHERE Ambiente = %s", (environment,))
         else:
-            recipients = list_admin_notify_pontos()
+            recipients = [test_recipient] if test_recipient is not None else list_admin_notify_pontos()
             if not recipients:
                 logger.warning("Análise Lab sem destinatários de avisos administrativos.")
                 return
@@ -238,10 +240,16 @@ def main() -> None:
     parser.add_argument("--originais-sinteticos", type=Path)
     parser.add_argument("--limpeza", action="store_true", help="Ativa a exclusão de derivados catalogados")
     parser.add_argument("--reserva-gib", type=int, default=2)
+    parser.add_argument("--destinatario-teste", type=int, metavar="PONTO",
+                        help="Entrega avisos de DEV somente ao ponto sintético indicado")
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     environment = "development" if config_manager.is_development() else "production"
+    if args.destinatario_teste is not None and (
+        environment != "development" or args.destinatario_teste < 1
+    ):
+        parser.error("O destinatário de teste precisa ser um ponto positivo em DEV.")
     root = archive_root(environment)
     if environment == "development":
         if db.host not in {"localhost", "127.0.0.1", "::1"} or args.originais_sinteticos is None or args.descobrir:
@@ -274,7 +282,11 @@ def main() -> None:
             while True:
                 if not args.observar and time.monotonic() >= next_capacity:
                     try:
-                        _update_capacity(cursor, root, environment, reserve)
+                        _update_capacity(
+                            cursor, root, environment, reserve,
+                            test_recipient=(str(args.destinatario_teste)
+                                            if args.destinatario_teste is not None else None),
+                        )
                     except Exception:
                         logger.exception("Falha ao medir o volume ou enviar o aviso de capacidade.")
                     next_capacity = time.monotonic() + 300
@@ -282,13 +294,16 @@ def main() -> None:
                     discovered = queue.discover_orders(cursor)
                     next_discovery = time.monotonic() + 20
                 for ano, os_id in dict.fromkeys([*selected, *discovered]):
-                    if args.observar:
-                        event = _selected_event(cursor, ano, os_id)
-                        if stable.get((ano, os_id)) != event:
-                            logger.info("OS %s/%s evento observado: %s", os_id, ano, event)
-                            stable[(ano, os_id)] = event
-                    else:
-                        _run_os(cursor, root, ano, os_id, args.originais_sinteticos, stable, cleanup=args.limpeza, reserve=reserve)
+                    try:
+                        if args.observar:
+                            event = _selected_event(cursor, ano, os_id)
+                            if stable.get((ano, os_id)) != event:
+                                logger.info("OS %s/%s evento observado: %s", os_id, ano, event)
+                                stable[(ano, os_id)] = event
+                        else:
+                            _run_os(cursor, root, ano, os_id, args.originais_sinteticos, stable, cleanup=args.limpeza, reserve=reserve)
+                    except (ValueError, OSError):
+                        logger.exception("Falha ao verificar a OS %s/%s. A próxima OS será verificada.", os_id, ano)
                 if args.once:
                     break
                 time.sleep(5)

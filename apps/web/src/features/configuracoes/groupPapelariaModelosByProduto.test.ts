@@ -36,12 +36,12 @@ describe("groupPapelariaModelosByProduto", () => {
     ]);
 
     expect(groups.map((g) => g.produto)).toEqual(["Bloco A5", "Ct Visita"]);
-    expect(groups[0].modelos.map((m) => m.id)).toEqual([3]);
-    expect(groups[1].modelos.map((m) => m.id)).toEqual([1, 2]);
-    expect(groups[1].comMockup).toBe(1);
-    expect(groups[1].comPreview).toBe(2);
-    expect(groups[1].comImposicao).toBe(1);
-    expect(groups[0].comImposicao).toBe(0);
+    expect(groups[0]!.modelos.map((m) => m.id)).toEqual([3]);
+    expect(groups[1]!.modelos.map((m) => m.id)).toEqual([1, 2]);
+    expect(groups[1]!.comMockup).toBe(1);
+    expect(groups[1]!.comPreview).toBe(2);
+    expect(groups[1]!.comImposicao).toBe(1);
+    expect(groups[0]!.comImposicao).toBe(0);
   });
 
   it("trata produto vazio como grupo único", () => {
@@ -50,7 +50,7 @@ describe("groupPapelariaModelosByProduto", () => {
       modelo({ id: 2, produto: "" }),
     ]);
     expect(groups).toHaveLength(1);
-    expect(groups[0].produto).toBe("(sem produto)");
-    expect(groups[0].modelos).toHaveLength(2);
+    expect(groups[0]!.produto).toBe("(sem produto)");
+    expect(groups[0]!.modelos).toHaveLength(2);
   });
 });

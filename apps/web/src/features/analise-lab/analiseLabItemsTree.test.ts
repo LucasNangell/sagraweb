@@ -224,9 +224,9 @@ describe("analiseLabItemsTree", () => {
 
   it("shows multi-page item under each component home", () => {
     const pages = [
-      { page: 1, role: "cover-front", width: 100, height: 100, widthPt: 100, heightPt: 100 },
-      { page: 2, role: "page", width: 100, height: 100, widthPt: 100, heightPt: 100 },
-      { page: 3, role: "page", width: 100, height: 100, widthPt: 100, heightPt: 100 },
+      { page: 1, role: "cover-front" as const, file: "1.png", url: "/1.png", width: 100, height: 100, widthPt: 100, heightPt: 100 },
+      { page: 2, role: "page" as const, file: "2.png", url: "/2.png", width: 100, height: 100, widthPt: 100, heightPt: 100 },
+      { page: 3, role: "page" as const, file: "3.png", url: "/3.png", width: 100, height: 100, widthPt: 100, heightPt: 100 },
     ];
     const multi: AnaliseLabItem[] = [
       {
@@ -264,8 +264,8 @@ describe("analiseLabItemsTree", () => {
 
   it("keeps single-component item only under its home", () => {
     const pages = [
-      { page: 1, role: "cover-front", width: 100, height: 100, widthPt: 100, heightPt: 100 },
-      { page: 2, role: "page", width: 100, height: 100, widthPt: 100, heightPt: 100 },
+      { page: 1, role: "cover-front" as const, file: "1.png", url: "/1.png", width: 100, height: 100, widthPt: 100, heightPt: 100 },
+      { page: 2, role: "page" as const, file: "2.png", url: "/2.png", width: 100, height: 100, widthPt: 100, heightPt: 100 },
     ];
     const onlyCapa: AnaliseLabItem[] = [
       {
@@ -299,7 +299,7 @@ describe("analiseLabItemsTree", () => {
 
   it("keeps only items of the session version for Folhear", () => {
     const unlabeled: AnaliseLabItem = {
-      ...items[0],
+      ...items[0]!,
       id: 4,
       titulo: "Sem versão",
       versaoLabel: "",

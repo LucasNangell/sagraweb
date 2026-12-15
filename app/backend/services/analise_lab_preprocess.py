@@ -75,6 +75,16 @@ def _file_hash(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def _require_pdf_end(path: Path, size: int) -> None:
+    # Avoid opening a truncated copy in MuPDF. On Windows the failed open
+    # can retain a temporary file handle until its exception is released.
+    with path.open("rb") as stream:
+        stream.seek(max(0, size - 64 * 1024))
+        tail = stream.read(64 * 1024)
+    if b"%%EOF" not in tail:
+        raise OSError("Aguardando o fim da cópia do PDF original.")
+
+
 def _install(target: Path, writer: Callable[[Path], None]) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=target.parent, suffix=target.suffix, delete=False) as temp:
@@ -121,6 +131,7 @@ def prepare_catalog(
         path = _within(original, *relative.split("/"))
         if signature[0] > _PDF_LIMIT or _signature(path) != signature:
             raise ValueError("O PDF excede o limite ou mudou durante a preparação.")
+        _require_pdf_end(path, signature[0])
         digest = _file_hash(path)
         profile = f"{fitz.VersionBind}-{_SCALE}-2"
         key = hashlib.sha256(f"{digest}:{profile}".encode()).hexdigest()

@@ -145,7 +145,7 @@ export function ProvaWebCropPanel({
     if (!detectMarks || !metaQuery.isSuccess || !metaQuery.data) {
       return;
     }
-    const hint = metaQuery.data.cropMarksHint;
+    const hint = metaQuery.data.pages[0]?.cropMarksHint;
     if (hint) {
       onChange({ ...hint, source: "marcas" });
     }

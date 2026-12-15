@@ -50,7 +50,7 @@ const legacyPainelStorage: StateStorage = {
     }
     try {
       const parsed = JSON.parse(raw) as Record<string, unknown>;
-      if (parsed.columns && Array.isArray(parsed.columns)) {
+      if (parsed["columns"] && Array.isArray(parsed["columns"])) {
         return JSON.stringify({
           state: { config: normalizePainelConfig(parsed as Partial<PainelConfig>) },
           version: 0,

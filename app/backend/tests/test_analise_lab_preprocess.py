@@ -63,6 +63,18 @@ def test_pdf_masters_are_reused_by_content(tmp_path, monkeypatch):
     assert master.stat().st_mtime_ns == before
 
 
+def test_incomplete_pdf_is_not_opened_or_published(tmp_path, monkeypatch):
+    original = tmp_path / "original"
+    original.mkdir()
+    (original / "em-copia.pdf").write_bytes(b"%PDF-1.7\n")
+    archive = tmp_path / "archive"
+    monkeypatch.setattr(fitz, "open", lambda *_args, **_kwargs: pytest.fail("Abriu PDF incompleto"))
+
+    with pytest.raises(OSError, match="fim da cópia"):
+        prepare_catalog(archive, 2026, 7, original, list_original_pdfs(original))
+    assert not archive.exists()
+
+
 def test_visual_crop_projects_only_the_configured_page():
     from services.analise_lab_visual_crop import project_pages
 

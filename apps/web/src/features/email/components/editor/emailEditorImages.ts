@@ -38,7 +38,7 @@ export function wrapImageInLayer(img: HTMLImageElement, editor: HTMLElement): HT
   layer.contentEditable = "false";
   layer.style.left = `${Math.max(0, Math.round(left))}px`;
   layer.style.top = `${Math.max(0, Math.round(top))}px`;
-  layer.dataset.emailImgLayer = "over";
+  layer.dataset["emailImgLayer"] = "over";
 
   img.draggable = false;
   if (!img.style.display) img.style.display = "block";
@@ -82,7 +82,7 @@ export function setImageLayerMode(img: HTMLImageElement, editor: HTMLElement, mo
 
   const layer = wrapImageInLayer(img, editor);
   layer.classList.remove(EMAIL_EDITOR_IMG_LAYER_BEHIND_CLASS, EMAIL_EDITOR_IMG_LAYER_OVER_CLASS);
-  layer.dataset.emailImgLayer = mode;
+  layer.dataset["emailImgLayer"] = mode;
 
   if (mode === "behind") {
     layer.classList.add(EMAIL_EDITOR_IMG_LAYER_BEHIND_CLASS);
@@ -150,7 +150,7 @@ export function enhanceImagesForEditing(editor: HTMLElement): void {
     const layer = getImageLayerWrap(img);
     if (layer) {
       layer.contentEditable = "false";
-      const mode = layer.dataset.emailImgLayer === "behind" ? "behind" : "over";
+      const mode = layer.dataset["emailImgLayer"] === "behind" ? "behind" : "over";
       setImageLayerMode(img, editor, mode);
     }
   });

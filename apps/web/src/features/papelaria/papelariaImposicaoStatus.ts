@@ -16,7 +16,7 @@ export function isWaitingImposicaoApogee(
   if (dados["imposicao_interna"] === true) {
     return false;
   }
-  if (dados.aguardando_apogee === true) {
+  if (dados["aguardando_apogee"] === true) {
     return true;
   }
   const pdf = (job.arquivo_pdf || "").trim();

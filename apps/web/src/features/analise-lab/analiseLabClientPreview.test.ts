@@ -7,7 +7,6 @@ import { labItemsToClientItems } from "./analiseLabClientPreview";
 
 function sampleItem(partial: Partial<AnaliseLabItem> & { id: number }): AnaliseLabItem {
   return {
-    id: partial.id,
     sessaoId: 1,
     titulo: partial.titulo ?? "T",
     htmlSnapshot: partial.htmlSnapshot ?? "<p>x</p>",

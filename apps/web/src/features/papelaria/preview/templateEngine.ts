@@ -8,7 +8,7 @@ export function isDerivedPreviewVariable(nome: string): boolean {
 export function enrichDerivedTemplateValues(
   values: Record<string, string>,
 ): Record<string, string> {
-  const feminino = (values.genero ?? "").toLowerCase().includes("deputada");
+  const feminino = (values["genero"] ?? "").toLowerCase().includes("deputada");
   return {
     ...values,
     artigo: feminino ? "da" : "do",

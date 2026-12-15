@@ -314,8 +314,8 @@ describe("mergePcpOrderIntoItems", () => {
       },
     ];
     const merged = mergePcpOrderIntoItems(items, pcp);
-    expect(merged.items[0].pcp_ordem).toBe(3);
-    expect(merged.items[0].situacao).toBe("Recebido");
+    expect(merged.items[0]!.pcp_ordem).toBe(3);
+    expect(merged.items[0]!.situacao).toBe("Recebido");
     expect(merged.changed).toBe(true);
   });
 });

@@ -9,7 +9,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** Presets antigos gravavam só o visual dos cards (`models`). */
 export function isLegacyCardStylePreset(payload: unknown): boolean {
-  return isRecord(payload) && isRecord(payload.models) && !Array.isArray(payload.columns);
+  return isRecord(payload) && isRecord(payload["models"]) && !Array.isArray(payload["columns"]);
 }
 
 /** Aplica o payload do preset sobre a config atual (legado = só cardStyle). */

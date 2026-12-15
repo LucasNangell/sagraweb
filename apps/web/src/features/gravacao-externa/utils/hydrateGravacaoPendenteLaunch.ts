@@ -120,7 +120,8 @@ export function hydrateGravacaoPendenteLaunch(
   }
 
   if (orphanTifs.length > 0) {
-    if (rows.length === 0) {
+    const [first] = rows;
+    if (!first) {
       rows.push({
         key: crypto.randomUUID(),
         maquina: "",
@@ -130,14 +131,15 @@ export function hydrateGravacaoPendenteLaunch(
       });
     } else {
       rows[0] = {
-        ...rows[0],
-        arquivos: [...rows[0].arquivos, ...orphanTifs],
+        ...first,
+        arquivos: [...first.arquivos, ...orphanTifs],
       };
     }
   }
 
   if (orphanPdfs.length > 0) {
-    if (rows.length === 0) {
+    const [first] = rows;
+    if (!first) {
       rows.push({
         key: crypto.randomUUID(),
         maquina: "",
@@ -147,8 +149,8 @@ export function hydrateGravacaoPendenteLaunch(
       });
     } else {
       rows[0] = {
-        ...rows[0],
-        espelhosPdf: [...rows[0].espelhosPdf, ...orphanPdfs],
+        ...first,
+        espelhosPdf: [...first.espelhosPdf, ...orphanPdfs],
       };
     }
   }

@@ -100,8 +100,10 @@ export function migrateLegacyModelId(
     return null;
   }
   const effect = match[1];
-  const palette = LEGACY_SUFFIX_PALETTE[match[2]];
-  if (!isCardModelId(effect) || !palette) {
+  const suffix = match[2];
+  if (!effect || !suffix || !isCardModelId(effect)) return null;
+  const palette = LEGACY_SUFFIX_PALETTE[suffix];
+  if (!palette) {
     return null;
   }
   return { effect, palette };

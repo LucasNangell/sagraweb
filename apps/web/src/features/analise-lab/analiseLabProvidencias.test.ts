@@ -75,8 +75,8 @@ describe("stripAutorizarDraft", () => {
       },
     ]);
     expect(rows).toHaveLength(2);
-    expect(rows[0].texto).toBe("Revisar PDF");
-    expect(rows[1].texto).toBe("");
+    expect(rows[0]?.texto).toBe("Revisar PDF");
+    expect(rows[1]?.texto).toBe("");
   });
 
   it("dedupeAutorizarDraft aliases strip", () => {

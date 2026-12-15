@@ -36,8 +36,8 @@ vi.mock("@tanstack/react-router", () => ({
       {children}
     </a>
   ),
-  useRouterState: (sel: (s: { location: { pathname: string } }) => unknown) =>
-    sel({ location: { pathname: "/" } }),
+  useRouterState: ({ select }: { select: (s: { location: { pathname: string } }) => unknown }) =>
+    select({ location: { pathname: "/" } }),
 }));
 
 vi.mock("@/api/hooks/useEmailQueries", () => ({

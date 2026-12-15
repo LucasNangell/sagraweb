@@ -8,8 +8,13 @@ import {
 import {
   createDeniedPermissions,
   hasPermission,
-  parsePermissionsFromApi,
+  parsePermissionsFromApi as parseApiPermissions,
 } from "@/features/auth/permissions";
+import type { PermissionsResponse } from "@/features/auth/types";
+
+function parsePermissionsFromApi(raw: Partial<PermissionsResponse> | null) {
+  return parseApiPermissions(raw === null ? null : { ip: "127.0.0.1", ...raw });
+}
 
 describe("permissions / menu", () => {
   it("usuário sem permissão não vê itens restritos", () => {

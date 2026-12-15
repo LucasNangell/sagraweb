@@ -36,7 +36,7 @@ describe("provaWebBookExtras", () => {
         foldConfig: null,
       }),
     ]);
-    expect(extras.inserts[0].foldLines).toEqual([
+    expect(extras.inserts[0]!.foldLines).toEqual([
       { axis: "vertical", positionMm: 210 },
     ]);
   });
@@ -58,7 +58,7 @@ describe("provaWebBookExtras", () => {
         },
       ],
     });
-    expect(extras.inserts[0].hasVerso).toBe(false);
+    expect(extras.inserts[0]!.hasVerso).toBe(false);
   });
 
   it("normaliza custom-fold com foldConfig", () => {
@@ -92,9 +92,9 @@ describe("provaWebBookExtras", () => {
         },
       ],
     });
-    expect(extras.inserts[0].kind).toBe("custom-fold");
-    expect(extras.inserts[0].hasVerso).toBe(true);
-    expect(extras.inserts[0].foldConfig).toMatchObject({
+    expect(extras.inserts[0]!.kind).toBe("custom-fold");
+    expect(extras.inserts[0]!.hasVerso).toBe(true);
+    expect(extras.inserts[0]!.foldConfig).toMatchObject({
       creases: [{ id: "c1", axis: "vertical", positionFrac: 0.5 }],
       operations: [expect.objectContaining({ creaseId: "c1" })],
     });
@@ -116,7 +116,7 @@ describe("provaWebBookExtras", () => {
         },
       ],
     });
-    expect(extras.inserts[0].foldConfig).toBeNull();
+    expect(extras.inserts[0]!.foldConfig).toBeNull();
   });
 
   it("gera próximo id livre", () => {

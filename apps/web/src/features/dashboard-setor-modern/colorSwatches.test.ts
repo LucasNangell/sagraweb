@@ -44,6 +44,6 @@ describe("colorSwatches", () => {
     });
     expect(merged.find((item) => item.key === "bg")?.value).toBe("#111111");
     expect(merged.find((item) => item.key === "text")?.value).toBe("#abcdef");
-    expect(colorsFromSwatches(merged)?.text).toBe("#abcdef");
+    expect(colorsFromSwatches(merged)?.["text"]).toBe("#abcdef");
   });
 });

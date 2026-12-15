@@ -59,5 +59,5 @@ export async function postForceRefresh(
     throw new Error(data.detail || "Erro ao enviar comando.");
   }
 
-  return data ?? { status: "queued" };
+  return { ...data, status: data?.status ?? "queued" };
 }

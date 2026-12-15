@@ -14,7 +14,7 @@ type CotasGrafSearch = { aba?: "lancamentos" };
 
 export const Route = createFileRoute("/_authenticated/cotas-graf")({
   validateSearch: (search: Record<string, unknown>): CotasGrafSearch =>
-    search.aba === "lancamentos" ? { aba: "lancamentos" } : {},
+    search["aba"] === "lancamentos" ? { aba: "lancamentos" } : {},
   component: CotasGrafRoute,
 });
 

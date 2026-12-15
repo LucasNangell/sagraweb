@@ -51,12 +51,12 @@ export function isLegacyFolhetoConfig(raw: unknown): boolean {
   if (!raw || typeof raw !== "object") return false;
   const o = raw as Record<string, unknown>;
   const hasNew =
-    Array.isArray(o.creases) &&
-    o.creases.length > 0 &&
-    Array.isArray(o.operations) &&
-    o.operations.length > 0;
+    Array.isArray(o["creases"]) &&
+    o["creases"].length > 0 &&
+    Array.isArray(o["operations"]) &&
+    o["operations"].length > 0;
   if (hasNew) return false;
-  return Array.isArray(o.dobras) && o.dobras.length > 0;
+  return Array.isArray(o["dobras"]) && o["dobras"].length > 0;
 }
 
 export function clampCreasePosition(

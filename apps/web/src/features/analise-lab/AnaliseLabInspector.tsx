@@ -404,7 +404,7 @@ export function AnaliseLabInspector({
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
           const rowIdx = Number(
-            (entry.target as HTMLElement).dataset.rowIndex || -1,
+            (entry.target as HTMLElement).dataset["rowIndex"] || -1,
           );
           if (rowIdx < 0) continue;
           const row = rows[rowIdx];

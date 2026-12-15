@@ -64,9 +64,10 @@ function classifyVersionPdfFilesDefault(
   versionLabel?: string,
 ): VersionPdfFile[] {
   if (pdfs.length === 0) return [];
-  if (pdfs.length === 1) {
+  const [first] = pdfs;
+  if (pdfs.length === 1 && first) {
     const fromFolder = versionFolderIsSingleComponent(versionLabel);
-    return [{ ...pdfs[0], componente: fromFolder ?? "Arq. Único" }];
+    return [{ ...first, componente: fromFolder ?? "Arq. Único" }];
   }
 
   const byComponent = new Map<AnaliseComponente, VersionPdfFile>();
@@ -84,8 +85,8 @@ function classifyVersionPdfFilesDefault(
     }
   }
 
-  if (unassigned.length === 1) {
-    const file = unassigned[0];
+  const [file] = unassigned;
+  if (unassigned.length === 1 && file) {
     if (!byComponent.has("Capa")) {
       byComponent.set("Capa", { ...file, componente: "Capa" });
     } else if (!byComponent.has("Miolo")) {
@@ -171,8 +172,9 @@ export function classifyVersionPdfFiles(
     return [];
   }
   if (singleFolder) {
-    if (pdfs.length === 1) {
-      return [{ ...pdfs[0], componente: singleFolder }];
+    const [first] = pdfs;
+    if (pdfs.length === 1 && first) {
+      return [{ ...first, componente: singleFolder }];
     }
     return pdfs.map((file) => {
       let comp: AnaliseComponente = singleFolder;

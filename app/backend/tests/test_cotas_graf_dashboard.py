@@ -98,7 +98,7 @@ def test_dashboard_kpis_usam_bancada_e_limite_do_semestre():
     assert k["deputados_saldo_acumulado"] == 1
     assert k["excedente_saldo_acumulado"] == 100  # 1100 - 1000
     assert k["qtd_os"] == 3 and k["qtd_sp"] == 2
-    # OS com DebitarCGRAF vai para o KPI da CGRAF, não para o deputado.
+    # OPs da CGRAF (solicitante DEAPA) vão para o KPI próprio.
     assert k["consumo_cgraf_os"] == 70 and k["qtd_cgraf"] == 2
     assert k["consumo_cgraf_comparado"] == 0
     assert k["projecao_pct_os"] == pytest.approx(32.5 * 181 / 90, abs=0.01)
@@ -185,8 +185,9 @@ def test_dashboard_usa_semestre_do_calendario_por_padrao():
     assert d["semestre"]["dias_decorridos"] == 164
 
 
-def test_debitar_cgraf_so_vale_para_os():
+def test_cgraf_e_o_solicitante_deapa_e_nao_o_campo_debitar():
     from services import cotas_graf_dashboard_service as svc
 
-    assert "p.NroProtocolo < 5000 AND" in svc._CGRAF_EXPR
+    assert svc._CGRAF_EXPR == "(TRIM(p.NomeUsuario) = 'Coord. de Serviços Gráficos - DEAPA')"
+    assert "DebitarCGRAF" not in svc._SQL_CLIENTES + svc._SQL_DIARIO + svc._SQL_PRODUTOS
     assert f"NOT {svc._CGRAF_EXPR}" in svc._SQL_CLIENTES

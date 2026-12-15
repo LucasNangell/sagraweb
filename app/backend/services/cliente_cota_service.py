@@ -218,10 +218,11 @@ def obter_semestre_aberto_info() -> Optional[Dict[str, Any]]:
 
 # --- Regras de consumo (fonte única: tabProtocolos.CotaRepro) ---------------------
 # Consome cota a OP com data e CotaRepro > 0, não cancelada (campo de cancelamento ou
-# último andamento "Cancelad*"). OS (< 5000) com DebitarCGRAF é da CGRAF, não do
-# solicitante; nas SPs (>= 5000) esse campo é ignorado. A cota é do semestre em que a OP
-# foi aberta (DataEntrada).
-CGRAF_EXPR = "(p.NroProtocolo < 5000 AND COALESCE(TRIM(p.DebitarCGRAF), '0') IN ('1', '-1'))"
+# último andamento "Cancelad*"). Toda OP conta para o próprio solicitante (o campo
+# DebitarCGRAF não é usado); a cota da CGRAF é a das OPs (OS e SP) solicitadas pela
+# própria coordenação. A cota é do semestre em que a OP foi aberta (DataEntrada).
+CGRAF_SOLICITANTE = "Coord. de Serviços Gráficos - DEAPA"
+CGRAF_EXPR = f"(TRIM(p.NomeUsuario) = '{CGRAF_SOLICITANTE}')"
 SEMESTRE_EXPR = "(YEAR(p.DataEntrada) * 10 + IF(MONTH(p.DataEntrada) <= 6, 1, 2))"
 
 

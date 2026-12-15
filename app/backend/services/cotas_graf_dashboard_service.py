@@ -2,7 +2,8 @@
 
 Semestres seguem o calendário (jan–jun, jul–dez). Consome cota a OS não cancelada com
 CotaRepro > 0 (OS < 5000, SP >= 5000); a cota é do deputado só na categoria Deputado.
-OS com DebitarCGRAF é debitada da CGRAF (KPI próprio), não do solicitante; SP não. A cota total da gráfica é a dos
+Toda OP conta para o próprio solicitante; as OPs (OS e SP) solicitadas pela Coord. de Serviços Gráficos - DEAPA
+formam o KPI da CGRAF (o campo DebitarCGRAF não é usado). A cota total da gráfica é a dos
 deputados (bancada × limite); Órgãos e Mesa não têm limite e entram em valores absolutos.
 """
 
@@ -278,7 +279,7 @@ def montar_dashboard(
         else None
     )
 
-    # Quantidades e cota debitada da CGRAF (DebitarCGRAF) a partir do diário.
+    # Quantidades e cota debitada da CGRAF (solicitante DEAPA) a partir do diário.
     qtd = {"os": 0, "sp": 0}
     cgraf = {"os": 0, "sp": 0, "qtd": 0}
     cgraf_comp = 0

@@ -531,7 +531,7 @@ export function CotasGrafDashboard() {
           icone={<Landmark className="size-4" />}
           rotulo="Cota debitada da CGRAF"
           valor={formatCompacto(kpis.consumo_cgraf_os + kpis.consumo_cgraf_sp)}
-          detalhe={`${formatInteiro(kpis.qtd_cgraf)} OS com "Debitar CGRAF" (não consomem a cota do solicitante)`}
+          detalhe={`${formatInteiro(kpis.qtd_cgraf)} OPs solicitadas pela Coord. de Serviços Gráficos - DEAPA`}
           delta={
             comp && kpis.consumo_cgraf_comparado != null
               ? `${comp.rotulo}: ${formatCompacto(kpis.consumo_cgraf_comparado)}`
@@ -657,7 +657,7 @@ export function CotasGrafDashboard() {
       <p className="text-xs text-neutral-500">
         Unidade: cota estimada (CotaRepro). A OS consome a cota do semestre em que foi aberta; acima de 100%
         só por exceção, com saldo acumulado de semestres anteriores. A cota total considera {data.total_deputados} deputados × limite do semestre;
-        órgãos e Mesa não têm limite. Fonte: tabProtocolos, sem OSs canceladas; OSs com "Debitar CGRAF" contam só no KPI da CGRAF; em SP esse campo é ignorado.
+        órgãos e Mesa não têm limite. Fonte: tabProtocolos, sem OSs canceladas; cada OP conta para o próprio solicitante; as da Coord. de Serviços Gráficos - DEAPA formam o KPI da CGRAF.
         {data.deputados_sem_vinculo
           ? ` ${data.deputados_sem_vinculo} deputado(s) com consumo não foram encontrados na base da Câmara (sem partido/UF).`
           : ""}

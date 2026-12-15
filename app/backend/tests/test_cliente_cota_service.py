@@ -141,7 +141,8 @@ def test_fetch_protocolos_periodo_ignora_canceladas_e_os_da_cgraf():
     sql, params = mock_db.execute_query.call_args[0]
     assert "NULLIF(TRIM(p.CancelamentoData), '') IS NULL" in sql
     assert "NOT LIKE 'Cancelad%%'" in sql
-    assert "AND NOT (p.NroProtocolo < 5000 AND" in sql  # DebitarCGRAF só em OS
+    assert "AND NOT (TRIM(p.NomeUsuario) = 'Coord. de Serviços Gráficos - DEAPA')" in sql
+    assert "DebitarCGRAF" not in sql
     assert params == {"inicio": date(2026, 7, 1), "fim": date(2027, 1, 1)}
 
 

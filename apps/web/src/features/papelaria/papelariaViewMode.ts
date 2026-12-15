@@ -53,6 +53,7 @@ export type ResolverVisualizacaoInicialInput = {
 export function resolverVisualizacaoInicial(input: ResolverVisualizacaoInicialInput): PapelariaViewMode {
   if (input.jobEmAndamento) return "prova";
   if (input.waitingApogee) return "imposicao";
+  if (input.faseProva === "approved" && input.hasImposicao) return "imposicao";
   if (situacaoSaidaPara(input.situacao) && input.faseProva !== "approved") return "previa";
   return input.hasProof ? "prova" : "previa";
 }

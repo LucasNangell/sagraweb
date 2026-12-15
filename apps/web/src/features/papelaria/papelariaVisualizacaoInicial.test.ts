@@ -32,6 +32,15 @@ describe("resolverVisualizacaoInicial", () => {
     );
   });
 
+  it("prova aprovada com imposição pronta abre a imposição", () => {
+    expect(
+      resolverVisualizacaoInicial({ situacao: "Em Execução", hasProof: true, faseProva: "approved", hasImposicao: true }),
+    ).toBe("imposicao");
+    expect(
+      resolverVisualizacaoInicial({ situacao: "Saída p/", hasProof: true, faseProva: "approved", hasImposicao: true }),
+    ).toBe("imposicao");
+  });
+
   it("trabalho em andamento abre o acompanhamento antes da regra da situação", () => {
     expect(resolverVisualizacaoInicial({ situacao: "Saída p/", jobEmAndamento: true })).toBe("prova");
     expect(resolverVisualizacaoInicial({ situacao: "Saída p/", waitingApogee: true, hasProof: true })).toBe(

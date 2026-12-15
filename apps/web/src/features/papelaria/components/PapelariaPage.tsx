@@ -91,6 +91,13 @@ export function PapelariaPage() {
     setMobilePane("trabalho");
   };
 
+  const limparSelecao = () => {
+    setImposicaoPdfUrl(null);
+    setImposicaoOffsetPdfUrl(null);
+    setSelected(null);
+    setMobilePane("lista");
+  };
+
   /** Quando a lista traz a linha completa, sincroniza metadados sem alternar expansão. */
   const handleSelectFromList = (row: OsSearchRow) => {
     if (sameOsRow(selected, row) && selected) {
@@ -156,6 +163,7 @@ export function PapelariaPage() {
           <PapelariaSpList
             selected={selected}
             onSelect={handleSelectFromList}
+            onSelectedGone={limparSelecao}
             className="min-h-[min(50vh,420px)] md:min-h-0 md:flex-1 md:basis-0"
           />
           <PapelariaSpTramitacao

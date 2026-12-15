@@ -21,6 +21,8 @@ import { PapelariaSpContextMenu } from "./PapelariaSpContextMenu";
 type Props = {
   selected: OsSearchRow | null;
   onSelect: (row: OsSearchRow) => void;
+  /** A SP selecionada saiu da lista (ex.: enviada para a SELT). */
+  onSelectedGone?: () => void;
   className?: string;
 };
 
@@ -62,6 +64,7 @@ function formatTiragem(value: string | number | null | undefined): string {
 export function PapelariaSpList({
   selected,
   onSelect,
+  onSelectedGone,
   className,
 }: Props) {
   const [busca, setBusca] = useState("");
@@ -99,6 +102,18 @@ export function PapelariaSpList({
       ?.querySelector(`[data-testid="papelaria-sp-row-${selectedKey}"]`)
       ?.scrollIntoView?.({ block: "nearest" });
   }, [selectedKey]);
+  // Só limpa a SP que já esteve na lista: seleção vinda de fora dela (ex.:
+  // impressão da ficha) não some antes de aparecer.
+  const vistaNaListaRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedKey || !searchQuery.data || searchQuery.isPlaceholderData) return;
+    if (allRows.some((row) => sameOsRow(selected, row))) {
+      vistaNaListaRef.current = selectedKey;
+    } else if (vistaNaListaRef.current === selectedKey) {
+      vistaNaListaRef.current = null;
+      onSelectedGone?.();
+    }
+  }, [selectedKey, selected, allRows, searchQuery.data, searchQuery.isPlaceholderData, onSelectedGone]);
   // Mesmo comportamento da home: WS reaplica os filtros e atualiza a lista.
   useOsRealtimeSync({
     filters,

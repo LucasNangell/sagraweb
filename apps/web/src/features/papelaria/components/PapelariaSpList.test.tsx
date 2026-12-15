@@ -20,12 +20,13 @@ const searchRow = {
 };
 
 const searchCalls: { situacao: string[]; setor: string[]; enabled: boolean }[] = [];
+let searchRows: (typeof searchRow & { maquina: string | null })[] | null = null;
 
 vi.mock("@/api/hooks/useOsSearch", () => ({
   useOsSearch: (filters: { situacao: string[]; setor: string[] }, enabled: boolean) => {
     searchCalls.push({ situacao: filters.situacao, setor: filters.setor, enabled });
     return {
-    data: { data: [searchRow, { ...searchRow, nr_os: 6101, maquina: null }] },
+    data: { data: searchRows ?? [searchRow, { ...searchRow, nr_os: 6101, maquina: null }] },
     isLoading: false,
     isError: false,
     refetch: vi.fn(),
@@ -58,10 +59,30 @@ function renderList(
 
 describe("PapelariaSpList", () => {
   beforeEach(() => {
+    searchRows = null;
     localStorage.setItem(
       PAPELARIA_SP_SITUACOES_KEY,
       JSON.stringify(["Em execução"]),
     );
+  });
+
+  it("avisa quando a SP selecionada sai da lista (ex.: enviada para a SELT)", () => {
+    const onSelectedGone = vi.fn();
+    const view = renderList(searchRow, { onSelectedGone });
+    expect(onSelectedGone).not.toHaveBeenCalled();
+    searchRows = [{ ...searchRow, nr_os: 6101 }];
+    view.rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <PapelariaSpList selected={searchRow} onSelect={() => undefined} onSelectedGone={onSelectedGone} />
+      </QueryClientProvider>,
+    );
+    expect(onSelectedGone).toHaveBeenCalledTimes(1);
+  });
+
+  it("não limpa SP selecionada que nunca esteve na lista", () => {
+    const onSelectedGone = vi.fn();
+    renderList({ ...searchRow, nr_os: 7000 }, { onSelectedGone });
+    expect(onSelectedGone).not.toHaveBeenCalled();
   });
 
   it("exibe todos os dados da SP em duas linhas, com travessão sem máquina", () => {

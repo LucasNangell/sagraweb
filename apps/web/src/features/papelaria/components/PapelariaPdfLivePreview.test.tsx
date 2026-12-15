@@ -211,7 +211,7 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
 
   it("clicar no texto abre o editor; Enter quebra a linha e Shift+Enter aplica", async () => {
     const { onEditarTexto } = renderEditavel();
-    fireEvent.click(await screen.findByRole("button", { name: "Editar texto: Ana" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "Editar texto: Ana" }));
     const campo = screen.getByRole("textbox", { name: "Texto" });
     expect(campo).toHaveValue("Ana");
     // Sem quebra automática: cada linha da caixa é uma linha do PDF.
@@ -240,7 +240,7 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
 
   it("Ctrl+Enter também aplica", async () => {
     const { onEditarTexto } = renderEditavel();
-    fireEvent.click(await screen.findByRole("button", { name: "Editar texto: Ana" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "Editar texto: Ana" }));
     const campo = screen.getByRole("textbox", { name: "Texto" });
     fireEvent.change(campo, { target: { value: "Ana Maria" } });
     fireEvent.keyDown(campo, { key: "Enter", ctrlKey: true });
@@ -258,7 +258,7 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
 
   it("editor de campo do modelo mostra tipografia e alinhamento", async () => {
     renderEditavel();
-    fireEvent.click(await screen.findByRole("button", { name: "Editar texto: Ana" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "Editar texto: Ana" }));
     expect(screen.getByTestId("papelaria-extra-tamanho")).toBeInTheDocument();
     expect(screen.getByTestId("papelaria-extra-negrito")).toBeInTheDocument();
     expect(screen.getByRole("group", { name: /Alinhamento/i })).toBeInTheDocument();
@@ -266,7 +266,7 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
 
   it("Esc cancela sem aplicar e fecha o modal", async () => {
     const { onEditarTexto } = renderEditavel();
-    fireEvent.click(await screen.findByRole("button", { name: "Editar texto: Ana" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "Editar texto: Ana" }));
     expect(screen.getByRole("dialog", { name: "Editar texto da prévia" })).toBeInTheDocument();
     const campo = screen.getByRole("textbox", { name: "Texto" });
     fireEvent.change(campo, { target: { value: "X" } });
@@ -277,7 +277,7 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
 
   it("Esc cancela com foco no tamanho da tipografia", async () => {
     const { onEditarTexto } = renderEditavel();
-    fireEvent.click(await screen.findByRole("button", { name: "Editar texto: Ana" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "Editar texto: Ana" }));
     const tam = screen.getByTestId("papelaria-extra-tamanho");
     tam.focus();
     fireEvent.keyDown(window, { key: "Escape" });
@@ -300,7 +300,7 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
       </QueryClientProvider>,
     );
     const regiao = await screen.findByRole("button", { name: "Editar texto: Ana" });
-    fireEvent.click(regiao);
+    fireEvent.doubleClick(regiao);
     expect(screen.getByRole("dialog", { name: "Editar texto da prévia" })).toBeInTheDocument();
     fireEvent.contextMenu(regiao);
     expect(screen.queryByRole("dialog", { name: "Editar texto da prévia" })).not.toBeInTheDocument();
@@ -402,7 +402,7 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
       </QueryClientProvider>,
     );
     expect(await screen.findAllByTestId("papelaria-previa-regiao")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Editar texto: Gabinete 773\nAnexo III" }));
+    fireEvent.doubleClick(screen.getByRole("button", { name: "Editar texto: Gabinete 773\nAnexo III" }));
     const campo = screen.getByRole("textbox", { name: "Texto" });
     expect(campo).toHaveValue("Gabinete 773\nAnexo III");
     fireEvent.change(campo, { target: { value: "Gabinete 773\nAnexo III\nBloco B" } });
@@ -417,7 +417,7 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
       [],
       expect.objectContaining({ align_v: "topo" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Editar texto: Gabinete 773\nAnexo III" }));
+    fireEvent.doubleClick(screen.getByRole("button", { name: "Editar texto: Gabinete 773\nAnexo III" }));
     fireEvent.click(screen.getByRole("button", { name: /Restaurar original/ }));
     expect(onRestaurarTexto).toHaveBeenCalledTimes(3);
   });
@@ -443,7 +443,7 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
       ],
     });
     const { onRestaurarTexto } = renderEditavel();
-    fireEvent.click(await screen.findByRole("button", { name: "Editar texto: Livre" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "Editar texto: Livre" }));
     fireEvent.click(screen.getByRole("button", { name: /Restaurar original/ }));
     expect(onRestaurarTexto).toHaveBeenCalledWith(expect.objectContaining({ chave: "7:1:NOME" }));
   });
@@ -680,7 +680,7 @@ describe("PapelariaPdfLivePreview — logo do partido", () => {
       temLogoPartido: true,
       extrasMeta: { extra_p: { logo_id: null, logo_altura_pt: 28.35, align_h: "esquerda", align_v: "topo" } },
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Editar texto: UNIÃO" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "Editar texto: UNIÃO" }));
     expect(screen.getByRole("dialog", { name: "Editar logo do partido" })).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Texto" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("papelaria-extra-tamanho")).not.toBeInTheDocument();
@@ -927,5 +927,53 @@ describe("PapelariaPdfLivePreview — teclado e alinhamento", () => {
     expect(onMover).toHaveBeenCalledTimes(1);
     expect(onMover.mock.calls[0]![0]).toMatchObject({ extraId: "b" });
     expect(onMover.mock.calls[0]![0].x_pt).toBeCloseTo(10, 3);
+  });
+});
+
+describe("PapelariaPdfLivePreview — clique, duplo clique e clicar fora", () => {
+  beforeEach(() => {
+    api.previaPdfAoVivo.mockReset();
+    api.previaPdfAoVivo.mockResolvedValue({
+      paginas: ["data:image/png;base64,AAA"],
+      ms: 5,
+      regioes: [
+        {
+          chave: "7:1:NOME",
+          modelo_id: 7,
+          pagina: 1,
+          pagina_saida: 0,
+          marcador: "NOME",
+          area: [0.1, 0.2, 0.6, 0.3],
+          texto: "Ana",
+          negrito: [],
+          template: "{nome_deputado}",
+          valores: { nome_deputado: "Ana" },
+          editado: false,
+        },
+      ],
+    });
+  });
+
+  it("clique seleciona sem abrir o editor; duplo clique abre; clicar fora tira a seleção", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <p>fora</p>
+        <PapelariaPdfLivePreview
+          modeloId={7}
+          values={{ nome_deputado: "Ana" }}
+          onEditarTexto={vi.fn()}
+          onAdicionarCampoExtra={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    const regiao = await screen.findByRole("button", { name: "Editar texto: Ana" });
+    fireEvent.click(regiao);
+    expect(regiao).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("dialog", { name: "Editar texto da prévia" })).not.toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByText("fora"));
+    expect(regiao).toHaveAttribute("aria-pressed", "false");
+    fireEvent.doubleClick(regiao);
+    expect(screen.getByRole("dialog", { name: "Editar texto da prévia" })).toBeInTheDocument();
   });
 });

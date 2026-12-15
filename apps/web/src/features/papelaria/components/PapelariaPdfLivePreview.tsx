@@ -660,6 +660,23 @@ export function PapelariaPdfLivePreview({
     [],
   );
 
+  // Clicar fora dos campos (na página, no formulário…) tira a seleção.
+  useEffect(() => {
+    if (!selecionadas.length) return;
+    const onDown = (e: PointerEvent) => {
+      const el = e.target instanceof Element ? e.target : null;
+      if (
+        el?.closest(
+          "[data-testid=papelaria-previa-regiao], [data-previa-manter-selecao], [role=menu], [role=dialog]",
+        )
+      )
+        return;
+      setSelecionadas([]);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [selecionadas.length]);
+
   const articleRef = useRef<HTMLElement>(null);
   const [margemVisivel, setMargemVisivel] = useState(true);
 
@@ -1047,7 +1064,10 @@ export function PapelariaPdfLivePreview({
       )}
       data-testid="papelaria-pdf-live-preview"
     >
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-sagra-border px-3 py-2">
+      <header
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-sagra-border px-3 py-2"
+        data-previa-manter-selecao
+      >
         <div className="min-w-0">
           <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-600">
             Prévia em tempo real
@@ -1056,7 +1076,7 @@ export function PapelariaPdfLivePreview({
             {todasRegioes.length ? (
               <span className="inline-flex items-center gap-1">
                 <Pencil className="size-2.5" aria-hidden />
-                Clique num texto para editá-lo · Ctrl+clique seleciona vários · setas movem
+                Clique seleciona · duplo clique edita · Ctrl+clique seleciona vários · setas movem
                 (Shift = {PASSO_SETA_SHIFT_MM} mm) · Ctrl+Z desfaz · Ctrl+scroll dá zoom.
               </span>
             ) : (
@@ -1362,14 +1382,14 @@ export function PapelariaPdfLivePreview({
                         title: podeArrastar
                           ? menuExtrasAtivo
                             ? isExtra
-                              ? "Arraste para mover · clique para editar · botão direito para opções"
-                              : "Arraste para mover · clique para editar · botão direito para campos extras"
-                            : "Arraste para mover · clique para editar"
+                              ? "Arraste para mover · duplo clique para editar · botão direito para opções"
+                              : "Arraste para mover · duplo clique para editar · botão direito para campos extras"
+                            : "Arraste para mover · duplo clique para editar"
                           : menuExtrasAtivo
-                            ? "Clique para editar · botão direito para campos extras"
+                            ? "Duplo clique para editar · botão direito para campos extras"
                             : r.editado
-                              ? "Texto editado — clique para alterar"
-                              : "Clique para editar",
+                              ? "Texto editado — duplo clique para alterar"
+                              : "Duplo clique para editar",
                         "data-testid": "papelaria-previa-regiao",
                         "data-editado": r.editado ? ("true" as const) : undefined,
                         "aria-pressed": menuExtrasAtivo ? selecionada : undefined,
@@ -1401,6 +1421,12 @@ export function PapelariaPdfLivePreview({
                             );
                             return;
                           }
+                          // Clique simples só seleciona; o editor abre no duplo clique.
+                          setEditando(null);
+                          setSelecionadas(menuExtrasAtivo ? [r.chave] : []);
+                        },
+                        onDoubleClick: (e: ReactMouseEvent) => {
+                          if (drag?.moved || e.ctrlKey || e.shiftKey || e.metaKey) return;
                           setSelecionadas(menuExtrasAtivo ? [r.chave] : []);
                           setEditando(r.chave);
                         },

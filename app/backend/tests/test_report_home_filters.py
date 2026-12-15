@@ -39,3 +39,10 @@ def test_invalid_home_filter_is_rejected():
     with pytest.raises(HTTPException) as error:
         report_preview_count({"home_search": True, "nros": ["abc"]})
     assert error.value.status_code == 400
+
+
+def test_debitar_cgraf_chega_na_busca_do_relatorio():
+    result = {"data": [], "meta": {"has_next": False}}
+    with patch("routers.report_custom_routes.execute_os_search", return_value=result) as search:
+        report_preview_count({"home_search": True, "debitar_cgraf": True})
+    assert search.call_args.kwargs["debitar_cgraf"] is True

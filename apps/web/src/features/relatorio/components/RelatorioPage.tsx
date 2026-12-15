@@ -37,6 +37,7 @@ export function RelatorioPage() {
   const [sortOrder, setSortOrder] = useState<RelatorioSortOrder>("ASC");
   const [fieldSelection, setFieldSelection] = useState(getDefaultFieldSelection);
   const [savedFilterId, setSavedFilterId] = useState("");
+  const [debitarCgraf, setDebitarCgraf] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewPage, setPreviewPage] = useState(1);
   const [generatingFormat, setGeneratingFormat] = useState<ReportFormat | null>(
@@ -48,14 +49,14 @@ export function RelatorioPage() {
 
   const previewFilters = useDebouncedValue(filters, 450);
   const filtersPending = JSON.stringify(filters) !== JSON.stringify(previewFilters);
-  const previewQuery = useReportPreviewCount(previewFilters);
+  const previewQuery = useReportPreviewCount(previewFilters, debitarCgraf);
   const previewPayload = useMemo<ReportRequest>(() => ({
-    filters: buildReportFilters(previewFilters),
+    filters: buildReportFilters(previewFilters, debitarCgraf),
     columns: buildSelectedColumns(fieldSelection),
     generated_by: ponto || "Usuário",
     sort_by: sortBy,
     sort_order: sortOrder,
-  }), [previewFilters, fieldSelection, ponto, sortBy, sortOrder]);
+  }), [previewFilters, debitarCgraf, fieldSelection, ponto, sortBy, sortOrder]);
   const rowsQuery = useQuery({
     queryKey: ["relatorio", "rows", previewPayload, previewPage],
     queryFn: ({ signal }) => fetchReportPreview(previewPayload, previewPage, signal),
@@ -70,6 +71,7 @@ export function RelatorioPage() {
 
   const clearFilters = useCallback(() => {
     setFilters(defaultOsFilters());
+    setDebitarCgraf(false);
     setSavedFilterId("");
     setPreviewPage(1);
   }, []);
@@ -118,7 +120,7 @@ export function RelatorioPage() {
     }
     setActionError(null);
     return {
-      filters: buildReportFilters(filters),
+      filters: buildReportFilters(filters, debitarCgraf),
       columns,
       generated_by: ponto || "Usuário",
       sort_by: sortBy || DEFAULT_SORT_BY,
@@ -190,6 +192,8 @@ export function RelatorioPage() {
         fieldSelection={fieldSelection}
         onToggleField={toggleField}
         onToggleAll={toggleAllFields}
+        debitarCgraf={debitarCgraf}
+        onDebitarCgrafChange={(checked) => { setDebitarCgraf(checked); setPreviewPage(1); }}
         previewCount={
           previewQuery.isSuccess ? (previewQuery.data ?? 0) : null
         }

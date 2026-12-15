@@ -96,6 +96,16 @@ class TestProcessoCategoriaMaquinaSearch:
     @patch(_FT, return_value=False)
     @patch(_DB)
     @patch(_ENRICH, side_effect=lambda r: r)
+    def test_debitar_cgraf(self, _enrich, mock_db, _ft):
+        mock_db.execute_query.return_value = []
+        execute_os_search(simple_pagination=True)
+        assert "DebitarCGRAF" not in str(mock_db.execute_query.call_args.args[0])
+        execute_os_search(debitar_cgraf=True, simple_pagination=True)
+        assert "COALESCE(TRIM(p.DebitarCGRAF), '0') IN ('1', '-1')" in str(mock_db.execute_query.call_args.args[0])
+
+    @patch(_FT, return_value=False)
+    @patch(_DB)
+    @patch(_ENRICH, side_effect=lambda r: r)
     def test_categorias_in(self, _enrich, mock_db, _ft):
         mock_db.execute_query.return_value = []
         execute_os_search(categorias=["Deputado", "Senado"], simple_pagination=True)

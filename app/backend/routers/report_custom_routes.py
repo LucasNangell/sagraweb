@@ -50,6 +50,7 @@ class HomeSearchFilters(BaseModel):
     include_finished: bool = True
     include_os: bool = True
     include_sp: bool = True
+    debitar_cgraf: bool = False
     exact_os_lookup: bool = False
 
 

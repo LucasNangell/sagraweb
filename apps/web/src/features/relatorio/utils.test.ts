@@ -24,4 +24,9 @@ describe("filtros do relatório", () => {
     expect(reportSearchFilters(filters)).toMatchObject({ titulo: "", papel: "" });
     expect(buildReportFilters(filters)).not.toHaveProperty("titulo");
   });
+
+  it("só envia debitar_cgraf quando o checkbox está marcado", () => {
+    expect(buildReportFilters(defaultOsFilters())).not.toHaveProperty("debitar_cgraf");
+    expect(buildReportFilters(defaultOsFilters(), true)).toMatchObject({ debitar_cgraf: true });
+  });
 });

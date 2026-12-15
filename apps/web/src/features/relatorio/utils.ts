@@ -33,7 +33,7 @@ export function reportSearchFilters(filters: OsSearchFilters): OsSearchFilters {
   return normalizeOsSearchFilters(buildOsHomeSearchFilters(filters, filters));
 }
 
-export function buildReportFilters(filters: OsSearchFilters): Record<string, unknown> {
+export function buildReportFilters(filters: OsSearchFilters, debitarCgraf = false): Record<string, unknown> {
   const params = new URLSearchParams(buildOsSearchQueryString(reportSearchFilters(filters)));
   const lists = new Set(["nros", "anos", "produtos", "solicitantes", "categorias", "maquinas", "situacao", "setor", "prioridade", "formatos"]);
   const result: Record<string, unknown> = { home_search: true };
@@ -47,6 +47,7 @@ export function buildReportFilters(filters: OsSearchFilters): Record<string, unk
       result[key] = value;
     }
   }
+  if (debitarCgraf) result["debitar_cgraf"] = true;
   return result;
 }
 

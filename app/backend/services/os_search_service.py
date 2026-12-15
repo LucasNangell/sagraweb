@@ -1575,6 +1575,7 @@ def execute_os_search(
     include_finished: bool = False,
     include_os: bool = True,
     include_sp: bool = True,
+    debitar_cgraf: bool = False,
     page: int = 1,
     limit: int = OS_SEARCH_DEFAULT_LIMIT,
     pcp_order: bool = False,
@@ -1841,6 +1842,9 @@ def execute_os_search(
                 " AND p.ProcessoSolicit LIKE %(processo_prefix)s ESCAPE '\\\\'"
             )
             params["processo_prefix"] = _escape_sql_like_prefix(processo_term) + "%"
+
+    if debitar_cgraf:
+        filters += " AND COALESCE(TRIM(p.DebitarCGRAF), '0') IN ('1', '-1')"
 
     if clean_produtos:
         prod_placeholders = ", ".join(

@@ -7,6 +7,8 @@ interface RelatorioColumnsPanelProps {
   fieldSelection: Record<string, boolean>;
   onToggleField: (fieldId: string, checked: boolean) => void;
   onToggleAll: (checked: boolean) => void;
+  debitarCgraf: boolean;
+  onDebitarCgrafChange: (checked: boolean) => void;
   previewCount: number | null;
   previewLoading: boolean;
   previewError: string | null;
@@ -18,6 +20,8 @@ export function RelatorioColumnsPanel({
   fieldSelection,
   onToggleField,
   onToggleAll,
+  debitarCgraf,
+  onDebitarCgrafChange,
   previewCount,
   previewLoading,
   previewError,
@@ -82,6 +86,21 @@ export function RelatorioColumnsPanel({
                   <span>{field.label}</span>
                 </label>
               ))}
+              {/* Filtro, não coluna: não entra em Marcar/Desmarcar Todos. */}
+              {group.category === "Outros" ? (
+                <label
+                  title="Filtra só as OSs com Debitar CGRAF marcado"
+                  className="flex cursor-pointer items-center gap-2 rounded border border-slate-100 px-2 py-1.5 text-sm hover:bg-slate-50"
+                >
+                  <input
+                    type="checkbox"
+                    checked={debitarCgraf}
+                    onChange={(e) => onDebitarCgrafChange(e.target.checked)}
+                    className="accent-primary-green"
+                  />
+                  <span>Debitar CGRAF</span>
+                </label>
+              ) : null}
             </div>
           ))}
         </div>

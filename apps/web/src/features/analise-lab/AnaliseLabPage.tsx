@@ -98,7 +98,11 @@ import { itemOccurrences, roleToComponente } from "./analiseLabComponente";
 import {
   normalizeFolhearModo,
 } from "./analiseLabFolhearModo";
-import { markCropFrame, pageSizeMm } from "./analiseLabGeometry";
+import {
+  cropBoxInOriginalPx,
+  markCropFrame,
+  pageSizeMm,
+} from "./analiseLabGeometry";
 import { buildLibraryDraft } from "./analiseLabLibraryDraft";
 import {
   draftsToProvidenciasPayload,
@@ -1437,19 +1441,46 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     size: { width: number; height: number },
   ) => {
     const { widthMm, heightMm } = pageSizeMm(page.widthPt, page.heightPt);
+    const meta = pages.find((entry) => entry.page === page.page);
+    const cropFrame = markCropFrame(meta);
+    const original =
+      viewPrefs.pageImageMode === "original" &&
+      Number(meta?.masterWidthPt) > 0 &&
+      Number(meta?.masterHeightPt) > 0;
+    // No modo original a página mostra a mestra inteira: as marcas (coordenadas do
+    // recorte) vão na área do recorte, na escala da mestra.
+    const master = original
+      ? pageSizeMm(Number(meta?.masterWidthPt), Number(meta?.masterHeightPt))
+      : null;
+    const box = master
+      ? cropBoxInOriginalPx({
+          cropWidthMm: widthMm,
+          cropHeightMm: heightMm,
+          originalWidthMm: master.widthMm,
+          originalHeightMm: master.heightMm,
+          displayWidth: size.width,
+          displayHeight: size.height,
+          frame: cropFrame,
+        })
+      : { left: 0, top: 0, width: size.width, height: size.height };
     return (
-      <AnaliseLabMarksLayer
-        marks={folhearMarks}
-        pageNumber={page.page}
-        pageWidthMm={widthMm}
-        pageHeightMm={heightMm}
-        displayWidth={size.width}
-        displayHeight={size.height}
-        includeMedidas={false}
-        selectedMarkId={selectedMarkId}
-        bleedMm={maxSangriaMm}
-        cropFrame={markCropFrame(pages.find((entry) => entry.page === page.page))}
-      />
+      <div
+        className="pointer-events-none absolute"
+        style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+      >
+        <AnaliseLabMarksLayer
+          marks={folhearMarks}
+          pageNumber={page.page}
+          pageWidthMm={widthMm}
+          pageHeightMm={heightMm}
+          displayWidth={box.width}
+          displayHeight={box.height}
+          includeMedidas={false}
+          selectedMarkId={selectedMarkId}
+          bleedMm={maxSangriaMm}
+          cropFrame={cropFrame}
+        />
+      </div>
     );
   };
 
@@ -2427,6 +2458,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                           stageGutterRight={balloonGutter}
                           renderStageOverlay={(ctx) => (
                             <AnaliseLabBalloonLayer
+                              pageImageMode={viewPrefs.pageImageMode}
                               items={folhearBalloonItems}
                               marks={folhearMarks}
                               pages={pages}
@@ -2468,6 +2500,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                         renderPageOverlay={renderPageOverlay}
                         renderStageOverlay={(ctx) => (
                           <AnaliseLabBalloonLayer
+                            pageImageMode={viewPrefs.pageImageMode}
                             items={folhearBalloonItems}
                             marks={folhearMarks}
                             pages={pages}

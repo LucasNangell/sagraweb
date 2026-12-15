@@ -12,6 +12,7 @@ import { AnaliseLabMarksLayer } from "./AnaliseLabMarksLayer";
 import type { AnaliseLabTool } from "./AnaliseLabMarkTools";
 import { hitTestMarkAt } from "./analiseLabHitTest";
 import {
+  cropBoxInOriginalPx,
   markCropFrame,
   distanceMm,
   faixaFromDrag,
@@ -234,12 +235,6 @@ export function AnaliseLabInspectorPage({
     Number(page.masterWidthPt || 0),
     Number(page.masterHeightPt || 0),
   );
-  const cropInsets = {
-    left: cropFrame?.originLeftMm ?? Math.max(0, Number(page.crop?.left || 0)),
-    top: cropFrame?.originTopMm ?? Math.max(0, Number(page.crop?.top || 0)),
-    right: Math.max(0, Number(page.crop?.right || 0)),
-    bottom: Math.max(0, Number(page.crop?.bottom || 0)),
-  };
   const widthMm = showOriginal ? masterSize.widthMm : cropSize.widthMm;
   const heightMm = showOriginal ? masterSize.heightMm : cropSize.heightMm;
   const displayMeta = showOriginal
@@ -251,13 +246,19 @@ export function AnaliseLabInspectorPage({
       }
     : page;
   const { width: displayW, height: displayH } = pageDisplaySize(displayMeta, zoom);
-  const cropDisplay = pageDisplaySize(page, zoom);
-  const originOffsetPx = showOriginal
-    ? {
-        x: (cropInsets.left / Math.max(1e-6, widthMm)) * displayW,
-        y: (cropInsets.top / Math.max(1e-6, heightMm)) * displayH,
-      }
-    : { x: 0, y: 0 };
+  // A imagem original ocupa a mesma largura em px que a recortada; as marcas vão
+  // numa área com a escala da original (antes usava o tamanho do recorte e ampliava/deslocava).
+  const cropBox = showOriginal
+    ? cropBoxInOriginalPx({
+        cropWidthMm: cropSize.widthMm,
+        cropHeightMm: cropSize.heightMm,
+        originalWidthMm: widthMm,
+        originalHeightMm: heightMm,
+        displayWidth: displayW,
+        displayHeight: displayH,
+        frame: cropFrame,
+      })
+    : { left: 0, top: 0, width: displayW, height: displayH };
 
   const sangriaEdge = edge === "all" ? "left" : edge;
   const bleedPadMm = tool === "sangria" ? Math.abs(sangriaMm || 5) + 2 : 0;
@@ -849,14 +850,7 @@ export function AnaliseLabInspectorPage({
       <div
         className="pointer-events-none absolute"
         style={
-          showOriginal
-            ? {
-                left: originOffsetPx.x,
-                top: originOffsetPx.y,
-                width: cropDisplay.width,
-                height: cropDisplay.height,
-              }
-            : { left: 0, top: 0, width: displayW, height: displayH }
+          cropBox
         }
       >
         <AnaliseLabMarksLayer
@@ -864,8 +858,8 @@ export function AnaliseLabInspectorPage({
           pageNumber={page.page}
           pageWidthMm={cropSize.widthMm}
           pageHeightMm={cropSize.heightMm}
-          displayWidth={showOriginal ? cropDisplay.width : displayW}
-          displayHeight={showOriginal ? cropDisplay.height : displayH}
+          displayWidth={cropBox.width}
+          displayHeight={cropBox.height}
           includeMedidas
           selectedMarkId={selectedMarkId}
           cropFrame={cropFrame}

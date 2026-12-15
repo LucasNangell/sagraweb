@@ -14,7 +14,7 @@ import {
   packBalloons,
   type PackedBalloon,
 } from "./analiseLabBalloons";
-import { pageSizeMm } from "./analiseLabGeometry";
+import { cropBoxInOriginalPx, markCropFrame, pageSizeMm } from "./analiseLabGeometry";
 import { parsePageSpec } from "./analiseLabPageSpec";
 
 interface AnaliseLabBalloonLayerProps {
@@ -34,6 +34,8 @@ interface AnaliseLabBalloonLayerProps {
   onDismiss: (itemId: number) => void;
   onGoToOccurrence: (itemId: number, page: number) => void;
   /** Se informado (ex.: Folhear folhas), usa posições medidas em vez do layout do flipbook. */
+  /** "original": páginas mostram a mestra inteira (as âncoras vão na área do recorte). */
+  pageImageMode?: "cropped" | "original";
   pageRectsOverride?: Record<
     number,
     {
@@ -65,6 +67,7 @@ export function AnaliseLabBalloonLayer({
   onDismiss,
   onGoToOccurrence,
   pageRectsOverride,
+  pageImageMode = "cropped",
 }: AnaliseLabBalloonLayerProps) {
   const [hoveredItemId, setHoveredItemId] = useState<number | null>(null);
 
@@ -80,7 +83,7 @@ export function AnaliseLabBalloonLayer({
     return all.filter((a) => !dismissedIds.includes(a.itemId));
   }, [dismissedIds, items, marks, pages, visiblePages]);
 
-  const pageRects = useMemo(() => {
+  const layoutRects = useMemo(() => {
     if (pageRectsOverride) return pageRectsOverride;
     const map: Record<
       number,
@@ -129,6 +132,35 @@ export function AnaliseLabBalloonLayer({
     slotWidth,
     visiblePages,
   ]);
+
+  // Modo original: a página mostra a mestra inteira; as âncoras (coordenadas do
+  // recorte) ficam na área do recorte, na escala da mestra — igual às marcas.
+  const pageRects = useMemo(() => {
+    if (pageImageMode !== "original") return layoutRects;
+    const out = { ...layoutRects };
+    for (const page of visiblePages) {
+      const rect = out[page.page];
+      if (!rect || !(Number(page.masterWidthPt) > 0) || !(Number(page.masterHeightPt) > 0)) continue;
+      const master = pageSizeMm(Number(page.masterWidthPt), Number(page.masterHeightPt));
+      const box = cropBoxInOriginalPx({
+        cropWidthMm: rect.widthMm,
+        cropHeightMm: rect.heightMm,
+        originalWidthMm: master.widthMm,
+        originalHeightMm: master.heightMm,
+        displayWidth: rect.width,
+        displayHeight: rect.height,
+        frame: markCropFrame(page),
+      });
+      out[page.page] = {
+        ...rect,
+        left: rect.left + box.left,
+        top: rect.top + box.top,
+        width: box.width,
+        height: box.height,
+      };
+    }
+    return out;
+  }, [layoutRects, pageImageMode, visiblePages]);
 
   const stageHeight = useMemo(() => {
     if (pageRectsOverride) {

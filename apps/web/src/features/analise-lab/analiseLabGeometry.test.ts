@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   clamp,
+  cropBoxInOriginalPx,
+  markCropFrame,
   distanceMm,
   faixaFromDrag,
   formatMm,
@@ -207,5 +209,54 @@ describe("analiseLabGeometry", () => {
     expect(shouldMirrorMark(mark, 2)).toBe(true);
     expect(resolveMarkGeometry(mark, 2, 210).edge).toBe("right");
     expect(resolveMarkGeometry(mark, 2, 210).alongFromMm).toBe(40);
+  });
+});
+
+describe("marcas nos modos original e recortado", () => {
+  // OS 1965/2026: mestra 665,62 × 912,24 pt, recorte trimbox de 12,41 mm por lado.
+  const page = {
+    masterWidthPt: 665.62,
+    masterHeightPt: 912.24,
+    crop: { top: 12.41, right: 12.41, bottom: 12.41, left: 12.41 },
+  };
+
+  it("usa os insets do recorte do arquivo quando não há recorte visual", () => {
+    expect(markCropFrame(page)).toEqual({
+      originLeftMm: 12.41,
+      originTopMm: 12.41,
+      originRightMm: 12.41,
+      originBottomMm: 12.41,
+    });
+    expect(markCropFrame({ ...page, crop: { top: 0, right: 0, bottom: 0, left: 0 } })).toBeUndefined();
+    expect(markCropFrame({ crop: page.crop })).toBeUndefined();
+  });
+
+  it("área do recorte na página original fica na escala da original", () => {
+    const box = cropBoxInOriginalPx({
+      cropWidthMm: 209.89,
+      cropHeightMm: 296.89,
+      originalWidthMm: 234.81,
+      originalHeightMm: 321.82,
+      displayWidth: 917,
+      displayHeight: 1257,
+      frame: markCropFrame(page),
+    });
+    const pxPerMm = 917 / 234.81;
+    expect(box.width).toBeCloseTo(209.89 * pxPerMm, 6);
+    expect(box.left).toBeCloseTo(12.41 * pxPerMm, 6);
+    // Antes a área tinha a largura da página inteira (917 px): marcas 11,8% maiores.
+    expect(box.width).toBeLessThan(917);
+  });
+
+  it("marca desenhada no modo original cai no mesmo lugar do recorte", () => {
+    const frame = markCropFrame(page)!;
+    const drawnInOriginal = {
+      pagina: 62,
+      tipo: "ponto",
+      geometria: { xMm: 83.713, yMm: 143.542, originLeftMm: 0, originTopMm: 0, originRightMm: 0, originBottomMm: 0 },
+    };
+    const g = resolveMarkGeometry(drawnInOriginal, 62, 209.89, frame);
+    expect(g.xMm).toBeCloseTo(71.303, 3);
+    expect(g.yMm).toBeCloseTo(131.132, 3);
   });
 });

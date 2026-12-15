@@ -321,8 +321,25 @@ export interface MarkCropFrame {
   originBottomMm: number;
 }
 
-export function markCropFrame(page?: Pick<ProvaWebPageMeta, "visualCrop" | "masterWidthPt" | "masterHeightPt">): MarkCropFrame | undefined {
-  if (!page?.visualCrop || !page.masterWidthPt || !page.masterHeightPt) return undefined;
+/**
+ * Onde o recorte fica dentro da página original (mm). Vem do recorte visual
+ * ou, sem ele, dos insets do recorte do arquivo (ex.: trimbox). Sem isso, uma
+ * marca desenhada no modo original seria gravada com coordenadas da página inteira.
+ */
+export function markCropFrame(page?: Pick<ProvaWebPageMeta, "visualCrop" | "masterWidthPt" | "masterHeightPt" | "crop">): MarkCropFrame | undefined {
+  if (!page?.masterWidthPt || !page.masterHeightPt) return undefined;
+  if (!page.visualCrop) {
+    const c = page.crop;
+    if (!c) return undefined;
+    const inset = (v?: number) => Math.max(0, Number(v) || 0);
+    const frame = {
+      originLeftMm: inset(c.left),
+      originTopMm: inset(c.top),
+      originRightMm: inset(c.right),
+      originBottomMm: inset(c.bottom),
+    };
+    return Object.values(frame).some((v) => v > 0) ? frame : undefined;
+  }
   const [x, y, width, height] = page.visualCrop;
   const w = ptToMm(page.masterWidthPt);
   const h = ptToMm(page.masterHeightPt);
@@ -331,6 +348,29 @@ export function markCropFrame(page?: Pick<ProvaWebPageMeta, "visualCrop" | "mast
     originTopMm: Math.max(0, y * h),
     originRightMm: Math.max(0, (1 - width - x) * w),
     originBottomMm: Math.max(0, (1 - height - y) * h),
+  };
+}
+
+/**
+ * Área do recorte dentro da página original exibida, em px, na mesma escala
+ * (px/mm) da página original. As marcas são desenhadas nessa área.
+ */
+export function cropBoxInOriginalPx(args: {
+  cropWidthMm: number;
+  cropHeightMm: number;
+  originalWidthMm: number;
+  originalHeightMm: number;
+  displayWidth: number;
+  displayHeight: number;
+  frame?: MarkCropFrame;
+}): { left: number; top: number; width: number; height: number } {
+  const sx = args.displayWidth / Math.max(1e-6, args.originalWidthMm);
+  const sy = args.displayHeight / Math.max(1e-6, args.originalHeightMm);
+  return {
+    left: (args.frame?.originLeftMm ?? 0) * sx,
+    top: (args.frame?.originTopMm ?? 0) * sy,
+    width: args.cropWidthMm * sx,
+    height: args.cropHeightMm * sy,
   };
 }
 

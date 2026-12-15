@@ -11,6 +11,7 @@ import { AnaliseLabMarksLayer } from "./AnaliseLabMarksLayer";
 import type { AnaliseLabTool } from "./AnaliseLabMarkTools";
 import { hitTestMarkAt } from "./analiseLabHitTest";
 import {
+  markCropFrame,
   distanceMm,
   faixaFromDrag,
   formatMm,
@@ -216,6 +217,7 @@ export function AnaliseLabInspectorPage({
   }, [measureMode, measureDraft]);
 
   const cropSize = pageSizeMm(page.widthPt || 0, page.heightPt || 0);
+  const cropFrame = markCropFrame(page);
   const showOriginal =
     pageImageMode === "original" &&
     Number(page.masterWidthPt || 0) > 0 &&
@@ -225,8 +227,8 @@ export function AnaliseLabInspectorPage({
     Number(page.masterHeightPt || 0),
   );
   const cropInsets = {
-    left: Math.max(0, Number(page.crop?.left || 0)),
-    top: Math.max(0, Number(page.crop?.top || 0)),
+    left: cropFrame?.originLeftMm ?? Math.max(0, Number(page.crop?.left || 0)),
+    top: cropFrame?.originTopMm ?? Math.max(0, Number(page.crop?.top || 0)),
     right: Math.max(0, Number(page.crop?.right || 0)),
     bottom: Math.max(0, Number(page.crop?.bottom || 0)),
   };
@@ -352,11 +354,12 @@ export function AnaliseLabInspectorPage({
       const hit = hitTestMarkAt({
         marks,
         pageNumber: page.page,
-        pageWidthMm: widthMm,
-        pageHeightMm: heightMm,
-        xMm: pt.xMm,
-        yMm: pt.yMm,
+        pageWidthMm: showOriginal && cropFrame ? cropSize.widthMm : widthMm,
+        pageHeightMm: showOriginal && cropFrame ? cropSize.heightMm : heightMm,
+        xMm: pt.xMm - (showOriginal && cropFrame ? cropFrame.originLeftMm : 0),
+        yMm: pt.yMm - (showOriginal && cropFrame ? cropFrame.originTopMm : 0),
         tolMm,
+        cropFrame,
       });
       if (hit != null) {
         onSelectMark(hit);
@@ -843,6 +846,7 @@ export function AnaliseLabInspectorPage({
           displayHeight={showOriginal ? cropDisplay.height : displayH}
           includeMedidas
           selectedMarkId={selectedMarkId}
+          cropFrame={cropFrame}
         />
       </div>
 

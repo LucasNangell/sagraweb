@@ -132,3 +132,31 @@ def test_execute_plan_stages_locally_then_syncs(tmp_path: Path) -> None:
     assert (remote / "page_2.png").is_file()
     assert (remote / "manifest.json").is_file()
     assert (remote / "masters").is_dir()
+
+
+def test_partial_crop_copies_only_required_master(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pdf = tmp_path / "doc.pdf"
+    doc = fitz.open()
+    for _ in range(4):
+        doc.new_page(width=200, height=300)
+    doc.save(str(pdf))
+    doc.close()
+    remote = tmp_path / "Sefoc" / "AdminDocs" / "WEB" / "AnaliseLab"
+    remote.mkdir(parents=True)
+    pages = [dict(number=i, path="doc.pdf", absPath=str(pdf), sourcePage=i, role="page", crop={}) for i in range(1, 5)]
+    plan = dict(token="selective-test", mode="unico", scale=1.0, cacheDir=str(remote), pages=pages)
+    eng.execute_lab_render_plan(plan)
+    before = [(remote / f"page_{i}.png").read_bytes() for i in range(1, 5)]
+    copied = []
+    original = eng._copy_file
+    def record(src, dst):
+        copied.append((Path(src), Path(dst)))
+        original(src, dst)
+    monkeypatch.setattr(eng, "_copy_file", record)
+    target = {**pages[1], "crop": {"top": 5, "bottom": 0, "left": 0, "right": 0}}
+    result = eng.execute_lab_render_plan({**plan, "partial": True, "pages": [target]})
+    assert result["pagesDone"] == [2]
+    assert len([src for src, _ in copied if src.parent.name == "masters" and src.suffix == ".png"]) == 1
+    assert not any(src.suffix == ".pdf" for src, _ in copied)
+    assert not any(dst.parent == remote / "masters" and dst.suffix == ".png" for _, dst in copied)
+    assert [(remote / f"page_{i}.png").read_bytes() == before[i - 1] for i in range(1, 5)] == [True, False, True, True]

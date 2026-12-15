@@ -7,6 +7,7 @@ import {
   resolveMarkGeometry,
   sangriaAllRects,
   sangriaSvgRect,
+  type MarkCropFrame,
 } from "./analiseLabGeometry";
 import { isMarkVisibleOnPage } from "./analiseLabPageSpec";
 
@@ -40,6 +41,7 @@ interface AnaliseLabMarksLayerProps {
   bleedMm?: number;
   /** Desloca marcas gravadas no crop para o modo página original. */
   originOffsetMm?: { x: number; y: number } | null;
+  cropFrame?: MarkCropFrame;
 }
 
 function drawOffset(
@@ -191,6 +193,7 @@ export function AnaliseLabMarksLayer({
   includeMedidas = true,
   selectedMarkId = null,
   bleedMm = 0,
+  cropFrame,
 }: AnaliseLabMarksLayerProps) {
   const sx = pageWidthMm > 0 ? displayWidth / pageWidthMm : 1;
   const sy = pageHeightMm > 0 ? displayHeight / pageHeightMm : 1;
@@ -223,7 +226,7 @@ export function AnaliseLabMarksLayer({
       {visible.map((mark) => {
         const color = stroke(mark.cor);
         const selected = selectedMarkId === mark.id;
-        const g = resolveMarkGeometry(mark, pageNumber, pageWidthMm);
+        const g = resolveMarkGeometry(mark, pageNumber, pageWidthMm, cropFrame);
         if (mark.tipo === "offset_corte") {
           const edge = String(g.edge || "top");
           const offset = Number(g.offsetMm) || 0;

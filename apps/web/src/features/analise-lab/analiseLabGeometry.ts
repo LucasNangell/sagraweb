@@ -1,4 +1,5 @@
 /** Conversões e utilidades geométricas do Análise Lab (mm ↔ px). */
+import type { ProvaWebPageMeta } from "@/api/provaWeb";
 
 export const PT_TO_MM = 25.4 / 72;
 
@@ -268,6 +269,72 @@ export function shouldMirrorMark(
 }
 
 export function resolveMarkGeometry(
+  mark: MarkMirrorInput,
+  pageNumber: number,
+  pageWidthMm: number,
+  frame?: MarkCropFrame,
+): MarkGeometryLike {
+  if (!frame || typeof mark.geometria["originLeftMm"] !== "number") {
+    return mirrorMarkGeometry(mark, pageNumber, pageWidthMm);
+  }
+  const origin = mark.geometria;
+  const previousLeft = Number(origin["originLeftMm"] || 0);
+  const previousRight = Number(origin["originRightMm"] || 0);
+  const mirrored = shouldMirrorMark(mark, pageNumber);
+  const originalWidth = pageWidthMm + frame.originLeftMm + frame.originRightMm;
+  const g = mirrorMarkGeometry(mark, pageNumber, originalWidth - previousLeft - previousRight);
+  const offsets = {
+    left: (mirrored ? previousRight : previousLeft) - frame.originLeftMm,
+    right: (mirrored ? previousLeft : previousRight) - frame.originRightMm,
+    top: Number(origin["originTopMm"] || 0) - frame.originTopMm,
+    bottom: Number(origin["originBottomMm"] || 0) - frame.originBottomMm,
+  };
+  for (const field of ["xMm", "x1Mm", "x2Mm"]) {
+    if (typeof g[field] === "number") g[field] += offsets.left;
+  }
+  for (const field of ["yMm", "y1Mm", "y2Mm"]) {
+    if (typeof g[field] === "number") g[field] += offsets.top;
+  }
+  if (Array.isArray(g.points)) {
+    g.points = g.points.map(([x = 0, y = 0]) => [x + offsets.left, y + offsets.top]);
+  }
+  const edge = String(g.edge);
+  if (edge === "left" || edge === "top" || edge === "right" || edge === "bottom") {
+    if (mark.tipo === "offset_corte") g.offsetMm = Number(g.offsetMm) + offsets[edge];
+    if (mark.tipo === "faixa") {
+      g.fromMm = Number(g.fromMm) + offsets[edge];
+      g.toMm = Number(g.toMm) + offsets[edge];
+    }
+    if (mark.tipo === "sangria") {
+      const delta = edge === "left" || edge === "right" ? offsets.top : offsets.left;
+      g.alongFromMm = Number(g.alongFromMm) + delta;
+      g.alongToMm = Number(g.alongToMm) + delta;
+    }
+  }
+  return g;
+}
+
+export interface MarkCropFrame {
+  originLeftMm: number;
+  originTopMm: number;
+  originRightMm: number;
+  originBottomMm: number;
+}
+
+export function markCropFrame(page?: Pick<ProvaWebPageMeta, "visualCrop" | "masterWidthPt" | "masterHeightPt">): MarkCropFrame | undefined {
+  if (!page?.visualCrop || !page.masterWidthPt || !page.masterHeightPt) return undefined;
+  const [x, y, width, height] = page.visualCrop;
+  const w = ptToMm(page.masterWidthPt);
+  const h = ptToMm(page.masterHeightPt);
+  return {
+    originLeftMm: Math.max(0, x * w),
+    originTopMm: Math.max(0, y * h),
+    originRightMm: Math.max(0, (1 - width - x) * w),
+    originBottomMm: Math.max(0, (1 - height - y) * h),
+  };
+}
+
+function mirrorMarkGeometry(
   mark: MarkMirrorInput,
   pageNumber: number,
   pageWidthMm: number,

@@ -3,6 +3,7 @@ import type { AnaliseLabMark } from "@/api/analiseLab";
 import {
   resolveMarkGeometry,
   sangriaAllRects,
+  type MarkCropFrame,
   type MarkGeometryLike,
 } from "./analiseLabGeometry";
 import { isMarkVisibleOnPage } from "./analiseLabPageSpec";
@@ -228,13 +229,14 @@ export function hitTestMarkAt(args: {
   xMm: number;
   yMm: number;
   tolMm?: number;
+  cropFrame?: MarkCropFrame;
 }): number | null {
   const tol = Math.max(0.5, args.tolMm ?? 2);
   let best: AnaliseLabMark | null = null;
   for (const mark of args.marks) {
     if (!isMarkVisibleOnPage(mark, args.pageNumber)) continue;
     if (mark.tipo === "grade") continue;
-    const g = resolveMarkGeometry(mark, args.pageNumber, args.pageWidthMm);
+    const g = resolveMarkGeometry(mark, args.pageNumber, args.pageWidthMm, args.cropFrame);
     if (
       !markHits(
         mark,

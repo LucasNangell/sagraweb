@@ -186,17 +186,244 @@ def test_delete_item_removes_linked_marks(monkeypatch: pytest.MonkeyPatch) -> No
         lambda item_id: {"id": item_id, "sessaoId": 1},
     )
 
-    def fake_execute(sql: str, params=None):  # type: ignore[no-untyped-def]
-        sqls.append(" ".join(sql.split()))
-        return []
+    class Cursor:
+        def execute(self, sql, params=None):
+            sqls.append(" ".join(sql.split()))
+        def fetchone(self):
+            return {"SessaoID": 1, "ItemAnaliseID": 20}
 
-    monkeypatch.setattr(items.db, "execute_query", fake_execute)
+    monkeypatch.setattr(items.db, "execute_transaction", lambda operations: [op(Cursor()) for op in operations])
     assert items.delete_item(42) is True
     assert any(
         "DELETE FROM tabAnaliseLabMarca" in s and "ItemID" in s for s in sqls
     )
     assert any("DELETE FROM tabAnaliseLabItem" in s for s in sqls)
+    assert any("INSERT IGNORE INTO tabAnaliseLabItemExcluido" in s for s in sqls)
     assert not any("SET ItemID = NULL" in s for s in sqls)
+
+
+def test_update_item_can_clear_observations(monkeypatch: pytest.MonkeyPatch) -> None:
+    from services import analise_lab_items_service as items
+
+    current = {"id": 1, "titulo": "Problema", "htmlSnapshot": "", "obs": "anterior", "componente": "Capa", "escopo": "pagina", "pagina": 1, "paginas": None, "corrigidoSefoc": True, "obsCorrecaoSefoc": "anterior", "ordem": 1}
+    monkeypatch.setattr(items, "get_item", lambda _: current)
+    calls = []
+    monkeypatch.setattr(items.db, "execute_query", lambda sql, params=None: calls.append(params) or [])
+    items.update_item(1, clear_obs=True, clear_obs_correcao=True)
+    assert calls[0][2] is None
+    assert calls[0][10] is None
+
+
+def test_api_rejects_mutation_of_historical_item_and_marks(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from routers import analise_lab_routes as routes
+
+    request = SimpleNamespace(state=SimpleNamespace(sagra_permissions={"sb_analise": True}))
+    monkeypatch.setattr(routes.lab, "get_session", lambda *_: {"id": 1, "versaoLabel": "v2"})
+    monkeypatch.setattr(routes.lab_items, "get_item", lambda _: {"id": 7, "sessaoId": 1, "versaoLabel": "v1"})
+    monkeypatch.setattr(routes.lab, "get_mark", lambda _: {"id": 9, "sessaoId": 1, "itemId": 7})
+    operations = [
+        lambda: routes.patch_item(2026, 100, 7, routes.AnaliseLabItemUpdate(obs="alterada"), request),
+        lambda: routes.put_item_providencias(2026, 100, 7, routes.AnaliseLabProvidenciasReplace(), request),
+        lambda: routes.remove_item(2026, 100, 7, request),
+        lambda: routes.patch_marca(2026, 100, 9, routes.AnaliseLabMarkUpdate(cor="red"), request),
+        lambda: routes.remove_marca(2026, 100, 9, request),
+        lambda: routes.create_marca(2026, 100, routes.AnaliseLabMarkCreate(tipo="ponto", geometria={}, item_id=7), request),
+    ]
+    for operation in operations:
+        with pytest.raises(HTTPException) as exc:
+            operation()
+        assert exc.value.status_code == 409
+
+
+def test_api_exposes_post_writes_and_preserves_legacy_methods() -> None:
+    from routers.analise_lab_routes import router
+
+    routes = {(route.path, method) for route in router.routes for method in getattr(route, "methods", set())}
+    base = "/os/{ano}/{os_id}/analise-lab"
+    for path, method in [
+        (base, "PUT"), (base + "/salvar", "POST"),
+        (base + "/marcas/{mark_id}", "DELETE"), (base + "/marcas/{mark_id}/excluir", "POST"),
+        (base + "/itens/{item_id}", "DELETE"), (base + "/itens/{item_id}/excluir", "POST"),
+        (base + "/itens/{item_id}/providencias", "PUT"), (base + "/itens/{item_id}/providencias/salvar", "POST"),
+    ]:
+        assert (path, method) in routes
+
+
+def test_register_problem_and_providencias_uses_same_transaction(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from routers import analise_lab_routes as routes
+    request = SimpleNamespace(state=SimpleNamespace(sagra_permissions={"sb_analise": True}))
+    monkeypatch.setattr(routes.lab, "get_session", lambda *_: {"id": 1, "versaoLabel": "v1", "modo": "unico"})
+    calls = []
+    class Cursor:
+        lastrowid = 99
+        def execute(self, sql, params=None):
+            calls.append(sql)
+        def fetchone(self):
+            if "VersaoLabel, Modo FROM tabAnaliseLabSessao" in calls[-1]:
+                return {"ID": 1, "VersaoLabel": "v1", "Modo": "unico"}
+            if "MAX(Ordem)" in calls[-1]:
+                return {"ordem": 0}
+            if "HtmlSnapshot" in calls[-1]:
+                return {"HtmlSnapshot": "<p>Descrição</p>"}
+            return {"ID": 1}
+    monkeypatch.setattr(routes.lab_items.db, "execute_transaction", lambda operations: [op(Cursor()) for op in operations])
+    monkeypatch.setattr(routes.lab_items, "get_item", lambda item_id: {"id": item_id})
+    body = routes.AnaliseLabItemRegister(id_problema=1, titulo="Problema", componente="Capa", escopo="pagina", pagina=1, providencias=[{"texto": "Corrigir"}])
+    result = routes.register_item_atomic(2026, 1, body, request)
+    assert result["items"] == [{"id": 99}]
+    assert any("INSERT INTO tabAnaliseLabItem " in sql for sql in calls)
+    assert any("INSERT INTO tabAnaliseLabItemProvidencia" in sql for sql in calls)
+
+
+def test_register_rejects_session_changed_during_transaction(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from routers import analise_lab_routes as routes
+
+    request = SimpleNamespace(state=SimpleNamespace(sagra_permissions={"sb_analise": True}))
+    monkeypatch.setattr(routes.lab, "get_session", lambda *_: {"id": 1, "versaoLabel": "v1", "modo": "unico"})
+    class Cursor:
+        def execute(self, sql, params=None):
+            assert "FROM tabAnaliseLabSessao" in sql
+        def fetchone(self):
+            return {"ID": 1, "VersaoLabel": "v2", "Modo": "unico"}
+    monkeypatch.setattr(routes.lab_items.db, "execute_transaction", lambda operations: [op(Cursor()) for op in operations])
+    body = routes.AnaliseLabItemRegister(titulo="Problema", componente="Capa", escopo="pagina", pagina=1)
+    with pytest.raises(HTTPException) as exc:
+        routes.register_item_atomic(2026, 1, body, request)
+    assert exc.value.status_code == 409
+
+
+def test_save_rejects_session_changed_during_transaction(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from routers import analise_lab_routes as routes
+
+    request = SimpleNamespace(state=SimpleNamespace(sagra_permissions={"sb_analise": True}))
+    monkeypatch.setattr(routes.lab, "get_session", lambda *_: {"id": 1, "versaoLabel": "v1"})
+    monkeypatch.setattr(routes, "_require_editable_item", lambda *_: None)
+    class Cursor:
+        def execute(self, sql, params=None):
+            assert "FROM tabAnaliseLabSessao" in sql
+        def fetchone(self):
+            return {"ID": 1, "VersaoLabel": "v2"}
+    monkeypatch.setattr(routes.lab_items.db, "execute_transaction", lambda operations: [op(Cursor()) for op in operations])
+    body = routes.AnaliseLabItemSave(item={}, providencias=[])
+    with pytest.raises(HTTPException) as exc:
+        routes.save_item_with_providencias(2026, 1, 7, body, request)
+    assert exc.value.status_code == 409
+
+
+def test_save_rejects_stale_edit_inside_current_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from routers import analise_lab_routes as routes
+
+    request = SimpleNamespace(state=SimpleNamespace(sagra_permissions={"sb_analise": True}))
+    monkeypatch.setattr(routes.lab, "get_session", lambda *_: {"id": 1, "versaoLabel": "v1"})
+    monkeypatch.setattr(routes, "_require_editable_item", lambda *_: None)
+
+    class Cursor:
+        sql = ""
+
+        def execute(self, sql, params=None):
+            assert sql.startswith("SELECT")
+            self.sql = sql
+
+        def fetchone(self):
+            if "FROM tabAnaliseLabSessao" in self.sql:
+                return {"ID": 1, "VersaoLabel": "v1"}
+            return {"SessaoID": 1, "VersaoLabel": "v1", "EdicaoVersao": 2}
+
+    monkeypatch.setattr(routes.lab_items.db, "execute_transaction", lambda operations: [operation(Cursor()) for operation in operations])
+    body = routes.AnaliseLabItemSave(item={"titulo": "Tentativa desatualizada"}, revisao_esperada=1)
+    with pytest.raises(HTTPException) as exc:
+        routes.save_item_with_providencias(2026, 1, 7, body, request)
+    assert exc.value.status_code == 409
+
+
+def test_register_retry_returns_existing_items_without_creating(monkeypatch: pytest.MonkeyPatch) -> None:
+    import hashlib
+    import json
+    from types import SimpleNamespace
+    from routers import analise_lab_routes as routes
+
+    request = SimpleNamespace(state=SimpleNamespace(sagra_permissions={"sb_analise": True}))
+    monkeypatch.setattr(routes.lab, "get_session", lambda *_: {"id": 1, "versaoLabel": "v1", "modo": "unico"})
+    body = routes.AnaliseLabItemRegister(titulo="Problema", componente="Capa", escopo="pagina", pagina=1, chave_operacao="00000000-0000-4000-8000-000000000001")
+    payload = body.model_dump(exclude={"chave_operacao", "confirm_split"})
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+    class Cursor:
+        sql = ""
+        def execute(self, sql, params=None):
+            self.sql = sql
+            assert "INSERT" not in sql
+        def fetchone(self):
+            if "tabAnaliseLabSessao" in self.sql:
+                return {"ID": 1, "VersaoLabel": "v1", "Modo": "unico"}
+            return {"ConteudoHash": digest, "ItensJson": "[99]"}
+    monkeypatch.setattr(routes.lab_items.db, "execute_transaction", lambda operations: [op(Cursor()) for op in operations])
+    monkeypatch.setattr(routes.lab_items, "get_item", lambda item_id: {"id": item_id})
+    assert routes.register_item_atomic(2026, 1, body, request)["items"] == [{"id": 99}]
+
+
+def test_recovery_does_not_restart_active_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    from services import analise_lab_job_service as jobs
+
+    monkeypatch.setenv("SAGRA_INPROCESS_HEAVY_JOBS", "1")
+    monkeypatch.setattr(jobs._runtime, "start", lambda: None)
+    monkeypatch.setattr(jobs._runtime, "is_inflight", lambda *_: True)
+    monkeypatch.setattr(jobs.lab, "list_pending_or_running_jobs", lambda: [{"anoProtocolo": 2026, "nroProtocolo": 1, "renderStatus": jobs.lab.RENDER_RUNNING}])
+    monkeypatch.setattr(jobs.lab, "mark_render_pending", lambda *_: pytest.fail("resetou job ativo"))
+    monkeypatch.setattr(jobs._runtime, "enqueue", lambda *_: pytest.fail("repetiu job ativo"))
+    assert jobs.recover_analise_lab_render_jobs() == {"resetRunning": 0, "enqueued": 0}
+
+
+def test_recovery_disabled_in_api_does_not_reset_worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    from services import analise_lab_job_service as jobs
+
+    monkeypatch.setenv("SAGRA_INPROCESS_HEAVY_JOBS", "0")
+    monkeypatch.setattr(jobs.lab, "list_pending_or_running_jobs", lambda: pytest.fail("consultou jobs"))
+    assert jobs.recover_analise_lab_render_jobs() == {"resetRunning": 0, "enqueued": 0}
+
+
+def test_register_split_requires_confirmation_and_writes_both(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from routers import analise_lab_routes as routes
+
+    request = SimpleNamespace(state=SimpleNamespace(sagra_permissions={"sb_analise": True}))
+    monkeypatch.setattr(routes.lab, "get_session", lambda *_: {"id": 1, "versaoLabel": "v1", "modo": "capa_miolo"})
+    monkeypatch.setattr(routes, "_require_ready_manifest", lambda *_: {"pages": [{"page": 1}, {"page": 2}]})
+    monkeypatch.setattr(routes.lab_items, "componente_for_pages", lambda *_: {"Capa": [1], "Miolo": [2]})
+    inserted = []
+    providencias = []
+    class Cursor:
+        lastrowid = 0
+        sql = ""
+        def execute(self, sql, params=None):
+            self.sql = sql
+            if sql.startswith("INSERT INTO tabAnaliseLabItem "):
+                self.lastrowid += 1
+                inserted.append(params[5])
+        def fetchone(self):
+            if "tabAnaliseLabSessao" in self.sql:
+                return {"ID": 1, "VersaoLabel": "v1", "Modo": "capa_miolo"}
+            if "MAX(Ordem)" in self.sql:
+                return {"ordem": 0}
+            return None
+    monkeypatch.setattr(routes.lab_items.db, "execute_transaction", lambda operations: [op(Cursor()) for op in operations])
+    monkeypatch.setattr(routes.lab_prov, "replace_for_item", lambda item_id, rows, **_: providencias.append((item_id, rows)))
+    monkeypatch.setattr(routes.lab_items, "get_item", lambda item_id: {"id": item_id})
+    body = routes.AnaliseLabItemRegister(titulo="Problema", escopo="arquivo", providencias=[{"texto": "Corrigir"}])
+    preview = routes.register_item_atomic(2026, 1, body, request)
+    assert preview["needsConfirm"] is True
+    assert inserted == []
+    result = routes.register_item_atomic(2026, 1, body.model_copy(update={"confirm_split": True}), request)
+    assert inserted == ["Capa", "Miolo"]
+    assert len(result["items"]) == len(providencias) == 2
 
 
 def test_canonicalize_crop_json_stable() -> None:
@@ -489,6 +716,21 @@ def test_import_classic_items_no_classic(monkeypatch: pytest.MonkeyPatch) -> Non
         },
     )
     assert items.import_classic_items(1, 2026, 1) == 0
+
+
+def test_import_classic_items_does_not_restore_deleted_item(monkeypatch: pytest.MonkeyPatch) -> None:
+    from services import analise_lab_items_service as items
+    monkeypatch.setattr(items, "get_session_by_id", lambda _: {"id": 1, "nroProtocolo": 1, "anoProtocolo": 2026, "versaoLabel": "v1"})
+    monkeypatch.setattr(items, "_classic_items_for_os", lambda *_: [{"id": 50, "titulo": "Problema"}])
+    statements = []
+    def execute(sql, params=None):
+        statements.append(sql)
+        if "FROM tabAnaliseLabItemExcluido" in sql:
+            return [{"id": 50}]
+        return []
+    monkeypatch.setattr(items.db, "execute_query", execute)
+    assert items.import_classic_items(1, 2026, 1) == 0
+    assert not any("INSERT INTO tabAnaliseLabItem\n" in sql for sql in statements)
 
 
 def test_import_classic_items_rejects_session_mismatch(

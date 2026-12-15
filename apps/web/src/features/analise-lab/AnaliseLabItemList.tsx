@@ -41,6 +41,7 @@ import {
   labComponentCollapseKey,
   labComponentDropId,
   labItemDragId,
+  isLabVersionReadOnly,
   type LabVersionPdfPerFile,
   parseLabComponentDropId,
   parseLabItemDragId,
@@ -250,7 +251,7 @@ export function AnaliseLabItemList({
     });
 
     const otherIds = items
-      .filter((i) => !componentIds.includes(i.id))
+      .filter((i) => !componentIds.includes(i.id) && !isLabVersionReadOnly(i.versaoLabel || "", currentVersaoLabel, versions))
       .sort((a, b) => (a.ordem || 0) - (b.ordem || 0) || a.id - b.id)
       .map((i) => i.id);
     onReorder([...otherIds, ...nextLocal]);

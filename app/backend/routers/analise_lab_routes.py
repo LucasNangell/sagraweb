@@ -6,6 +6,7 @@ Isolado da Prova WEB e da página /analise. Requer sb_analise.
 from __future__ import annotations
 
 import json
+import hashlib
 import logging
 import os
 from datetime import datetime, timezone
@@ -47,6 +48,16 @@ def _perms(request: Request) -> dict:
 def _require_analise(request: Request) -> None:
     if not _perms(request).get("sb_analise"):
         raise HTTPException(status_code=403, detail="Permissão Análise necessária.")
+
+
+def _require_editable_item(ano: int, os_id: int, session: dict[str, Any], item_id: int) -> dict[str, Any]:
+    item = lab_items.get_item(item_id)
+    if not item or int(item["sessaoId"]) != int(session["id"]):
+        raise HTTPException(status_code=404, detail="Item não encontrado.")
+    from routers.analise_routes import _filter_items_for_analise_version
+    if not _filter_items_for_analise_version([item], session.get("versaoLabel"), ano, os_id, versao_field="versaoLabel", include_unversioned=True):
+        raise HTTPException(status_code=409, detail="Problema de versão anterior é somente leitura. Replique para editar.")
+    return item
 
 
 def _session_ponto(request: Request) -> Optional[int]:
@@ -164,6 +175,13 @@ class AnaliseLabCropPatch(BaseModel):
     source_sequence: Optional[int] = Field(None, ge=1)
     componente: Optional[str] = Field(None, max_length=24)
     capa: Optional[dict[str, Any]] = None
+    revisao_esperada: Optional[int] = Field(None, ge=1)
+    remover: bool = False
+
+
+class AnaliseLabActivatePrepared(BaseModel):
+    evento: str = Field(min_length=1, max_length=100)
+    arquivo: str = Field(min_length=1, max_length=490)
 
 
 class AnaliseLabMarkCreate(BaseModel):
@@ -229,6 +247,18 @@ class AnaliseLabProvidenciasReplace(BaseModel):
     providencias: list[AnaliseLabProvidenciaIn] = Field(default_factory=list)
 
 
+class AnaliseLabItemSave(BaseModel):
+    item: AnaliseLabItemUpdate
+    providencias: list[AnaliseLabProvidenciaIn] = Field(default_factory=list)
+    revisao_esperada: Optional[int] = Field(None, ge=1)
+
+
+class AnaliseLabItemRegister(AnaliseLabItemCreate):
+    resolucao_obrigatoria: bool = False
+    providencias: list[AnaliseLabProvidenciaIn] = Field(default_factory=list)
+    chave_operacao: Optional[str] = Field(None, min_length=36, max_length=36, pattern=r"^[0-9a-fA-F-]{36}$")
+
+
 class AnaliseLabItemReplicar(BaseModel):
     item_ids: list[int] = Field(min_length=1)
     copiar_marcas: bool = False
@@ -246,18 +276,13 @@ class AnaliseLabConcluir(BaseModel):
 @router.get("/os/{ano}/{os_id}/analise-lab")
 def get_analise_lab(ano: int, os_id: int, request: Request):
     _require_analise(request)
-    folder = _os_folder(ano, os_id)
+    from services.analise_lab_queue import read_catalog
+
     session = lab.get_session(ano, os_id)
-    if session:
-        try:
-            lab_items.import_classic_items(session["id"], ano, os_id)
-        except Exception as exc:
-            logger.warning(
-                "Análise Lab: falha ao importar itens clássicos (%s/%s): %s",
-                os_id,
-                ano,
-                exc,
-            )
+    prepared = bool(session and (session.get("cropJson") or {}).get("preparedEvent"))
+    available = read_catalog(ano, os_id) if not session else []
+    ready_source = prepared or any(row["Estado"] == "ready" for row in available)
+    folder = None if ready_source else _os_folder(ano, os_id)
     marks = lab.list_marks(session["id"]) if session else []
     itens = lab_items.list_items(session["id"]) if session else []
     return {
@@ -266,9 +291,81 @@ def get_analise_lab(ano: int, os_id: int, request: Request):
         "session": session,
         "marks": marks,
         "itens": itens,
-        "osFolderFound": bool(folder and os.path.isdir(folder)),
+        "osFolderFound": ready_source or bool(folder and os.path.isdir(folder)),
         **_os_info(ano, os_id),
     }
+
+
+@router.get("/os/{ano}/{os_id}/analise-lab/preparacao")
+def list_prepared_analise_lab(ano: int, os_id: int, request: Request):
+    _require_analise(request)
+    from services.analise_lab_queue import read_catalog
+
+    return {"revisoes": read_catalog(ano, os_id)}
+
+
+@router.post("/os/{ano}/{os_id}/analise-lab/preparacao/ativar")
+def activate_prepared_analise_lab(ano: int, os_id: int, body: AnaliseLabActivatePrepared, request: Request):
+    _require_analise(request)
+    if lab.get_session(ano, os_id):
+        raise HTTPException(status_code=409, detail="Já existe uma análise vinculada a esta OS.")
+    from services.analise_lab_queue import read_catalog
+
+    for row in read_catalog(ano, os_id):
+        catalog = row["Catalogo"]
+        if row["Estado"] != "ready" or row["Evento"] != body.evento or not catalog:
+            continue
+        for source in catalog["files"]:
+            if source["path"] != body.arquivo:
+                continue
+            source_path = source.get("sourcePath") or source["path"]
+            settings = lab_src.identity_lab_crop_json("unico")
+            settings.update({"visualCrop": True, "preparedEvent": body.evento})
+            try:
+                session = lab.upsert_session(
+                    ano, os_id, versao_label=f"v{catalog['revision']}", modo="unico",
+                    arquivo_unico=source_path, arquivo_capa=None, arquivo_miolo=None, crop_json=settings,
+                    ponto=_session_ponto(request), fontes=[{"path": source_path, "componente": "Arq. Único", "ordem": 0}],
+                    initial_render_status=lab.RENDER_READY, create_only=True,
+                )
+            except Exception as exc:
+                from pymysql.err import IntegrityError
+
+                if isinstance(exc, (IntegrityError, FileExistsError)):
+                    raise HTTPException(status_code=409, detail="A análise já foi vinculada em outra operação.") from exc
+                raise
+            lab_items.import_classic_items(session["id"], ano, os_id)
+            return {"ok": True, "session": session}
+    raise HTTPException(status_code=404, detail="Revisão preparada indisponível.")
+
+
+@router.get("/os/{ano}/{os_id}/analise-lab/preparacao/{key}/{kind}/{page}.png")
+def read_prepared_analise_lab_page(
+    ano: int, os_id: int, key: str, kind: Literal["masters", "previews", "thumbnails"],
+    page: int, request: Request,
+):
+    _require_analise(request)
+    from config_manager import config_manager
+    from services.analise_lab_archive import archive_root, os_path
+    from services.analise_lab_queue import read_catalog
+
+    if len(key) != 64 or any(char not in "0123456789abcdef" for char in key) or page < 1:
+        raise HTTPException(status_code=404, detail="Página preparada não encontrada.")
+    exposed = any(
+        source["key"] == key and any(item["page"] == page for item in source["pages"])
+        for row in read_catalog(ano, os_id) if row["Estado"] == "ready"
+        for source in (row["Catalogo"] or {}).get("files", [])
+    )
+    if not exposed:
+        raise HTTPException(status_code=404, detail="Página preparada não encontrada.")
+    try:
+        environment = "development" if config_manager.is_development() else "production"
+        image = os_path(archive_root(environment), ano, os_id, kind, key, f"{page}.png")
+        if not image.is_file():
+            raise FileNotFoundError()
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail="Página preparada indisponível.") from exc
+    return FileResponse(image, media_type="image/png", headers={"Cache-Control": "private, no-cache"})
 
 
 @router.get("/os/{ano}/{os_id}/analise-lab/files")
@@ -370,9 +467,9 @@ def get_analise_lab_crop_meta(
 
 
 @router.put("/os/{ano}/{os_id}/analise-lab")
+@router.post("/os/{ano}/{os_id}/analise-lab/salvar")
 def save_analise_lab(ano: int, os_id: int, body: AnaliseLabSave, request: Request):
     _require_analise(request)
-    folder = _require_os_folder(ano, os_id)
 
     def _validated(relative: Optional[str], label: str) -> str:
         raw = (relative or "").strip()
@@ -405,9 +502,6 @@ def save_analise_lab(ano: int, os_id: int, body: AnaliseLabSave, request: Reques
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    for fonte in fontes:
-        _validated(fonte["path"], fonte["componente"].lower())
-
     arquivo_unico, arquivo_capa, arquivo_miolo = lab_src.derive_legacy_paths(
         fontes, body.modo
     )
@@ -416,12 +510,44 @@ def save_analise_lab(ano: int, os_id: int, body: AnaliseLabSave, request: Reques
     if crop_json is not None:
         try:
             crop_json = json.loads(json.dumps(crop_json, ensure_ascii=False))
+            for reserved in ("preparedEvent", "preparedKey", "visualCrop"):
+                crop_json.pop(reserved, None)
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=400, detail="crop_json inválido.") from exc
     else:
         crop_json = lab_src.identity_lab_crop_json(body.modo)
 
     existing = lab.get_session(ano, os_id)
+    from services.analise_lab_queue import read_catalog
+    from services.analise_lab_visual_crop import assemble_prepared_catalog
+
+    for row in read_catalog(ano, os_id):
+        prepared = row["Catalogo"]
+        if row["Estado"] != "ready" or not prepared:
+            continue
+        label = body.versao_label.strip().lower().split(" ", 1)[0]
+        if label not in {str(prepared["revision"]), f"v{prepared['revision']}"}:
+            continue
+        candidate = {**crop_json, "visualCrop": True, "preparedEvent": row["Evento"]}
+        known = {lab_src.normalize_rel_path(source.get("sourcePath") or source["path"]) for source in prepared["files"]}
+        if any(lab_src.normalize_rel_path(source["path"]) not in known for source in fontes):
+            continue
+        try:
+            assemble_prepared_catalog(prepared, {"modo": body.modo, "fontes": fontes, "cropJson": candidate})
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        session = lab.upsert_session(
+            ano, os_id, versao_label=body.versao_label.strip(), modo=body.modo,
+            arquivo_unico=arquivo_unico, arquivo_capa=arquivo_capa, arquivo_miolo=arquivo_miolo,
+            crop_json=candidate, ponto=_session_ponto(request), fontes=fontes,
+            folhear_modo=body.folhear_modo, initial_render_status=lab.RENDER_READY,
+        )
+        lab_items.import_classic_items(session["id"], ano, os_id)
+        return {"ok": True, "session": session, "renderStatus": lab.RENDER_READY, "needsClientRender": False}
+
+    folder = _require_os_folder(ano, os_id)
+    for fonte in fontes:
+        _validated(fonte["path"], fonte["componente"].lower())
     if existing:
         cancel_analise_lab_render(ano, os_id)
         try:
@@ -482,9 +608,11 @@ def patch_analise_lab_crop(
                 "renderStatus": session.get("renderStatus"),
             },
         )
-    if body.crop is None and body.capa is None:
+    if body.crop is None and body.capa is None and not body.remover:
         raise HTTPException(status_code=400, detail="Informe crop ou configuração de capa.")
-    if (body.crop is None) != (body.scope is None):
+    if (body.remover and (body.scope is None or body.crop is not None or body.capa is not None)) or (
+        not body.remover and (body.crop is None) != (body.scope is None)
+    ):
         raise HTTPException(
             status_code=400, detail="Informe crop e escopo juntos."
         )
@@ -498,7 +626,11 @@ def patch_analise_lab_crop(
     )
 
     try:
-        if body.crop is not None and body.scope is not None:
+        if body.remover:
+            crop_json = lab_src.remove_crop_scope(
+                crop_json, scope=body.scope, path=body.path, source_page=body.source_page, componente=body.componente,
+            )
+        elif body.crop is not None and body.scope is not None:
             crop_json = lab_src.apply_crop_scope(
                 crop_json,
                 scope=body.scope,
@@ -525,8 +657,80 @@ def patch_analise_lab_crop(
         body.capa is not None
     ) and lab_src.capa_mm_geometry_changed(capa_before, capa_after)
 
-    folder = _require_os_folder(ano, os_id)
+    from_preparation = bool(crop_json.get("preparedEvent"))
+    folder = None if from_preparation else _require_os_folder(ano, os_id)
     pasta = session.get("pastaRender") or LAB_PASTA_RENDER
+    visual = bool(crop_json.get("visualCrop")) or os.getenv("SAGRA_ANALISE_LAB_CROP_VISUAL") == "1"
+    if visual and (from_preparation or not (layout_changed or mm_geometry_changed)):
+        from services.analise_lab_visual_crop import project_pages
+        from services.analise_lab_render_engine_facade import get_master_meta, load_master_index
+        from services.prova_web_render_service import ensure_web_render_dir
+
+        cached = (
+            _prepared_manifest(ano, os_id, {**session, "cropJson": crop_json})
+            if from_preparation else lab_src.load_ready_lab_manifest(folder, pasta)
+        )
+        if not lab.is_render_ready(session) or not cached or cached.get("partial"):
+            raise HTTPException(status_code=409, detail="A montagem preparada não está disponível.")
+        page_map = None if from_preparation else lab_src.load_page_map(folder, pasta)
+        pages = lab_src.enrich_manifest_pages(
+            cached.get("pages") or [], page_map, modo=session.get("modo") or "unico", crop_json=crop_json,
+        )
+        if not pages:
+            raise HTTPException(status_code=409, detail="O manifesto não contém páginas preparadas.")
+        if body.scope in {"page", "file"} and not any(
+            lab_src.normalize_rel_path(page.get("sourcePath") or "") == lab_src.normalize_rel_path(body.path or "")
+            and (body.scope == "file" or page.get("sourcePage") == body.source_page)
+            for page in pages if not page.get("blank")
+        ):
+            raise HTTPException(status_code=400, detail="O alvo do crop não pertence à montagem atual.")
+        try:
+            if not from_preparation:
+                project_pages(pages, crop_json)
+            if not from_preparation:
+                cache_dir = ensure_web_render_dir(folder, pasta)
+                index = load_master_index(cache_dir)
+                for page in pages:
+                    if not page.get("blank") and not get_master_meta(cache_dir, page["sourcePath"], page["sourcePage"], index=index):
+                        raise HTTPException(status_code=409, detail=f"Mestra indisponível para a página {page['page']}.")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        crop_json["visualCrop"] = True
+        expected = body.revisao_esperada or session["cropVersao"]
+        if expected != session["cropVersao"]:
+            raise HTTPException(status_code=409, detail="O crop mudou. Atualize antes de aplicar.")
+
+        def persist(cursor):
+            cursor.execute("SELECT VersaoLabel, CropVersao, RenderStatus, CropJson, Modo, FontesJson FROM tabAnaliseLabSessao WHERE ID = %s FOR UPDATE", (session["id"],))
+            row = cursor.fetchone()
+            if (
+                not row or row["CropVersao"] != expected or row["VersaoLabel"] != session["versaoLabel"]
+                or row["RenderStatus"] != lab.RENDER_READY or row["Modo"] != session["modo"]
+                or (lab._parse_json_array(row["FontesJson"]) or []) != (session.get("fontes") or [])
+            ):
+                raise HTTPException(status_code=409, detail="O crop ou a montagem mudou. Atualize antes de aplicar.")
+            previous = json.loads(row["CropJson"]) if isinstance(row["CropJson"], str) else row["CropJson"]
+            if previous != crop_json:
+                updated_settings = json.dumps(crop_json, ensure_ascii=False)
+                point = _session_ponto(request)
+                cursor.execute(
+                    """
+                    INSERT INTO tabAnaliseLabCropHistorico
+                        (SessaoID, CropVersao, VersaoLabel, ConfigAnterior, ConfigNova, PontoRegistro)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    """,
+                    (session["id"], expected + 1, row["VersaoLabel"],
+                     json.dumps(previous, ensure_ascii=False) if previous is not None else None,
+                     updated_settings, point),
+                )
+                cursor.execute(
+                    "UPDATE tabAnaliseLabSessao SET CropJson = %s, CropVersao = CropVersao + 1, PontoRegistro = %s WHERE ID = %s",
+                    (updated_settings, point, session["id"]),
+                )
+
+        lab_items.db.execute_transaction([persist])
+        return {"ok": True, "needsClientRender": False, "session": lab.get_session(ano, os_id)}
+    crop_json.pop("visualCrop", None)
     cancel_analise_lab_render(ano, os_id)
 
     dirty_pages: Optional[list[int]] = None
@@ -893,6 +1097,8 @@ def fallback_analise_lab_render(ano: int, os_id: int, request: Request):
     session = lab.get_session(ano, os_id)
     if not session:
         raise HTTPException(status_code=404, detail="Sessão do laboratório não encontrada.")
+    if (session.get("cropJson") or {}).get("preparedEvent"):
+        raise HTTPException(status_code=409, detail="A preparação é feita pelo serviço da Análise Lab.")
     lab.mark_render_pending(ano, os_id)
     try:
         enqueue_analise_lab_render(ano, os_id)
@@ -916,6 +1122,8 @@ def reprocess_analise_lab(ano: int, os_id: int, request: Request):
     session = lab.get_session(ano, os_id)
     if not session:
         raise HTTPException(status_code=404, detail="Sessão do laboratório não encontrada.")
+    if (session.get("cropJson") or {}).get("preparedEvent"):
+        raise HTTPException(status_code=409, detail="A preparação é feita pelo serviço da Análise Lab.")
     if lab.is_render_in_flight(session):
         raise HTTPException(
             status_code=409,
@@ -978,10 +1186,36 @@ def _enrich_lab_manifest(
         else None,
     )
     warnings = list((page_map or {}).get("warnings") or [])
+    if (session.get("cropJson") or {}).get("visualCrop"):
+        from services.analise_lab_visual_crop import project_pages
+
+        try:
+            pages = project_pages(pages, session["cropJson"])
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {**cached, "pages": pages, "labWarnings": warnings}
 
 
+def _prepared_manifest(ano: int, os_id: int, session: dict[str, Any]) -> dict[str, Any]:
+    from services.analise_lab_queue import read_ready_catalog
+    from services.analise_lab_visual_crop import assemble_prepared_catalog
+
+    settings = session.get("cropJson") or {}
+    event = settings.get("preparedEvent")
+    catalog = read_ready_catalog(ano, os_id, event) if event else None
+    if not catalog:
+        raise HTTPException(status_code=409, detail="A geração vinculada está indisponível ou foi encerrada.")
+    try:
+        pages = assemble_prepared_catalog(catalog, session)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"mode": session.get("modo"), "pages": pages,
+            "pageCount": len(pages), "cacheKey": event, "partial": False}
+
+
 def _require_ready_manifest(ano: int, os_id: int, session: dict[str, Any]) -> dict[str, Any]:
+    if (session.get("cropJson") or {}).get("preparedEvent"):
+        return _prepared_manifest(ano, os_id, session)
     if lab.is_render_in_flight(session):
         raise HTTPException(
             status_code=409,
@@ -1029,6 +1263,8 @@ def _load_manifest_allow_partial(
     ano: int, os_id: int, session: dict[str, Any]
 ) -> dict[str, Any]:
     """Manifesto ready ou parcial durante geração."""
+    if (session.get("cropJson") or {}).get("preparedEvent"):
+        return _prepared_manifest(ano, os_id, session)
     folder = _require_os_folder(ano, os_id)
     pasta = session.get("pastaRender") or LAB_PASTA_RENDER
     cached = lab_src.load_ready_lab_manifest(folder, pasta)
@@ -1113,6 +1349,8 @@ def _resolve_lab_page_or_master(
     cache_dir = ensure_web_render_dir(folder, pasta)
     meta = get_master_meta(cache_dir, str(src_path), int(src_page))
     if not meta:
+        if (session.get("cropJson") or {}).get("visualCrop"):
+            raise FileNotFoundError("A página não possui uma mestra disponível.")
         stored = manifest.get("renderScale")
         try:
             scale = float(stored) if stored is not None else 0.0
@@ -1148,6 +1386,15 @@ def get_analise_lab_page(
     session = lab.get_session(ano, os_id)
     if not session:
         raise HTTPException(status_code=404, detail="Sessão do laboratório não encontrada.")
+    if (session.get("cropJson") or {}).get("preparedEvent"):
+        manifest = _prepared_manifest(ano, os_id, session)
+        entry = next((p for p in manifest["pages"] if p["page"] == page and not p.get("blank")), None)
+        if not entry:
+            raise HTTPException(status_code=404, detail="Página preparada não encontrada.")
+        return read_prepared_analise_lab_page(
+            ano, os_id, entry["preparedKey"], "masters" if view_norm == "original" else "previews",
+            entry["sourcePage"], request,
+        )
     folder = _require_os_folder(ano, os_id)
     pasta = session.get("pastaRender") or LAB_PASTA_RENDER
     try:
@@ -1195,6 +1442,8 @@ def create_marca(
     session = lab.get_session(ano, os_id)
     if not session:
         raise HTTPException(status_code=404, detail="Sessão do laboratório não encontrada.")
+    if body.item_id is not None:
+        _require_editable_item(ano, os_id, session, body.item_id)
     try:
         mark = lab.add_mark(
             session["id"],
@@ -1230,6 +1479,10 @@ def patch_marca(
     current = lab.get_mark(mark_id)
     if not current or int(current["sessaoId"]) != int(session["id"]):
         raise HTTPException(status_code=404, detail="Marca não encontrada.")
+    if current.get("itemId") is not None:
+        _require_editable_item(ano, os_id, session, int(current["itemId"]))
+    if body.item_id is not None:
+        _require_editable_item(ano, os_id, session, body.item_id)
     try:
         clear_item = "item_id" in body.model_fields_set and body.item_id is None
         mark = lab.update_mark(
@@ -1250,6 +1503,7 @@ def patch_marca(
 
 
 @router.delete("/os/{ano}/{os_id}/analise-lab/marcas/{mark_id}")
+@router.post("/os/{ano}/{os_id}/analise-lab/marcas/{mark_id}/excluir")
 def remove_marca(ano: int, os_id: int, mark_id: int, request: Request):
     _require_analise(request)
     session = lab.get_session(ano, os_id)
@@ -1258,6 +1512,8 @@ def remove_marca(ano: int, os_id: int, mark_id: int, request: Request):
     current = lab.get_mark(mark_id)
     if not current or int(current["sessaoId"]) != int(session["id"]):
         raise HTTPException(status_code=404, detail="Marca não encontrada.")
+    if current.get("itemId") is not None:
+        _require_editable_item(ano, os_id, session, int(current["itemId"]))
     lab.delete_mark(mark_id)
     return {"ok": True}
 
@@ -1271,12 +1527,83 @@ def list_itens(ano: int, os_id: int, request: Request):
     return {"itens": lab_items.list_items(session["id"])}
 
 
+@router.post("/os/{ano}/{os_id}/analise-lab/itens/registrar")
+def register_item_atomic(ano: int, os_id: int, body: AnaliseLabItemRegister, request: Request):
+    _require_analise(request)
+    session = lab.get_session(ano, os_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Sessão do laboratório não encontrada.")
+    if body.versao_label:
+        from routers.analise_routes import _filter_items_for_analise_version
+        if not _filter_items_for_analise_version([{"versaoLabel": body.versao_label}], session.get("versaoLabel"), ano, os_id, versao_field="versaoLabel"):
+            raise HTTPException(status_code=409, detail="A versão informada não é a versão atual.")
+    titulo = (body.titulo or "").strip()[:255]
+    if not titulo:
+        raise HTTPException(status_code=400, detail="Título obrigatório.")
+    try:
+        escopo, pagina, paginas = lab_items._normalize_scope(escopo=body.escopo, pagina=body.pagina, paginas=body.paginas)
+        if escopo == "arquivo" and session.get("modo") == "capa_miolo":
+            manifest = _require_ready_manifest(ano, os_id, session)
+            nums = [int(p["page"]) for p in manifest.get("pages", []) if p.get("page")]
+            groups = lab_items.componente_for_pages(session, manifest, nums)
+        else:
+            comp = (body.componente or "Arq. Único").strip()
+            if comp not in lab_items.COMPONENTES:
+                raise ValueError("Componente inválido.")
+            groups = {comp: []}
+        if not groups:
+            raise ValueError("Nenhum componente encontrado para o arquivo.")
+        if len(groups) > 1 and not body.confirm_split:
+            return {"ok": True, "items": [], "needsConfirm": True, "splitPreview": {comp: lab.format_page_spec(pages) if pages else "arquivo" for comp, pages in groups.items()}}
+        ids = []
+        payload = body.model_dump(exclude={"chave_operacao", "confirm_split"})
+        content_hash = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+        def create(cursor):
+            cursor.execute("SELECT ID, VersaoLabel, Modo FROM tabAnaliseLabSessao WHERE ID = %s FOR UPDATE", (session["id"],))
+            locked_session = cursor.fetchone()
+            if not locked_session:
+                raise ValueError("Sessão não encontrada.")
+            if (locked_session.get("VersaoLabel") or "") != (session.get("versaoLabel") or "") or (locked_session.get("Modo") or "unico") != (session.get("modo") or "unico"):
+                raise HTTPException(status_code=409, detail="A sessão mudou. Atualize a análise antes de salvar.")
+            if body.chave_operacao:
+                cursor.execute("SELECT ConteudoHash, ItensJson FROM tabAnaliseLabRegistroOperacao WHERE SessaoID = %s AND Chave = %s", (session["id"], body.chave_operacao))
+                previous = cursor.fetchone()
+                if previous:
+                    if previous["ConteudoHash"] != content_hash:
+                        raise HTTPException(status_code=409, detail="A chave de operação já foi usada com outros dados.")
+                    saved_ids = previous["ItensJson"]
+                    ids.extend(json.loads(saved_ids) if isinstance(saved_ids, str) else saved_ids)
+                    return
+            if body.id_problema:
+                cursor.execute("SELECT ID FROM tabProblemasPadrao WHERE ID = %s", (body.id_problema,))
+                if not cursor.fetchone():
+                    raise ValueError("Problema padrão não encontrado.")
+            cursor.execute("SELECT COALESCE(MAX(Ordem), 0) AS ordem FROM tabAnaliseLabItem WHERE SessaoID = %s", (session["id"],))
+            ordem = int(cursor.fetchone()["ordem"])
+            for comp in groups:
+                ordem += 1
+                cursor.execute("INSERT INTO tabAnaliseLabItem (SessaoID, ID_ProblemaPadrao, Titulo, HtmlSnapshot, Obs, Componente, Escopo, Pagina, Paginas, VersaoLabel, Ordem, ResolucaoObrigatoria, PontoRegistro) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", (session["id"], body.id_problema, titulo, body.html_snapshot or "", (body.obs or "").strip() or None, comp, escopo, pagina, paginas, session.get("versaoLabel") or "", ordem, int(body.resolucao_obrigatoria), _session_ponto(request)))
+                item_id = int(cursor.lastrowid)
+                lab_prov.replace_for_item(item_id, [p.model_dump() for p in body.providencias], cursor=cursor)
+                ids.append(item_id)
+            if body.chave_operacao:
+                cursor.execute("INSERT INTO tabAnaliseLabRegistroOperacao (SessaoID, Chave, ConteudoHash, ItensJson) VALUES (%s, %s, %s, %s)", (session["id"], body.chave_operacao, content_hash, json.dumps(ids)))
+        lab_items.db.execute_transaction([create])
+        return {"ok": True, "items": [item for i in ids if (item := lab_items.get_item(i)) is not None], "needsConfirm": False}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.post("/os/{ano}/{os_id}/analise-lab/itens")
 def create_item(ano: int, os_id: int, body: AnaliseLabItemCreate, request: Request):
     _require_analise(request)
     session = lab.get_session(ano, os_id)
     if not session:
         raise HTTPException(status_code=404, detail="Sessão do laboratório não encontrada.")
+    if body.versao_label:
+        from routers.analise_routes import _filter_items_for_analise_version
+        if not _filter_items_for_analise_version([{"versaoLabel": body.versao_label}], session.get("versaoLabel"), ano, os_id, versao_field="versaoLabel"):
+            raise HTTPException(status_code=409, detail="A versão informada não é a versão atual.")
     try:
         if body.id_problema and body.html_snapshot is None:
             try:
@@ -1344,12 +1671,14 @@ def patch_item(
     current = lab_items.get_item(item_id)
     if not current or int(current["sessaoId"]) != int(session["id"]):
         raise HTTPException(status_code=404, detail="Item não encontrado.")
+    _require_editable_item(ano, os_id, session, item_id)
     try:
         item = lab_items.update_item(
             item_id,
             titulo=body.titulo,
             html_snapshot=body.html_snapshot,
             obs=body.obs,
+            clear_obs="obs" in body.model_fields_set and body.obs is None,
             componente=body.componente,
             escopo=body.escopo,
             pagina=body.pagina,
@@ -1358,6 +1687,7 @@ def patch_item(
             ordem=body.ordem,
             corrigido_sefoc=body.corrigido_sefoc,
             obs_correcao_sefoc=body.obs_correcao_sefoc,
+            clear_obs_correcao="obs_correcao_sefoc" in body.model_fields_set and body.obs_correcao_sefoc is None,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1366,7 +1696,45 @@ def patch_item(
     return {"ok": True, "item": refreshed or item}
 
 
+@router.post("/os/{ano}/{os_id}/analise-lab/itens/{item_id}/salvar")
+def save_item_with_providencias(ano: int, os_id: int, item_id: int, body: AnaliseLabItemSave, request: Request):
+    _require_analise(request)
+    session = lab.get_session(ano, os_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Sessão do laboratório não encontrada.")
+    _require_editable_item(ano, os_id, session, item_id)
+    item = body.item
+    def save(cursor):
+        cursor.execute("SELECT ID, VersaoLabel FROM tabAnaliseLabSessao WHERE ID = %s FOR UPDATE", (session["id"],))
+        locked_session = cursor.fetchone()
+        if not locked_session or (locked_session.get("VersaoLabel") or "") != (session.get("versaoLabel") or ""):
+            raise HTTPException(status_code=409, detail="A sessão mudou. Atualize a análise antes de salvar.")
+        cursor.execute("SELECT SessaoID, VersaoLabel, EdicaoVersao FROM tabAnaliseLabItem WHERE ID = %s FOR UPDATE", (item_id,))
+        locked = cursor.fetchone()
+        if not locked or int(locked["SessaoID"]) != int(session["id"]):
+            raise ValueError("Item não encontrado.")
+        if body.revisao_esperada is not None and int(locked["EdicaoVersao"]) != body.revisao_esperada:
+            raise HTTPException(status_code=409, detail="Outro usuário atualizou este problema. Seu rascunho foi preservado.")
+        from routers.analise_routes import _filter_items_for_analise_version
+        if not _filter_items_for_analise_version([{"versaoLabel": locked.get("VersaoLabel")}], session.get("versaoLabel"), ano, os_id, versao_field="versaoLabel", include_unversioned=True, cursor=cursor):
+            raise ValueError("Problema de versão anterior é somente leitura.")
+        lab_items.update_item(item_id, titulo=item.titulo, html_snapshot=item.html_snapshot, obs=item.obs,
+            clear_obs="obs" in item.model_fields_set and item.obs is None,
+            componente=item.componente, escopo=item.escopo, pagina=item.pagina, paginas=item.paginas,
+            resolucao_obrigatoria=item.resolucao_obrigatoria, ordem=item.ordem,
+            corrigido_sefoc=item.corrigido_sefoc, obs_correcao_sefoc=item.obs_correcao_sefoc,
+            clear_obs_correcao="obs_correcao_sefoc" in item.model_fields_set and item.obs_correcao_sefoc is None,
+            cursor=cursor)
+        lab_prov.replace_for_item(item_id, [p.model_dump() for p in body.providencias], cursor=cursor)
+    try:
+        lab_items.db.execute_transaction([save])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "item": lab_items.get_item(item_id)}
+
+
 @router.put("/os/{ano}/{os_id}/analise-lab/itens/{item_id}/providencias")
+@router.post("/os/{ano}/{os_id}/analise-lab/itens/{item_id}/providencias/salvar")
 def put_item_providencias(
     ano: int,
     os_id: int,
@@ -1381,6 +1749,7 @@ def put_item_providencias(
     current = lab_items.get_item(item_id)
     if not current or int(current["sessaoId"]) != int(session["id"]):
         raise HTTPException(status_code=404, detail="Item não encontrado.")
+    _require_editable_item(ano, os_id, session, item_id)
     try:
         rows = lab_prov.replace_for_item(
             item_id,
@@ -1427,11 +1796,16 @@ def reordenar_itens(
     session = lab.get_session(ano, os_id)
     if not session:
         raise HTTPException(status_code=404, detail="Sessão do laboratório não encontrada.")
-    items = lab_items.reorder_items(session["id"], body.ordem)
+    for item_id in body.ordem:
+        _require_editable_item(ano, os_id, session, item_id)
+    from routers.analise_routes import _filter_items_for_analise_version
+    eligible = _filter_items_for_analise_version(lab_items.list_items(session["id"]), session.get("versaoLabel"), ano, os_id, versao_field="versaoLabel", include_unversioned=True)
+    items = lab_items.reorder_items(session["id"], body.ordem, editable_ids={int(item["id"]) for item in eligible})
     return {"ok": True, "itens": items}
 
 
 @router.delete("/os/{ano}/{os_id}/analise-lab/itens/{item_id}")
+@router.post("/os/{ano}/{os_id}/analise-lab/itens/{item_id}/excluir")
 def remove_item(ano: int, os_id: int, item_id: int, request: Request):
     _require_analise(request)
     session = lab.get_session(ano, os_id)
@@ -1440,6 +1814,7 @@ def remove_item(ano: int, os_id: int, item_id: int, request: Request):
     current = lab_items.get_item(item_id)
     if not current or int(current["sessaoId"]) != int(session["id"]):
         raise HTTPException(status_code=404, detail="Item não encontrado.")
+    _require_editable_item(ano, os_id, session, item_id)
     lab_items.delete_item(item_id)
     return {"ok": True}
 

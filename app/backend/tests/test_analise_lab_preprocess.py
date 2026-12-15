@@ -1,0 +1,116 @@
+import os
+
+import fitz
+import pytest
+
+from services.analise_lab_archive import Capacity, capacity_transition, os_path
+from services.analise_lab_preprocess import LabEvent, classify_movement, list_original_pdfs, prepare_catalog
+
+
+@pytest.mark.parametrize(
+    ("situation", "sector", "note", "expected"),
+    [
+        ("Saída p/", " SEFOC ", "Analisar v3", LabEvent("prepare", 3)),
+        ("Em Execução", "SEFOC", "Analisar arquivos v4", LabEvent("prepare", 4)),
+        ("Em Execução", "SEFOC", "Analisar novos arquivos", LabEvent("prepare")),
+        ("Recebido", "Expedição", "", LabEvent("cleanup")),
+        ("Recebido", "Correspondencia", "", LabEvent("cleanup")),
+        ("Recebido", "SEDIR IV", "", LabEvent("cleanup")),
+        ("Saída p/", "Expedição", "", None),
+        ("Em Execução", "SEFOC", "Prosseguir com a OS", None),
+        ("Recebido", "SEFOC", "Expedição", None),
+    ],
+)
+def test_movement_requires_operational_fields(situation, sector, note, expected):
+    assert classify_movement({"SituacaoLink": situation, "SetorLink": sector, "Observaçao": note}) == expected
+
+
+def test_capacity_warnings_escalate_and_require_two_normal_samples():
+    assert capacity_transition(Capacity(100, 21), 5, 0, 0) == (0, 0, False)
+    assert capacity_transition(Capacity(100, 20), 5, 0, 0) == (1, 0, True)
+    assert capacity_transition(Capacity(100, 10), 5, 1, 0) == (2, 0, True)
+    assert capacity_transition(Capacity(100, 4), 5, 2, 0) == (3, 0, True)
+    assert capacity_transition(Capacity(100, 26), 5, 3, 0) == (3, 1, False)
+    assert capacity_transition(Capacity(100, 26), 5, 3, 1) == (0, 0, True)
+
+
+@pytest.mark.parametrize("name", ["..", r"..\outside", "C:outside", "unknown/file"])
+def test_archive_rejects_files_outside_the_os(tmp_path, name):
+    with pytest.raises(ValueError):
+        os_path(tmp_path, 2026, 123, "masters", name)
+
+
+def test_pdf_masters_are_reused_by_content(tmp_path, monkeypatch):
+    original = tmp_path / "original"
+    original.mkdir()
+    archive = tmp_path / "archive"
+    path = original / "Capa.pdf"
+    with fitz.open() as pdf:
+        pdf.new_page(width=200, height=300)
+        pdf.new_page(width=210, height=310)
+        pdf.save(path)
+    first = prepare_catalog(archive, 2026, 7, original, list_original_pdfs(original))
+    assert first["rendered"] == 2
+    key = first["files"][0]["key"]
+    master = os_path(archive, 2026, 7, "masters", key, "1.png")
+    assert master.is_file()
+    before = master.stat().st_mtime_ns
+    os.replace(path, original / "Outra capa.pdf")
+    monkeypatch.setattr(fitz, "open", lambda *_args, **_kwargs: pytest.fail("Reabriu o PDF"))
+    second = prepare_catalog(archive, 2026, 7, original, list_original_pdfs(original))
+    assert second["rendered"] == 0
+    assert key == second["files"][0]["key"]
+    assert master.stat().st_mtime_ns == before
+
+
+def test_visual_crop_projects_only_the_configured_page():
+    from services.analise_lab_visual_crop import project_pages
+
+    pages = [
+        {"page": n, "sourcePath": "original.pdf", "sourcePage": n, "masterKey": f"p{n}",
+         "masterWidthPt": 720, "masterHeightPt": 360}
+        for n in (1, 2)
+    ]
+    settings = {"lab": {"pages": {"original.pdf#2": {"left": 25.4, "top": 12.7, "right": 0, "bottom": 0}}}}
+    first, second = project_pages(pages, settings)
+    assert first["visualCrop"] == [0, 0, 1, 1]
+    assert second["visualCrop"] == [0.1, 0.1, 0.9, 0.9]
+    assert (second["widthPt"], second["heightPt"]) == (648, 324)
+    assert project_pages(pages, {})[1]["visualCrop"] == [0, 0, 1, 1]
+
+
+def test_prepared_book_reuses_cover_faces_and_body_without_source_files():
+    from services.analise_lab_visual_crop import assemble_prepared_catalog
+
+    catalog = {"files": [
+        {"path": "capa.pdf", "key": "cover", "pages": [
+            {"page": 1, "widthPt": 720, "heightPt": 360},
+            {"page": 2, "widthPt": 720, "heightPt": 360},
+        ]},
+        {"path": "miolo.pdf", "key": "body", "pages": [{"page": 1, "widthPt": 360, "heightPt": 360}]},
+    ]}
+    session = {
+        "modo": "capa_miolo", "fontes": [
+            {"path": "capa.pdf", "componente": "Capa", "ordem": 0},
+            {"path": "miolo.pdf", "componente": "Miolo", "ordem": 0},
+        ],
+        "cropJson": {"capa": {"layout": "spread"}},
+    }
+    pages = assemble_prepared_catalog(catalog, session)
+    assert pages[0]["role"] == "cover-front"
+    assert pages[0]["visualCrop"] == [0.5, 0, 0.5, 1]
+    assert pages[-1]["role"] == "cover-back"
+    assert pages[-1]["visualCrop"] == [0, 0, 0.5, 1]
+    assert any(page.get("blank") for page in pages)
+    assert [page["sourcePage"] for page in pages if page.get("preparedKey") == "body"] == [1]
+
+
+def test_removing_page_crop_preserves_inherited_and_neighbor_settings():
+    from services.analise_lab_sources_service import remove_crop_scope, resolve_page_crop
+
+    crop = {"top": 5, "right": 0, "bottom": 0, "left": 0}
+    file_crop = {**crop, "top": 10}
+    settings = {"lab": {"files": {"a.pdf": file_crop}, "pages": {"a.pdf#1": crop, "a.pdf#2": crop}}}
+    updated = remove_crop_scope(settings, scope="page", path="a.pdf", source_page=1, componente=None)
+    assert resolve_page_crop(updated, path="a.pdf", source_page=1, componente="Arq. Único")["top"] == 10
+    assert resolve_page_crop(updated, path="a.pdf", source_page=2, componente="Arq. Único")["top"] == 5

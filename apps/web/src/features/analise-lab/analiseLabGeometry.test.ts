@@ -17,6 +17,19 @@ import {
 } from "./analiseLabGeometry";
 
 describe("analiseLabGeometry", () => {
+  it("mantém a marca ancorada na mestra quando o crop muda", () => {
+    const mark = {
+      pagina: 1, tipo: "ponto",
+      geometria: { xMm: 12, yMm: 20, originLeftMm: 5, originTopMm: 4 },
+    };
+    expect(resolveMarkGeometry(mark, 1, 180, {
+      originLeftMm: 10, originTopMm: 0, originRightMm: 0, originBottomMm: 0,
+    })).toMatchObject({ xMm: 7, yMm: 24 });
+    expect(resolveMarkGeometry(mark, 1, 200, {
+      originLeftMm: 0, originTopMm: 0, originRightMm: 0, originBottomMm: 0,
+    })).toMatchObject({ xMm: 17, yMm: 24 });
+  });
+
   it("sangriaAllRects forma moldura fechada nos cantos", () => {
     // 100 × 200 mm renderizados 1 px/mm, sangria de 5 mm.
     const rects = sangriaAllRects(5, 100, 200, 100, 200, 1, 1);

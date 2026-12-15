@@ -354,9 +354,10 @@ def master_path(cache_dir: str, meta: dict[str, Any]) -> str:
 
 
 def get_master_meta(
-    cache_dir: str, rel_path: str, source_page: int
+    cache_dir: str, rel_path: str, source_page: int, *, index: dict[str, Any] | None = None
 ) -> Optional[dict[str, Any]]:
-    index = _load_index(cache_dir)
+    if index is None:
+        index = _load_index(cache_dir)
     entries = index.get("entries") if isinstance(index, dict) else None
     if not isinstance(entries, dict):
         return None
@@ -595,12 +596,27 @@ def execute_lab_render_plan(
             local_cache = str(work / "out")
             pdfs_dir = work / "pdfs"
 
-            # Reaproveita mestras já existentes na rede (crop parcial).
+            # No recorte parcial, copie apenas as mestras necessárias.
             remote_masters = os.path.join(remote_cache, _MASTERS_DIR)
+            local_masters = masters_dir(local_cache)
             if os.path.isdir(remote_masters):
-                local_masters = masters_dir(local_cache)
                 try:
-                    for name in os.listdir(remote_masters):
+                    if keep_existing:
+                        index = _load_index(remote_cache)
+                        wanted = {
+                            master_key(str(s.get("path") or s.get("relPath") or ""), int(s.get("sourcePage") or 0))
+                            for s in pages_in if not s.get("blank") and s.get("sourcePage")
+                        }
+                        names = {_INDEX_NAME}
+                        for key in wanted:
+                            meta = index["entries"].get(key)
+                            if isinstance(meta, dict):
+                                names.add(str(meta.get("file") or ""))
+                    else:
+                        names = set(os.listdir(remote_masters))
+                    for name in names:
+                        if not name or os.path.basename(name) != name:
+                            continue
                         src = os.path.join(remote_masters, name)
                         if os.path.isfile(src):
                             _copy_file(src, os.path.join(local_masters, name))
@@ -621,6 +637,20 @@ def execute_lab_render_plan(
                     raise ValueError("Apenas PDF de origem é aceito.")
                 if not os.path.isfile(abs_pdf):
                     raise FileNotFoundError(f"PDF de origem não encontrado: {abs_pdf}")
+                if keep_existing:
+                    index = _load_index(local_cache)
+                    mtime, size = _file_sig(abs_pdf)
+                    relevant = [s for s in pages_in if s.get("absPath") == abs_pdf and not s.get("blank")]
+                    def cached(spec: dict[str, Any]) -> bool:
+                        key = master_key(str(spec.get("path") or spec.get("relPath") or ""), int(spec.get("sourcePage") or 0))
+                        meta = index["entries"].get(key) or {}
+                        try:
+                            name = str(meta.get("file") or "")
+                            return bool(name and os.path.basename(name) == name and os.path.isfile(os.path.join(local_masters, name)) and abs(float(meta.get("mtime") or 0) - mtime) < 0.01 and int(meta.get("size") or 0) == size and abs(float(meta.get("scale") or 0) - scale) < 1e-6)
+                        except (AttributeError, TypeError, ValueError):
+                            return False
+                    if relevant and all(cached(spec) for spec in relevant):
+                        continue
                 local_name = f"src_{i}_{Path(abs_pdf).name}"
                 local_pdf = str(pdfs_dir / local_name)
                 _copy_file(abs_pdf, local_pdf)
@@ -642,6 +672,8 @@ def execute_lab_render_plan(
                             pass
                 except (OSError, json.JSONDecodeError):
                     pass
+            if not existing_pages:
+                raise ValueError("Manifesto indisponível para regeneração parcial.")
 
         # Agrupa páginas por PDF para abrir cada arquivo uma vez.
         by_pdf: dict[str, list[tuple[str, int]]] = {}
@@ -779,7 +811,7 @@ def execute_lab_render_plan(
                 progress(total, "Enviando páginas para a pasta da OS…")
             # Sincroniza só o que mudou: page_N.png geradas + masters + manifesto
             page_names = [f"page_{int(p['page'])}.png" for p in out_pages]
-            _sync_dir_files(local_cache, remote_cache, page_names + ["manifest.json"])
+            _sync_dir_files(local_cache, remote_cache, page_names)
             local_m = masters_dir(local_cache)
             remote_m = masters_dir(remote_cache)
             if os.path.isdir(local_m):
@@ -787,8 +819,10 @@ def execute_lab_render_plan(
                     n
                     for n in os.listdir(local_m)
                     if os.path.isfile(os.path.join(local_m, n))
+                    and (not keep_existing or not os.path.isfile(os.path.join(remote_m, n)) or n == _INDEX_NAME)
                 ]
                 _sync_dir_files(local_m, remote_m, master_names)
+            _sync_dir_files(local_cache, remote_cache, ["manifest.json"])
         elif local_cache != remote_cache:
             # sem staging: manifesto já está no destino
             pass

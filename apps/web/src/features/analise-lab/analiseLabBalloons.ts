@@ -3,7 +3,9 @@ import type { ProvaWebPageMeta } from "@/api/provaWeb";
 
 import { itemOccurrences } from "./analiseLabComponente";
 import {
+  markCropFrame,
   resolveMarkGeometry,
+  type MarkCropFrame,
   type MarkGeometryLike,
 } from "./analiseLabGeometry";
 import { isMarkVisibleOnPage } from "./analiseLabPageSpec";
@@ -44,6 +46,7 @@ export function markAnchorMm(
   pageNumber: number,
   widthMm: number,
   heightMm: number,
+  cropFrame?: MarkCropFrame,
 ): { xMm: number; yMm: number } {
   const g = resolveMarkGeometry(
     {
@@ -55,6 +58,7 @@ export function markAnchorMm(
     },
     pageNumber,
     widthMm,
+    cropFrame,
   );
   switch (mark.tipo) {
     case "ponto":
@@ -213,7 +217,7 @@ export function buildPageBalloons(args: {
       );
       if (!pageOnView) continue;
       const { widthMm, heightMm } = pageMetaSize(pageOnView, pageSizeMm);
-      const a = markAnchorMm(mark, pageOnView.page, widthMm, heightMm);
+      const a = markAnchorMm(mark, pageOnView.page, widthMm, heightMm, markCropFrame(pageOnView));
       markAnchors.push({
         page: pageOnView.page,
         markId: mark.id,

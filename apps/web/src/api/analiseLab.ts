@@ -116,6 +116,7 @@ export interface AnaliseLabItemProvidencia {
 }
 
 export interface AnaliseLabItem {
+  edicaoVersao?: number;
   id: number;
   sessaoId: number;
   idProblemaPadrao?: number | null;
@@ -186,6 +187,8 @@ export interface PatchAnaliseLabCropPayload {
   source_sequence?: number | null;
   componente?: AnaliseLabComponente | string | null;
   capa?: ProvaWebCropJson["capa"] | null;
+  revisao_esperada?: number;
+  remover?: boolean;
 }
 
 export interface CreateAnaliseLabMarkPayload {
@@ -239,8 +242,8 @@ export async function saveAnaliseLab(
   partial?: boolean;
   dirtyPages?: number[];
 }> {
-  return apiFetch(`/os/${ano}/${osId}/analise-lab`, {
-    method: "PUT",
+  return apiFetch(`/os/${ano}/${osId}/analise-lab/salvar`, {
+    method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
@@ -427,8 +430,8 @@ export async function deleteAnaliseLabMark(
   osId: number,
   markId: number,
 ): Promise<{ ok: boolean }> {
-  return apiFetch(`/os/${ano}/${osId}/analise-lab/marcas/${markId}`, {
-    method: "DELETE",
+  return apiFetch(`/os/${ano}/${osId}/analise-lab/marcas/${markId}/excluir`, {
+    method: "POST",
   });
 }
 
@@ -437,6 +440,36 @@ export async function listAnaliseLabMarks(
   osId: number,
 ): Promise<{ marks: AnaliseLabMark[] }> {
   return apiFetch(`/os/${ano}/${osId}/analise-lab/marcas`);
+}
+
+export interface AnaliseLabPreparedSource {
+  path: string;
+  key: string;
+  pages: Array<{ page: number; widthPt: number; heightPt: number }>;
+}
+
+export interface AnaliseLabPreparation {
+  Evento: string;
+  Versao: number | null;
+  Estado: "pending" | "running" | "ready" | "error";
+  Catalogo: { revision: number; files: AnaliseLabPreparedSource[] } | null;
+}
+
+export function fetchAnaliseLabPreparation(ano: number, osId: number) {
+  return apiFetch<{ revisoes: AnaliseLabPreparation[] }>(
+    `/os/${ano}/${osId}/analise-lab/preparacao`,
+  );
+}
+
+export function preparedAnaliseLabImage(ano: number, osId: number, key: string, page: number, kind: "previews" | "masters" = "previews") {
+  return apiUrl(`/os/${ano}/${osId}/analise-lab/preparacao/${encodeURIComponent(key)}/${kind}/${page}.png`);
+}
+
+export function activatePreparedAnaliseLab(ano: number, osId: number, evento: string, arquivo: string) {
+  return apiFetch<{ ok: boolean; session: AnaliseLabSession }>(
+    `/os/${ano}/${osId}/analise-lab/preparacao/ativar`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ evento, arquivo }) },
+  );
 }
 
 export interface CreateAnaliseLabItemPayload {
@@ -483,6 +516,15 @@ export async function createAnaliseLabItem(
   });
 }
 
+export async function registerAnaliseLabItem(
+  ano: number, osId: number,
+  payload: CreateAnaliseLabItemPayload & { chave_operacao?: string; resolucao_obrigatoria?: boolean; providencias: Parameters<typeof saveAnaliseLabItemProvidencias>[3] },
+): Promise<{ ok: boolean; items: AnaliseLabItem[]; needsConfirm?: boolean; splitPreview?: Record<string, string> | null }> {
+  return apiFetch(`/os/${ano}/${osId}/analise-lab/itens/registrar`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+}
+
 export async function updateAnaliseLabItem(
   ano: number,
   osId: number,
@@ -514,13 +556,25 @@ export async function saveAnaliseLabItemProvidencias(
   item: AnaliseLabItem;
 }> {
   return apiFetch(
-    `/os/${ano}/${osId}/analise-lab/itens/${itemId}/providencias`,
+    `/os/${ano}/${osId}/analise-lab/itens/${itemId}/providencias/salvar`,
     {
-      method: "PUT",
+      method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ providencias }),
     },
   );
+}
+
+export async function saveAnaliseLabItemComProvidencias(
+  ano: number, osId: number, itemId: number,
+  item: UpdateAnaliseLabItemPayload,
+  providencias: Parameters<typeof saveAnaliseLabItemProvidencias>[3],
+  revisaoEsperada?: number,
+): Promise<{ ok: boolean; item: AnaliseLabItem }> {
+  return apiFetch(`/os/${ano}/${osId}/analise-lab/itens/${itemId}/salvar`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ item, providencias, revisao_esperada: revisaoEsperada }),
+  });
 }
 
 export async function deleteAnaliseLabItem(
@@ -528,8 +582,8 @@ export async function deleteAnaliseLabItem(
   osId: number,
   itemId: number,
 ): Promise<{ ok: boolean }> {
-  return apiFetch(`/os/${ano}/${osId}/analise-lab/itens/${itemId}`, {
-    method: "DELETE",
+  return apiFetch(`/os/${ano}/${osId}/analise-lab/itens/${itemId}/excluir`, {
+    method: "POST",
   });
 }
 

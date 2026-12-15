@@ -114,6 +114,8 @@ def parse_page_spec(spec: str) -> list[int]:
                 raise ValueError("Páginas devem ser >= 1.")
             if start > end:
                 raise ValueError(f"Intervalo inválido: {part}")
+            if end - start + 1 > _MAX_PAGES_SPEC:
+                raise ValueError(f"Máximo de {_MAX_PAGES_SPEC} páginas por marca.")
             for n in range(start, end + 1):
                 pages.add(n)
         else:
@@ -124,6 +126,8 @@ def parse_page_spec(spec: str) -> list[int]:
             if n < 1:
                 raise ValueError("Páginas devem ser >= 1.")
             pages.add(n)
+        if len(pages) > _MAX_PAGES_SPEC:
+            raise ValueError(f"Máximo de {_MAX_PAGES_SPEC} páginas por marca.")
     if not pages:
         raise ValueError("Informe as páginas (ex.: 1-15,20,23).")
     if len(pages) > _MAX_PAGES_SPEC:
@@ -292,6 +296,8 @@ def upsert_session(
     ponto: Optional[int],
     folhear_modo: Optional[str] = None,
     fontes: Optional[list[dict[str, Any]]] = None,
+    initial_render_status: str = RENDER_PENDING,
+    create_only: bool = False,
 ) -> dict[str, Any]:
     crop_payload = (
         json.dumps(crop_json, ensure_ascii=False) if crop_json is not None else None
@@ -302,6 +308,8 @@ def upsert_session(
     folhear = _normalize_folhear_modo(folhear_modo, modo)
     existing = get_session(ano, os_id)
     if existing:
+        if create_only:
+            raise FileExistsError("Já existe uma análise vinculada a esta OS.")
         prev_canon = _canonicalize_crop_json(existing.get("cropJson"))
         next_canon = _canonicalize_crop_json(crop_json)
         crop_changed = prev_canon != next_canon
@@ -328,7 +336,7 @@ def upsert_session(
                 fontes_payload,
                 crop_payload,
                 LAB_PASTA_RENDER,
-                RENDER_PENDING,
+                initial_render_status,
                 next_crop_versao,
                 folhear,
                 ponto,
@@ -356,7 +364,7 @@ def upsert_session(
                 fontes_payload,
                 crop_payload,
                 LAB_PASTA_RENDER,
-                RENDER_PENDING,
+                initial_render_status,
                 1,
                 folhear,
                 ponto,
@@ -660,7 +668,21 @@ def get_mark(mark_id: int) -> Optional[dict[str, Any]]:
     return _row_to_mark(rows[0])
 
 
+_MARK_FRAME_FIELDS = ("originLeftMm", "originTopMm", "originRightMm", "originBottomMm")
+
+
 def _validate_geometry(tipo: str, geom: dict[str, Any]) -> dict[str, Any]:
+    validated = _validate_mark_shape(tipo, geom)
+    if any(key in geom for key in _MARK_FRAME_FIELDS):
+        for key in _MARK_FRAME_FIELDS:
+            value = float(geom.get(key, 0))
+            if not 0 <= value <= 5000:
+                raise ValueError("Origem da marca fora do intervalo permitido.")
+            validated[key] = round(value, 3)
+    return validated
+
+
+def _validate_mark_shape(tipo: str, geom: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(geom, dict):
         raise ValueError("Geometria inválida.")
     if tipo == "offset_corte":
@@ -925,7 +947,10 @@ def update_mark(
     if cor_n not in MARK_COLORS:
         raise ValueError("Cor inválida.")
     geom = (
-        _validate_geometry(current["tipo"], geometria)
+        _validate_geometry(current["tipo"], {
+            **{key: current["geometria"][key] for key in _MARK_FRAME_FIELDS if key in current["geometria"]},
+            **geometria,
+        })
         if geometria is not None
         else current["geometria"]
     )

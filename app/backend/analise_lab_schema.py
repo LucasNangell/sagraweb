@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 
 from database import Database
+from services.analise_lab_queue import ensure_queue_schema
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +80,7 @@ CREATE TABLE IF NOT EXISTS tabAnaliseLabItem (
     ResolucaoObrigatoria TINYINT(1) NOT NULL DEFAULT 0,
     CorrigidoSefoc TINYINT(1) NOT NULL DEFAULT 0,
     ObsCorrecaoSefoc TEXT NULL,
+    EdicaoVersao BIGINT NOT NULL DEFAULT 1,
     ItemAnaliseID INT NULL,
     PontoRegistro INT NULL,
     DataRegistro DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -104,6 +106,17 @@ CREATE TABLE IF NOT EXISTS tabAnaliseLabItemProvidencia (
     KEY idx_lab_prov_item (LabItemID, Ordem),
     CONSTRAINT fk_lab_prov_item FOREIGN KEY (LabItemID)
         REFERENCES tabAnaliseLabItem(ID) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
+_CREATE_TAB_ITEM_EXCLUIDO_SQL = """
+CREATE TABLE IF NOT EXISTS tabAnaliseLabItemExcluido (
+    SessaoID INT NOT NULL,
+    ItemAnaliseID INT NOT NULL,
+    DataExclusao DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (SessaoID, ItemAnaliseID),
+    CONSTRAINT fk_lab_excluido_sessao FOREIGN KEY (SessaoID)
+        REFERENCES tabAnaliseLabSessao(ID) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """
 
@@ -152,6 +165,35 @@ def _ensure_unique_index(cursor, table: str, index_name: str, columns_sql: str) 
     logger.info("Análise Lab: índice %s.%s adicionado.", table, index_name)
 
 
+_CREATE_TAB_REGISTRO_OPERACAO_SQL = """
+CREATE TABLE IF NOT EXISTS tabAnaliseLabRegistroOperacao (
+    SessaoID INT NOT NULL,
+    Chave CHAR(36) NOT NULL,
+    ConteudoHash CHAR(64) NOT NULL,
+    ItensJson JSON NOT NULL,
+    DataRegistro DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (SessaoID, Chave),
+    CONSTRAINT fk_lab_registro_sessao FOREIGN KEY (SessaoID)
+        REFERENCES tabAnaliseLabSessao(ID) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
+_CREATE_TAB_CROP_HISTORICO_SQL = """
+CREATE TABLE IF NOT EXISTS tabAnaliseLabCropHistorico (
+    SessaoID INT NOT NULL,
+    CropVersao INT NOT NULL,
+    VersaoLabel VARCHAR(128) NOT NULL,
+    ConfigAnterior JSON NULL,
+    ConfigNova JSON NOT NULL,
+    PontoRegistro INT NULL,
+    DataRegistro DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (SessaoID, CropVersao),
+    CONSTRAINT fk_lab_crop_historico_sessao FOREIGN KEY (SessaoID)
+        REFERENCES tabAnaliseLabSessao(ID) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
+
 def ensure_analise_lab_schema() -> None:
     """Cria/atualiza tabelas do Análise Lab (idempotente)."""
     db = Database()
@@ -161,6 +203,10 @@ def ensure_analise_lab_schema() -> None:
             cursor.execute(_CREATE_TAB_MARCA_SQL)
             cursor.execute(_CREATE_TAB_ITEM_SQL)
             cursor.execute(_CREATE_TAB_PROVIDENCIA_SQL)
+            cursor.execute(_CREATE_TAB_ITEM_EXCLUIDO_SQL)
+            cursor.execute(_CREATE_TAB_REGISTRO_OPERACAO_SQL)
+            cursor.execute(_CREATE_TAB_CROP_HISTORICO_SQL)
+            ensure_queue_schema(cursor)
             _ensure_column(
                 cursor,
                 "tabAnaliseLabSessao",
@@ -221,6 +267,7 @@ def ensure_analise_lab_schema() -> None:
                 "ObsCorrecaoSefoc",
                 "ObsCorrecaoSefoc TEXT NULL",
             )
+            _ensure_column(cursor, "tabAnaliseLabItem", "EdicaoVersao", "EdicaoVersao BIGINT NOT NULL DEFAULT 1")
             _ensure_unique_index(
                 cursor,
                 "tabAnaliseLabItem",

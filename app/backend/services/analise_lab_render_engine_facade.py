@@ -12,6 +12,7 @@ if _services_s not in sys.path:
 from analise_lab_render_engine import (  # noqa: E402,F401
     LabRenderBusyError,
     LabRenderCancelled,
+    _load_index as load_master_index,
     assert_analise_lab_writable,
     cancel_lab_job,
     capabilities,

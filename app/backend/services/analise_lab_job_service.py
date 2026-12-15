@@ -130,6 +130,11 @@ class _LabJobRuntime:
         with self._lock:
             self._bump_gen(key)
 
+    def is_inflight(self, ano: int, os_id: int) -> bool:
+        with self._lock:
+            future = self._inflight.get((int(ano), int(os_id)))
+            return future is not None and not future.done()
+
     def is_stale(self, ano: int, os_id: int, job_gen: int) -> bool:
         key = (int(ano), int(os_id))
         with self._lock:
@@ -268,6 +273,7 @@ class _LabJobRuntime:
                     build_source_page_map,
                     fontes_from_session,
                     render_lab_book_from_specs,
+                write_page_map,
                 )
 
                 fontes = fontes_from_session(session)
@@ -383,6 +389,8 @@ def recover_analise_lab_render_jobs() -> dict[str, Any]:
     from resilience.heavy_jobs import inprocess_heavy_jobs
 
     start_runtime = inprocess_heavy_jobs()
+    if not start_runtime:
+        return {"resetRunning": 0, "enqueued": 0}
     if start_runtime:
         _runtime.start()
     reset = 0
@@ -392,6 +400,8 @@ def recover_analise_lab_render_jobs() -> dict[str, Any]:
         for job in jobs:
             ano = int(job["anoProtocolo"])
             os_id = int(job["nroProtocolo"])
+            if _runtime.is_inflight(ano, os_id):
+                continue
             if job.get("renderStatus") == lab.RENDER_RUNNING:
                 lab.mark_render_pending(ano, os_id)
                 reset += 1

@@ -44,6 +44,7 @@ interface AnaliseLabCropToolPanelProps {
     sequencePage?: number | null;
     componente: string;
     capa?: ProvaWebCapaCrop | null;
+    remover?: boolean;
   }) => void;
 }
 
@@ -143,7 +144,7 @@ export function AnaliseLabCropToolPanel({
           onChange={setCrop}
           pageIndex={pageIndex}
           onPageIndexChange={setPageIndex}
-          autoSeedCrop={true}
+          autoSeedCrop={false}
           formatoLabel={formato}
           formatoLarguraMm={formatoLarguraMm}
           formatoAlturaMm={formatoAlturaMm}
@@ -213,13 +214,18 @@ export function AnaliseLabCropToolPanel({
               formatoLarguraMm={formatoLarguraMm}
               formatoAlturaMm={formatoAlturaMm}
               cropSource={cropSource}
+              preserveInitialConfig
               hideCropPanel={isMioloContext}
             />
           </div>
         </details>
       ) : null}
 
-      <div className="mt-3 flex justify-end">
+      <div className="mt-3 flex flex-wrap justify-end gap-2">
+        <button type="button" disabled={saving} className="sagra-btn sagra-btn--outline sagra-btn--md"
+          onClick={() => onApply({ crop, scope, path: sourcePath, sourcePage, sequencePage, componente, remover: true })}>
+          Remover ajuste deste escopo
+        </button>
         <button
           type="button"
           disabled={saving}
@@ -264,7 +270,7 @@ export function AnaliseLabCropToolPanel({
           }}
           className="sagra-btn sagra-btn--secondary sagra-btn--md"
         >
-          {saving ? "Aplicando…" : "Aplicar crop e regenerar"}
+          {saving ? "Aplicando…" : "Aplicar crop"}
         </button>
       </div>
     </div>

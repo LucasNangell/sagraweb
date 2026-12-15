@@ -342,7 +342,7 @@ def project_html_snapshot(lab_item_id: int) -> None:
     prov_html = build_providencias_html(list_for_item(lab_item_id))
     merged = f"{base}\n{prov_html}".strip() if prov_html else base
     db.execute_query(
-        "UPDATE tabAnaliseLabItem SET HtmlSnapshot = %s WHERE ID = %s",
+        "UPDATE tabAnaliseLabItem SET HtmlSnapshot = %s, EdicaoVersao = EdicaoVersao + 1 WHERE ID = %s",
         (merged, int(lab_item_id)),
     )
 
@@ -350,6 +350,7 @@ def project_html_snapshot(lab_item_id: int) -> None:
 def replace_for_item(
     lab_item_id: int,
     providencias: list[dict[str, Any]],
+    *, cursor=None,
 ) -> list[dict[str, Any]]:
     """Substitui o conjunto de providências do item (sem linha autorizar de sistema)."""
     cleaned: list[dict[str, Any]] = []
@@ -365,7 +366,7 @@ def replace_for_item(
             origem = ORIGEM_MANUAL
         cleaned.append(
             {
-                "texto": texto,
+                "texto": texto[:4000],
                 "tipo": TIPO_LIVRE,
                 "ordem": int(raw.get("ordem") if raw.get("ordem") is not None else i),
                 "selecionada": bool(raw.get("selecionada", True)),
@@ -374,18 +375,23 @@ def replace_for_item(
         )
     cleaned = dedupe_autorizar_rows(cleaned)
 
-    db.execute_query(
-        "DELETE FROM tabAnaliseLabItemProvidencia WHERE LabItemID = %s",
-        (int(lab_item_id),),
-    )
-    for i, row in enumerate(cleaned):
-        _insert_row(
-            lab_item_id,
-            texto=row["texto"],
-            tipo=row["tipo"],
-            ordem=int(row.get("ordem", i)),
-            selecionada=bool(row.get("selecionada")),
-            origem=row["origem"],
-        )
-    project_html_snapshot(lab_item_id)
+    def replace(cursor):
+        cursor.execute("SELECT HtmlSnapshot FROM tabAnaliseLabItem WHERE ID = %s FOR UPDATE", (int(lab_item_id),))
+        item = cursor.fetchone()
+        if not item:
+            raise ValueError("Item não encontrado.")
+        cursor.execute("DELETE FROM tabAnaliseLabItemProvidencia WHERE LabItemID = %s", (int(lab_item_id),))
+        for i, row in enumerate(cleaned):
+            cursor.execute(
+                "INSERT INTO tabAnaliseLabItemProvidencia (LabItemID, Texto, Tipo, Ordem, Selecionada, Origem) VALUES (%s, %s, %s, %s, %s, %s)",
+                (int(lab_item_id), row["texto"][:4000], row["tipo"][:64], int(row.get("ordem", i)), int(bool(row.get("selecionada"))), row["origem"][:16]),
+            )
+        base = strip_providencias_from_html(item.get("HtmlSnapshot") or "")
+        html = build_providencias_html(cleaned)
+        merged = f"{base}\n{html}".strip() if html else base
+        cursor.execute("UPDATE tabAnaliseLabItem SET HtmlSnapshot = %s, EdicaoVersao = EdicaoVersao + 1 WHERE ID = %s", (merged, int(lab_item_id)))
+    if cursor is not None:
+        replace(cursor)
+        return []
+    db.execute_transaction([replace])
     return list_for_item_raw(lab_item_id)

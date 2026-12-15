@@ -66,6 +66,16 @@ function buildPayload(args: {
   let paginas: string;
   let pagina: number;
   if (allPages) {
+    if (mark.pagina === 0 && !mark.paginas) {
+      return {
+        pagina: 0,
+        paginas: null,
+        geometria: geom,
+        rotulo: rotulo || null,
+        cor,
+        espelhar: canEspelharTipo(mark.tipo) && espelhar,
+      };
+    }
     if (!allPagesSpec.trim()) return null;
     try {
       parsePageSpec(allPagesSpec);
@@ -110,9 +120,8 @@ export function AnaliseLabMarkCompactEditor({
     (mark.pagina > 0 ? String(mark.pagina) : String(mark.paginaOrigem || 1));
   const [allPages, setAllPages] = useState(
     Boolean(
-      allPagesSpec &&
-        mark.paginas?.trim() &&
-        mark.paginas.trim() === allPagesSpec.trim(),
+      (mark.pagina === 0 && !mark.paginas) ||
+        (allPagesSpec && mark.paginas?.trim() === allPagesSpec.trim()),
     ),
   );
   const [pageSpec, setPageSpec] = useState(initialSpec);
@@ -125,6 +134,7 @@ export function AnaliseLabMarkCompactEditor({
   });
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const skipFirst = useRef(true);
+  const userChanged = useRef(false);
 
   useEffect(() => {
     const spec =
@@ -134,9 +144,8 @@ export function AnaliseLabMarkCompactEditor({
     setSavedSpec(spec);
     setAllPages(
       Boolean(
-        allPagesSpec &&
-          mark.paginas?.trim() &&
-          mark.paginas.trim() === allPagesSpec.trim(),
+        (mark.pagina === 0 && !mark.paginas) ||
+          (allPagesSpec && mark.paginas?.trim() === allPagesSpec.trim()),
       ),
     );
     setCor(mark.cor as AnaliseLabMarkCor);
@@ -144,6 +153,7 @@ export function AnaliseLabMarkCompactEditor({
     setEspelhar(Boolean(mark.espelhar));
     setGeom({ ...mark.geometria });
     skipFirst.current = true;
+    userChanged.current = false;
   }, [mark, allPagesSpec]);
 
   const pageSpecError = useMemo(() => {
@@ -192,7 +202,7 @@ export function AnaliseLabMarkCompactEditor({
       skipFirst.current = false;
       return;
     }
-    scheduleSave();
+    if (userChanged.current) scheduleSave();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce on field deps
   }, [allPages, pageSpec, cor, rotulo, espelhar, geom]);
 
@@ -211,7 +221,7 @@ export function AnaliseLabMarkCompactEditor({
     mark.tipo === "seta" || mark.tipo === "circulo" || mark.tipo === "livre";
 
   return (
-    <div className="space-y-1.5 rounded border border-primary-green/30 bg-white p-1.5">
+    <div onChangeCapture={() => { userChanged.current = true; }} className="space-y-1.5 rounded border border-primary-green/30 bg-white p-1.5">
       <div className="flex items-center justify-between gap-1">
         <span className="text-[11px] font-semibold text-neutral-700">
           Editar · {labelTipo(mark.tipo)}

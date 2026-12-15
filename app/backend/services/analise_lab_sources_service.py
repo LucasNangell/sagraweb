@@ -372,6 +372,37 @@ def merge_capa_config(
     return out
 
 
+def remove_crop_scope(crop_json: dict[str, Any], *, scope: str, path: str | None, source_page: int | None, componente: str | None) -> dict[str, Any]:
+    out = dict(crop_json)
+    lab = _lab_section(out)
+    if scope == "page":
+        if not path or not source_page:
+            raise ValueError("Informe o arquivo e a página para remover o ajuste.")
+        lab["pages"].pop(page_crop_key(path, source_page), None)
+    elif scope == "file":
+        if not path:
+            raise ValueError("Informe o arquivo para remover o ajuste.")
+        lab["files"].pop(normalize_rel_path(path), None)
+    else:
+        if scope == "all":
+            lab["all"] = None
+        if scope == "miolo_central":
+            componente = COMP_MIOLO
+        if scope == "component" and componente not in COMPONENTES:
+            raise ValueError("Componente inválido para remover o ajuste.")
+        if scope == "all" or componente == COMP_MIOLO:
+            out.pop("miolo", None)
+            lab["mioloCentral"] = False
+        if scope == "all" or componente == COMP_UNICO:
+            out.pop("unico", None)
+        if scope == "all" or componente == COMP_CAPA:
+            cover = dict(out.get("capa") or {})
+            cover.pop("crop", None)
+            out["capa"] = cover
+    out["lab"] = lab
+    return out
+
+
 def _capa_num(val: Any) -> float:
     try:
         return float(val or 0)
@@ -760,7 +791,9 @@ _DEFAULT_SPREAD_SHEETS = [
 
 def build_lab_book_page_specs(
     session: dict[str, Any],
-    os_folder: str,
+    os_folder: str | None,
+    *,
+    page_map: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """
     Monta a lista ordenada de páginas do livro (role + origem + crop)
@@ -772,7 +805,10 @@ def build_lab_book_page_specs(
     crop_json = (
         session.get("cropJson") if isinstance(session.get("cropJson"), dict) else None
     )
-    page_map = build_source_page_map(fontes, os_folder)
+    if page_map is None:
+        if os_folder is None:
+            raise ValueError("Informe a pasta ou o mapa de páginas.")
+        page_map = build_source_page_map(fontes, os_folder)
     by_comp = page_map.get("byComponent") or {}
     specs: list[dict[str, Any]] = []
 
@@ -796,7 +832,7 @@ def build_lab_book_page_specs(
             componente=comp,
             sequence_page=seq,
         )
-        abs_pdf = resolve_os_relative_pdf(os_folder, path)
+        abs_pdf = resolve_os_relative_pdf(os_folder, path) if os_folder is not None else None
         return {
             "role": role,
             "blank": False,
@@ -1406,7 +1442,7 @@ def enrich_manifest_pages(
             idx = role_to_capa[role]
             if 0 <= idx < len(capa_list):
                 src = capa_list[idx]
-        if src:
+        if src and not (page.get("sourcePath") and page.get("sourcePage") and page.get("componente")):
             extra = {
                 "sourcePath": src.get("path"),
                 "sourcePage": src.get("sourcePage"),

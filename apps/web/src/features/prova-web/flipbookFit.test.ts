@@ -36,6 +36,13 @@ describe("flipbookFit", () => {
     expect(next[4]).toBe("u/4");
   });
 
+  it("atualiza a prévia visual do Lab sem trocar as URLs da Prova Web", () => {
+    const labPages = pages.map((page) => page.page === 2 ? { ...page, visualCrop: [0.1, 0, 0.9, 1] as [number, number, number, number] } : page);
+    const previous = { 1: "capa", 2: "previa-carregando", 3: "vizinha", 4: "contracapa" };
+    const refreshed = mergeLoadedWindow(previous, labPages, 1, (page) => `pronta/${page.page}`);
+    expect(refreshed).toEqual({ ...previous, 2: "pronta/2" });
+  });
+
   it("computeFlipbookPageSize: capa (1p) cabem em avail sem estourar", () => {
     const size = computeFlipbookPageSize({
       pageW: 420,

@@ -23,18 +23,20 @@ import {
 import { fetchOsVersions } from "@/api/analise";
 import {
   analiseLabPageUrl,
-  createAnaliseLabItem,
+  registerAnaliseLabItem,
   createAnaliseLabMark,
   deleteAnaliseLabItem,
   deleteAnaliseLabMark,
   fetchAnaliseLabInfo,
   fetchAnaliseLabManifest,
+  fetchAnaliseLabPreparation,
   reorderAnaliseLabItems,
   reprocessAnaliseLab,
   replicateAnaliseLabItems,
   saveAnaliseLab,
-  saveAnaliseLabItemProvidencias,
+  saveAnaliseLabItemComProvidencias,
   patchAnaliseLabCrop,
+  preparedAnaliseLabImage,
   updateAnaliseLabItem,
   updateAnaliseLabMark,
   type AnaliseLabCropScope,
@@ -64,6 +66,9 @@ import { AnaliseLabBalloonLayer } from "./AnaliseLabBalloonLayer";
 import { AnaliseLabClientPortalPanel } from "./AnaliseLabClientPortalPanel";
 import { AnaliseLabConcluir } from "./AnaliseLabConcluir";
 import { AnaliseLabCropToolPanel } from "./AnaliseLabCropToolPanel";
+import { AnaliseLabPreparedPreview } from "./AnaliseLabPreparedPreview";
+import { useAnaliseLabVisualCrop } from "./useAnaliseLabVisualCrop";
+import { AnaliseLabVisualCropPanel } from "./AnaliseLabVisualCropPanel";
 import { AnaliseLabInspector } from "./AnaliseLabInspector";
 import { AnaliseLabItemList } from "./AnaliseLabItemList";
 import {
@@ -85,7 +90,7 @@ import { itemOccurrences, roleToComponente } from "./analiseLabComponente";
 import {
   normalizeFolhearModo,
 } from "./analiseLabFolhearModo";
-import { pageSizeMm } from "./analiseLabGeometry";
+import { markCropFrame, pageSizeMm } from "./analiseLabGeometry";
 import { buildLibraryDraft } from "./analiseLabLibraryDraft";
 import {
   draftsToProvidenciasPayload,
@@ -98,7 +103,8 @@ import {
   parsePageSpec,
   togglePagePickSpec,
 } from "./analiseLabPageSpec";
-import { itemsForCurrentLabVersion } from "./analiseLabItemsTree";
+import { isLabVersionReadOnly, itemsForCurrentLabVersion } from "./analiseLabItemsTree";
+import { AnaliseHtmlViewer } from "@/features/analise/components/AnaliseHtmlViewer";
 import { pageNumberToIndex } from "./analiseLabPageSync";
 import { AnaliseLabReplicateDialog } from "./AnaliseLabReplicateDialog";
 import { AnaliseLabSourcePicker } from "./AnaliseLabSourcePicker";
@@ -177,8 +183,19 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   const [draftLibraryItem, setDraftLibraryItem] =
     useState<AnaliseLabItemPanelModel | null>(null);
   const draftPayloadRef = useRef<UpdateAnaliseLabItemPayload | null>(null);
+  const draftOperationRef = useRef<string | null>(null);
+  const pendingRegisterKey = `analise-lab:registro-pendente:${ano}:${osId}`;
+  const [pendingRegister, setPendingRegister] = useState<Parameters<typeof registerAnaliseLabItem>[2] | null>(() => {
+    try {
+      const saved = sessionStorage.getItem(pendingRegisterKey);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
   const draftProvidenciasRef = useRef<ProvidenciaDraft[] | null>(null);
   const panelDirtyRef = useRef(false);
+  const itemEditRevisionRef = useRef<{ id: number; revision?: number } | null>(null);
   const markScopeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [clientPreviewNome, setClientPreviewNome] = useState("");
@@ -228,11 +245,23 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       return false;
     },
   });
+  const info = infoQuery.data;
+  const session = info?.session ?? null;
+  const preparedSession = Boolean((session?.cropJson as Record<string, unknown> | null)?.["preparedEvent"]);
+  const preparedQuery = useQuery({
+    queryKey: ["analise-lab-preparacao", ano, osId],
+    queryFn: () => fetchAnaliseLabPreparation(ano, osId),
+    enabled: Boolean(info),
+    refetchInterval: 15_000,
+    retry: false,
+  });
+  const mostRecent = preparedQuery.data?.revisoes[0];
+  const readyPreview = mostRecent?.Estado === "ready" ? mostRecent.Catalogo : null;
 
   const versionsQuery = useQuery({
     queryKey: queryKeys.analise.versions(ano, osId),
     queryFn: () => fetchOsVersions(ano, osId),
-    enabled: Boolean(ano && osId),
+    enabled: Boolean(ano && osId && info) && (pickerOpen || (!preparedSession && preparedQuery.isFetched && !readyPreview)),
     staleTime: 60_000,
   });
   const osVersions = versionsQuery.data?.versions ?? [];
@@ -241,7 +270,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     queries: osVersions.map((version) => ({
       queryKey: queryKeys.analise.pdfPages(version.path),
       queryFn: () => countPdfPagesInFolder(version.path),
-      enabled: Boolean(version.path) && versionsQuery.isSuccess,
+      enabled: Boolean(version.path) && versionsQuery.isSuccess && (pickerOpen || (!preparedSession && !readyPreview)),
       staleTime: 60_000,
     })),
   });
@@ -252,15 +281,13 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     for (let i = 0; i < osVersions.length; i++) {
       const version = osVersions[i];
       const query = versionPdfPageQueries[i];
-      if (query?.isSuccess && query.data) {
+      if (version && query?.isSuccess && query.data) {
         map[`v${version.version}`] = query.data.perFile;
       }
     }
     return map;
   }, [osVersions, versionPdfPageQueries]);
 
-  const info = infoQuery.data;
-  const session = info?.session ?? null;
   const hasSession = Boolean(session);
   const produto = info?.produto ?? "";
   const renderStatus = session?.renderStatus;
@@ -369,7 +396,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   const itens = localItens ?? info?.itens ?? [];
   const sessionCropVersao = session?.cropVersao ?? 1;
   const staleMarksCount = marks.filter(
-    (m) => (m.cropVersao ?? 1) !== sessionCropVersao,
+    (m) => typeof m.geometria["originLeftMm"] !== "number" && (m.cropVersao ?? 1) !== sessionCropVersao,
   ).length;
 
   const selectedMark =
@@ -381,6 +408,11 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     selectedItemId == null
       ? null
       : (itens.find((i) => i.id === selectedItemId) ?? null);
+  const selectedItemReadOnly = Boolean(selectedItem && isLabVersionReadOnly(selectedItem.versaoLabel || "", session?.versaoLabel || "", osVersions));
+  const inspectMarks = marks.filter((mark) => {
+    const owner = itens.find((item) => item.id === mark.itemId);
+    return !owner || !isLabVersionReadOnly(owner.versaoLabel || "", session?.versaoLabel || "", osVersions);
+  });
 
   const manifestQuery = useQuery({
     queryKey: ["analise-lab-manifest", ano, osId],
@@ -403,9 +435,22 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
 
   const pages = manifestQuery.data?.pages ?? [];
   const labWarnings = manifestQuery.data?.labWarnings ?? [];
+  const { visualUrl, revision: visualRevision, cropError } = useAnaliseLabVisualCrop();
   const resolveLabPageUrl = useCallback(
     (page: number) => {
       const meta = pages.find((p) => p.page === page);
+      if (meta?.preparedKey && meta.sourcePage) {
+        const original = viewPrefs.pageImageMode === "original";
+        const rect = meta.visualCrop;
+        const cropped = rect && (rect[0] !== 0 || rect[1] !== 0 || rect[2] !== 1 || rect[3] !== 1);
+        const url = preparedAnaliseLabImage(ano, osId, meta.preparedKey, meta.sourcePage, original || cropped ? "masters" : "previews");
+        return !original && cropped ? visualUrl(url, rect) : url;
+      }
+      if (meta?.visualCrop && viewPrefs.pageImageMode !== "original") {
+        return visualUrl(analiseLabPageUrl(ano, osId, page, manifestQuery.data?.cacheKey, {
+          rev: meta.rev ?? null, view: "original",
+        }), meta.visualCrop);
+      }
       return analiseLabPageUrl(
         ano,
         osId,
@@ -417,7 +462,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         },
       );
     },
-    [ano, manifestQuery.data?.cacheKey, osId, pages, viewPrefs.pageImageMode],
+    [ano, manifestQuery.data?.cacheKey, osId, pages, viewPrefs.pageImageMode, visualUrl, visualRevision],
   );
   const browsePrefs = useMemo(
     () => ({
@@ -498,6 +543,12 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
           itens: prev.itens ?? [],
         };
       });
+      if (res.needsClientRender === false) {
+        setOptimisticGenerating(false);
+        setPickerOpen(false);
+        invalidate();
+        return;
+      }
       setOptimisticGenerating(true);
       invalidate();
       await kickoffClientRender();
@@ -520,20 +571,27 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     sequencePage?: number | null;
     componente: string;
     capa?: ProvaWebCapaCrop | null;
+    remover?: boolean;
   }) => {
     setActionBusy(true);
     setActionError(null);
     try {
-      await patchAnaliseLabCrop(ano, osId, {
-        crop: payload.crop,
+      const updated = await patchAnaliseLabCrop(ano, osId, {
+        crop: payload.remover ? undefined : payload.crop,
         scope: payload.scope,
         path: payload.path,
         source_page: payload.sourcePage,
         source_sequence: payload.sequencePage ?? undefined,
         componente: payload.componente,
         capa: payload.capa ?? undefined,
+        revisao_esperada: session?.cropVersao,
+        remover: payload.remover,
       });
       setCropOpen(false);
+      if (updated.needsClientRender === false) {
+        invalidate();
+        return;
+      }
       setOptimisticGenerating(true);
       // Mantém o manifesto: páginas intocadas continuam visíveis; dirty
       // atualizam via rev por página após o job.
@@ -583,6 +641,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   };
 
   const openLibraryDraft = (problema: ProblemaPadrao) => {
+    if (actionBusy) return;
     if (panelDirtyRef.current && !confirmDiscardUnsavedChanges()) {
       return;
     }
@@ -592,6 +651,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       pageMeta?.role || "page",
       session?.modo || "unico",
     );
+    draftOperationRef.current = null;
     setDraftLibraryItem(
       buildLibraryDraft({
         problema,
@@ -616,70 +676,24 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     if (!draftLibraryItem?.idProblemaPadrao) return null;
     const closePanel = opts?.closePanel ?? true;
     const pendingProvidencias = draftProvidenciasRef.current;
+    if (pendingRegister && pendingRegister.chave_operacao !== draftOperationRef.current) {
+      setActionError("Verifique o registro pendente antes de registrar outro problema.");
+      return null;
+    }
     setActionBusy(true);
     setActionError(null);
     try {
       const escopo = (payload.escopo ||
         draftLibraryItem.escopo) as AnaliseLabItemEscopo;
-      const applyProvidencias = async (item: AnaliseLabItem) => {
-        if (!pendingProvidencias?.length) return item;
-        const res = await saveAnaliseLabItemProvidencias(
-          ano,
-          osId,
-          item.id,
-          draftsToProvidenciasPayload(pendingProvidencias),
-        );
-        return res.item;
-      };
-      // Escopo arquivo: usa o fluxo da biblioteca (split Capa/Miolo) e depois aplica o HTML limpo.
-      if (escopo === "arquivo") {
-        const res = await createAnaliseLabItem(ano, osId, {
-          id_problema: draftLibraryItem.idProblemaPadrao,
-          escopo,
-          pagina: 0,
-          paginas: null,
-          versao_label: session?.versaoLabel,
-          confirm_split: confirmSplit,
-        });
-        if (res.needsConfirm && res.splitPreview) {
-          const lines = Object.entries(res.splitPreview)
-            .map(([c, p]) => `${c}: ${p}`)
-            .join("\n");
-          const ok = window.confirm(
-            `Este escopo atinge Capa e Miolo. Registrar dois problemas?\n\n${lines}`,
-          );
-          if (ok) {
-            return await registerDraftItem(payload, true, opts);
-          }
-          return null;
-        }
-        const updated: AnaliseLabItem[] = [];
-        for (const created of res.items || []) {
-          const patch = await updateAnaliseLabItem(ano, osId, created.id, {
-            titulo: payload.titulo,
-            html_snapshot: payload.html_snapshot,
-            obs: payload.obs,
-            resolucao_obrigatoria: payload.resolucao_obrigatoria,
-          });
-          updated.push(await applyProvidencias(patch.item));
-        }
-        setLocalItens((prev) => [...(prev ?? []), ...updated]);
-        setDraftLibraryItem(null);
-        draftPayloadRef.current = null;
-        draftProvidenciasRef.current = null;
-        if (closePanel) {
-          setSelectedItemId(null);
-          setTool("select");
-          setSelectedMarkId(null);
-          setPagePickTarget((prev) => (prev === "item" ? null : prev));
-        } else if (updated[0]) {
-          setSelectedItemId(updated[0].id);
-        }
-        invalidate();
-        return updated[0] ?? null;
+      if (!draftOperationRef.current) {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+        bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+        const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+        draftOperationRef.current = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
       }
-
-      const res = await createAnaliseLabItem(ano, osId, {
+      const registration: Parameters<typeof registerAnaliseLabItem>[2] = {
+        chave_operacao: draftOperationRef.current,
         id_problema: draftLibraryItem.idProblemaPadrao,
         titulo: payload.titulo,
         html_snapshot: payload.html_snapshot,
@@ -689,19 +703,33 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         componente: payload.componente,
         obs: payload.obs,
         versao_label: session?.versaoLabel,
-      });
-      let items = res.items || [];
-      if (items[0] && payload.resolucao_obrigatoria) {
-        const patch = await updateAnaliseLabItem(ano, osId, items[0].id, {
-          resolucao_obrigatoria: true,
-        });
-        items = [patch.item];
+        confirm_split: confirmSplit,
+        resolucao_obrigatoria: payload.resolucao_obrigatoria,
+        providencias: draftsToProvidenciasPayload(pendingProvidencias ?? []),
+      };
+      try {
+        sessionStorage.setItem(pendingRegisterKey, JSON.stringify(registration));
+      } catch {
+        throw new Error("Não foi possível guardar a operação para recuperação. Verifique o armazenamento do navegador.");
       }
-      if (items[0]) {
-        items = [await applyProvidencias(items[0])];
+      setPendingRegister(registration);
+      const res = await registerAnaliseLabItem(ano, osId, registration);
+      if (res.needsConfirm && res.splitPreview) {
+        sessionStorage.removeItem(pendingRegisterKey);
+        setPendingRegister(null);
+        const lines = Object.entries(res.splitPreview)
+          .map(([component, pages]) => `${component}: ${pages}`).join("\n");
+        if (window.confirm(`Este escopo atinge Capa e Miolo. Registrar dois problemas?\n\n${lines}`)) {
+          return await registerDraftItem(payload, true, opts);
+        }
+        return null;
       }
+      const items = res.items || [];
+      sessionStorage.removeItem(pendingRegisterKey);
+      setPendingRegister(null);
       setLocalItens((prev) => [...(prev ?? []), ...items]);
       setDraftLibraryItem(null);
+      draftOperationRef.current = null;
       draftPayloadRef.current = null;
       draftProvidenciasRef.current = null;
       if (closePanel) {
@@ -790,6 +818,10 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     geometria: Record<string, number | string | number[][]>;
     pagina?: number;
   }) => {
+    if (selectedItemReadOnly) {
+      setActionError("Esta versão é somente leitura. Replique o problema para editá-lo.");
+      return;
+    }
     setActionBusy(true);
     setActionError(null);
     try {
@@ -853,11 +885,13 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         markPagina = 1;
         multi = (seed ? parsePageSpec(seed) : [drawnPage]).length > 1;
       }
+      const origin = markCropFrame(pages.find((page) => page.page === drawnPage));
+      const originalFrame = { originLeftMm: 0, originTopMm: 0, originRightMm: 0, originBottomMm: 0 };
       const res = await createAnaliseLabMark(ano, osId, {
         pagina: markPagina,
         paginas: markPaginas,
         tipo: payload.tipo as "offset_corte",
-        geometria: payload.geometria,
+        geometria: { ...payload.geometria, ...(origin && viewPrefs.pageImageMode === "original" ? originalFrame : origin) },
         rotulo: rotulo || null,
         cor,
         espelhar: canEspelharTipo(payload.tipo) && espelhar && multi,
@@ -1115,6 +1149,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   }, [occurrenceIndex, selectedItemId]);
 
   const selectItem = (id: number) => {
+    if (actionBusy) return;
     if (id !== selectedItemId || draftLibraryItem) {
       if (panelDirtyRef.current && !confirmDiscardUnsavedChanges()) {
         return;
@@ -1187,9 +1222,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   }, [selectedItem, draftLibraryItem, pages]);
 
   const selectMarkFromCanvas = (id: number) => {
-    setSelectedMarkId(id);
-    setPagePickTarget(null);
-    setTool("select");
+    if (actionBusy) return;
     const mark = marks.find((m) => m.id === id);
     if (mark?.itemId != null && mark.itemId !== selectedItemId) {
       if (panelDirtyRef.current && !confirmDiscardUnsavedChanges()) {
@@ -1198,7 +1231,12 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       panelDirtyRef.current = false;
       setSelectedItemId(mark.itemId);
       setDraftLibraryItem(null);
+      const item = itens.find((i) => i.id === mark.itemId);
+      setItemPageSpec(item?.paginas || (item && item.pagina > 0 ? String(item.pagina) : ""));
     }
+    setSelectedMarkId(id);
+    setPagePickTarget(null);
+    setTool("select");
   };
 
   const folhearVersionItems = useMemo(
@@ -1266,6 +1304,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         includeMedidas={false}
         selectedMarkId={selectedMarkId}
         bleedMm={maxSangriaMm}
+        cropFrame={markCropFrame(pages.find((entry) => entry.page === page.page))}
       />
     );
   };
@@ -1430,6 +1469,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   );
 
   const closeProblemPanel = () => {
+    if (actionBusy) return;
     if (panelDirtyRef.current && !confirmDiscardUnsavedChanges()) {
       return;
     }
@@ -1453,6 +1493,35 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
 
   return (
     <div className="flex h-dvh max-h-dvh flex-col overflow-hidden bg-sagra-bg text-sagra-text">
+      {pendingRegister && !draftLibraryItem ? (
+        <div role="status" className="flex flex-wrap items-center gap-2 bg-amber-100 p-2 text-sm text-amber-950">
+          <span>Há um registro cuja resposta não foi confirmada.</span>
+          <button type="button" disabled={actionBusy} className="rounded bg-white px-2 py-1" onClick={async () => {
+            setActionBusy(true);
+            setActionError(null);
+            try {
+              let result = await registerAnaliseLabItem(ano, osId, pendingRegister);
+              if (result.needsConfirm && result.splitPreview) {
+                const lines = Object.entries(result.splitPreview).map(([component, pages]) => `${component}: ${pages}`).join("\n");
+                if (!window.confirm(`Este escopo atinge Capa e Miolo. Registrar dois problemas?\n\n${lines}`)) return;
+                const confirmed = { ...pendingRegister, confirm_split: true };
+                sessionStorage.setItem(pendingRegisterKey, JSON.stringify(confirmed));
+                setPendingRegister(confirmed);
+                result = await registerAnaliseLabItem(ano, osId, confirmed);
+              }
+              if (!result.needsConfirm) {
+                sessionStorage.removeItem(pendingRegisterKey);
+                setPendingRegister(null);
+                invalidate();
+              }
+            } catch (err) {
+              setActionError(err instanceof Error ? err.message : "Erro ao verificar o registro.");
+            } finally {
+              setActionBusy(false);
+            }
+          }}>Verificar registro</button>
+        </div>
+      ) : null}
       <header className="flex h-14 shrink-0 items-center gap-3 bg-secondary-blue px-3 text-white shadow-md sm:h-16 sm:px-4">
         <img
           src={logoUrl}
@@ -1481,6 +1550,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
             <button
               type="button"
               onClick={() => {
+                if (tab !== "inspecao" && panelDirtyRef.current && !confirmDiscardUnsavedChanges()) return;
                 setPageNonce((n) => n + 1);
                 setTab("inspecao");
               }}
@@ -1496,6 +1566,8 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
             <button
               type="button"
               onClick={() => {
+                if (tab !== "folhear" && panelDirtyRef.current && !confirmDiscardUnsavedChanges()) return;
+                if (tab !== "folhear") panelDirtyRef.current = false;
                 setPageNonce((n) => n + 1);
                 setCropOpen(false);
                 setTab("folhear");
@@ -1512,7 +1584,13 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
             <button
               type="button"
               disabled={actionBusy || renderInFlight || !itens.length}
-              onClick={() => setConcluirOpen(true)}
+              onClick={() => {
+                if (panelDirtyRef.current) {
+                  setActionError("Salve ou descarte as alterações do problema antes de concluir.");
+                  return;
+                }
+                setConcluirOpen(true);
+              }}
               className="rounded-md border border-white/30 px-2 py-1.5 text-sm hover:bg-white/10 disabled:opacity-50"
             >
               <CheckCircle2 className="mr-1 inline size-4" aria-hidden />
@@ -1521,7 +1599,11 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
             <button
               type="button"
               disabled={actionBusy || renderInFlight}
-              onClick={() => setPickerOpen(true)}
+              onClick={() => {
+                if (panelDirtyRef.current && !confirmDiscardUnsavedChanges()) return;
+                panelDirtyRef.current = false;
+                setPickerOpen(true);
+              }}
               className="rounded-md border border-white/30 px-2 py-1.5 text-sm hover:bg-white/10 disabled:opacity-50"
             >
               Trocar arquivo
@@ -1530,6 +1612,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         ) : null}
       </header>
 
+      {cropError ? <p role="status" className="bg-amber-100 p-2 text-sm text-amber-950">{cropError}</p> : null}
       {actionError ? (
         <p className="shrink-0 bg-red-50 px-4 py-2 text-center text-sm text-sagra-danger">
           {actionError}
@@ -1567,14 +1650,20 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
             <button
               type="button"
               className="sagra-btn sagra-btn--primary sagra-btn--sm"
-              onClick={() => answerCapaMiolo(capaMioloPending[0].key, true)}
+              onClick={() => {
+                const pending = capaMioloPending[0];
+                if (pending) answerCapaMiolo(pending.key, true);
+              }}
             >
               Sim, capa e miolo
             </button>
             <button
               type="button"
               className="sagra-btn sagra-btn--outline sagra-btn--sm"
-              onClick={() => answerCapaMiolo(capaMioloPending[0].key, false)}
+              onClick={() => {
+                const pending = capaMioloPending[0];
+                if (pending) answerCapaMiolo(pending.key, false);
+              }}
             >
               Não, arquivo único
             </button>
@@ -1583,6 +1672,14 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       ) : null}
 
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {session && readyPreview && !showPicker && !RegExp(`^v${readyPreview.revision}(?:\\D|$)`, "i").test(session.versaoLabel) ? (
+          <div role="status" className="flex items-center gap-2 border-b bg-white p-2 text-sm">
+            <span>Os arquivos da versão v{readyPreview.revision} estão prontos.</span>
+            <button type="button" className="sagra-btn sagra-btn--outline sagra-btn--sm" onClick={() => {
+              if (!panelDirtyRef.current || confirmDiscardUnsavedChanges()) setPickerOpen(true);
+            }}>Ver nova versão</button>
+          </div>
+        ) : null}
         {infoQuery.isLoading ? (
           <Centered>
             <Loader2 className="size-8 animate-spin text-primary-green" aria-hidden />
@@ -1609,7 +1706,16 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         ) : null}
 
         {info && showPicker ? (
-          <AnaliseLabSourcePicker
+          <div className="min-h-0 flex-1 overflow-auto">
+          <AnaliseLabPreparedPreview key={`${ano}:${osId}`} ano={ano} osId={osId} onActivate={!hasSession ? () => {
+            setPickerOpen(false);
+            invalidate();
+          } : undefined} />
+          {readyPreview && !pickerOpen ? (
+            <button type="button" className="sagra-btn sagra-btn--outline m-2" onClick={() => setPickerOpen(true)}>
+              Configurar arquivos da análise
+            </button>
+          ) : preparedQuery.isFetched ? <AnaliseLabSourcePicker
             ano={ano}
             osId={osId}
             saving={actionBusy}
@@ -1629,7 +1735,8 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
             }
             onGenerateStarted={handleGenerateStarted}
             onGenerate={(p) => void handleGenerate(p)}
-          />
+          /> : null}
+          </div>
         ) : null}
 
         {info && !showPicker && (hasSession || optimisticGenerating) ? (
@@ -1766,11 +1873,18 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                         }}
                         {...itemPagePickProps}
                       />
+                    ) : selectedItem && selectedItemReadOnly ? (
+                      <aside className="flex w-[420px] max-w-[38vw] shrink-0 flex-col gap-3 overflow-y-auto border-r border-sagra-border bg-white p-3">
+                        <div className="flex justify-between gap-2"><strong>{selectedItem.titulo}</strong><button type="button" onClick={closeProblemPanel}>Fechar</button></div>
+                        <p className="text-xs text-neutral-600">Versão anterior · somente leitura. Replique o problema para editá-lo.</p>
+                        <AnaliseHtmlViewer html={selectedItem.htmlSnapshot || ""} />
+                        {selectedItem.obs ? <p className="text-sm">{selectedItem.obs}</p> : null}
+                      </aside>
                     ) : selectedItem ? (
                       <AnaliseLabItemPanel
                         item={toPanelModel(selectedItem)}
                         mode="edit"
-                        marks={marks}
+                        marks={inspectMarks}
                         busy={actionBusy}
                         {...itemPagePickProps}
                         tool={tool}
@@ -1785,6 +1899,10 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                         }}
                         onClose={closeProblemPanel}
                         onDirtyChange={(dirty) => {
+                          if (dirty && !panelDirtyRef.current) {
+                            itemEditRevisionRef.current = { id: selectedItem.id, revision: selectedItem.edicaoVersao };
+                          }
+                          if (!dirty) itemEditRevisionRef.current = null;
                           panelDirtyRef.current = dirty;
                         }}
                         onDelete={() => void handleDeleteItem(selectedItem.id)}
@@ -1830,27 +1948,20 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                         }}
                         onDeleteMark={(id) => void handleDeleteMark(id)}
                         onSave={(p) => {
+                          const pending = draftProvidenciasRef.current;
                           void (async () => {
                             setActionBusy(true);
                             try {
-                              const res = await updateAnaliseLabItem(
+                              const res = await saveAnaliseLabItemComProvidencias(
                                 ano,
                                 osId,
                                 selectedItem.id,
                                 p,
+                                draftsToProvidenciasPayload(pending ?? []),
+                                itemEditRevisionRef.current?.id === selectedItem.id
+                                  ? itemEditRevisionRef.current.revision : selectedItem.edicaoVersao,
                               );
-                              let nextItem = res.item;
-                              const pending = draftProvidenciasRef.current;
-                              if (pending) {
-                                const prov =
-                                  await saveAnaliseLabItemProvidencias(
-                                    ano,
-                                    osId,
-                                    selectedItem.id,
-                                    draftsToProvidenciasPayload(pending),
-                                  );
-                                nextItem = prov.item;
-                              }
+                              const nextItem = res.item;
                               setLocalItens((prev) =>
                                 (prev ?? []).map((i) =>
                                   i.id === selectedItem.id ? nextItem : i,
@@ -1886,7 +1997,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                         pageTarget={{ page: currentPage, nonce: pageNonce }}
                         onPageChange={(page) => setCurrentPage(page)}
                         resolveUrl={resolveLabPageUrl}
-                        marks={marks}
+                        marks={inspectMarks}
                         tool={tool}
                         edge={edge}
                         applyAllPages={applyAllPages}
@@ -1904,7 +2015,27 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                           setTool("select");
                         }}
                         cropPanel={
-                          cropOpen && cropSourcePath ? (
+                          cropOpen && cropSourcePath && preparedSession && activeInspectPage ? (
+                            <AnaliseLabVisualCropPanel
+                              key={`${cropSourcePath}:${cropSourcePage}`}
+                              source={analiseLabPageUrl(ano, osId, activeInspectPage.page, manifestQuery.data?.cacheKey, { view: "original" })}
+                              page={cropSourcePage}
+                              widthMm={(activeInspectPage.masterWidthPt ?? activeInspectPage.widthPt) * 25.4 / 72}
+                              heightMm={(activeInspectPage.masterHeightPt ?? activeInspectPage.heightPt) * 25.4 / 72}
+                              initialCrop={activeInspectPage.crop ? {
+                                top: activeInspectPage.crop.top ?? 0,
+                                right: activeInspectPage.crop.right ?? 0,
+                                bottom: activeInspectPage.crop.bottom ?? 0,
+                                left: activeInspectPage.crop.left ?? 0,
+                              } : null}
+                              saving={actionBusy}
+                              onCancel={() => setCropOpen(false)}
+                              onApply={(crop, scope, remover) => void handleApplyCrop({
+                                crop, scope, remover, path: cropSourcePath, sourcePage: cropSourcePage,
+                                sequencePage: cropSequencePage, componente: cropComponente,
+                              })}
+                            />
+                          ) : cropOpen && cropSourcePath ? (
                             <AnaliseLabCropToolPanel
                               ano={ano}
                               osId={osId}

@@ -25,7 +25,7 @@ _SELECT_ITEM = """
     Componente, Escopo, Pagina, Paginas, VersaoLabel, Ordem,
     ResolucaoObrigatoria, CorrigidoSefoc, ObsCorrecaoSefoc,
     ItemAnaliseID, PontoRegistro,
-    DataRegistro, DataAtualizacao
+    DataRegistro, DataAtualizacao, EdicaoVersao
 """
 
 
@@ -40,6 +40,7 @@ def _iso(value: Any) -> Optional[str]:
 def _row_to_item(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": int(row.get("ID") or 0),
+        "edicaoVersao": int(row.get("EdicaoVersao") or 1),
         "sessaoId": int(row.get("SessaoID") or 0),
         "idProblemaPadrao": (
             int(row["ID_ProblemaPadrao"])
@@ -272,6 +273,7 @@ def update_item(
     titulo: Optional[str] = None,
     html_snapshot: Optional[str] = None,
     obs: Optional[str] = None,
+    clear_obs: bool = False,
     componente: Optional[str] = None,
     escopo: Optional[str] = None,
     pagina: Optional[int] = None,
@@ -281,8 +283,15 @@ def update_item(
     item_analise_id: Optional[int] = None,
     corrigido_sefoc: Optional[bool] = None,
     obs_correcao_sefoc: Optional[str] = None,
+    clear_obs_correcao: bool = False,
+    cursor: Any = None,
 ) -> Optional[dict[str, Any]]:
-    current = get_item(item_id)
+    if cursor is not None:
+        cursor.execute(f"SELECT {_SELECT_ITEM} FROM tabAnaliseLabItem WHERE ID = %s FOR UPDATE", (int(item_id),))
+        row = cursor.fetchone()
+        current = _row_to_item(row) if row else None
+    else:
+        current = get_item(item_id)
     if not current:
         return None
     titulo_n = (
@@ -295,7 +304,7 @@ def update_item(
     html_n = (
         html_snapshot if html_snapshot is not None else current.get("htmlSnapshot") or ""
     )
-    obs_n = (
+    obs_n = None if clear_obs else (
         (obs.strip() if isinstance(obs, str) else None)
         if obs is not None
         else current.get("obs")
@@ -330,17 +339,20 @@ def update_item(
         corrigido = bool(current.get("corrigidoSefoc"))
     if not corrigido:
         obs_corr = None
+    elif clear_obs_correcao:
+        obs_corr = None
     elif obs_correcao_sefoc is not None:
         obs_corr = (obs_correcao_sefoc or "").strip() or None
     else:
         obs_corr = current.get("obsCorrecaoSefoc")
-    db.execute_query(
+    execute = cursor.execute if cursor is not None else db.execute_query
+    execute(
         """
         UPDATE tabAnaliseLabItem
         SET Titulo = %s, HtmlSnapshot = %s, Obs = %s, Componente = %s,
             Escopo = %s, Pagina = %s, Paginas = %s, Ordem = %s,
             ResolucaoObrigatoria = %s, CorrigidoSefoc = %s, ObsCorrecaoSefoc = %s,
-            ItemAnaliseID = %s
+            ItemAnaliseID = %s, EdicaoVersao = EdicaoVersao + 1
         WHERE ID = %s
         """,
         (
@@ -359,7 +371,7 @@ def update_item(
             int(item_id),
         ),
     )
-    return get_item(item_id)
+    return current if cursor is not None else get_item(item_id)
 
 
 def build_replica_payload(
@@ -398,8 +410,10 @@ def normalize_reorder_ids(
     return out
 
 
-def reorder_items(sessao_id: int, ordered_ids: list[int]) -> list[dict[str, Any]]:
+def reorder_items(sessao_id: int, ordered_ids: list[int], *, editable_ids: Optional[set[int]] = None) -> list[dict[str, Any]]:
     current = list_items(sessao_id)
+    if editable_ids is not None:
+        current = [item for item in current if int(item["id"]) in editable_ids]
     session_ids = {int(i["id"]) for i in current}
     normalized = normalize_reorder_ids(ordered_ids, session_ids)
     for idx, item_id in enumerate(normalized, start=1):
@@ -487,15 +501,18 @@ def delete_item(item_id: int) -> bool:
     before = get_item(item_id)
     if not before:
         return False
-    db.execute_query(
-        "DELETE FROM tabAnaliseLabMarca WHERE ItemID = %(id)s",
-        {"id": int(item_id)},
-    )
-    db.execute_query(
-        "DELETE FROM tabAnaliseLabItem WHERE ID = %(id)s",
-        {"id": int(item_id)},
-    )
-    return True
+    def delete(cursor):
+        cursor.execute("SELECT SessaoID, ItemAnaliseID FROM tabAnaliseLabItem WHERE ID = %s FOR UPDATE", (int(item_id),))
+        row = cursor.fetchone()
+        if not row:
+            return False
+        if row.get("ItemAnaliseID") is not None:
+            cursor.execute("INSERT IGNORE INTO tabAnaliseLabItemExcluido (SessaoID, ItemAnaliseID) VALUES (%s, %s)", (row["SessaoID"], row["ItemAnaliseID"]))
+        cursor.execute("DELETE FROM tabAnaliseLabMarca WHERE ItemID = %s", (int(item_id),))
+        cursor.execute("DELETE FROM tabAnaliseLabItem WHERE ID = %s", (int(item_id),))
+        return True
+    results = db.execute_transaction([delete])
+    return bool(results[0])
 
 
 def register_from_library(
@@ -746,6 +763,11 @@ def import_classic_items(sessao_id: int, ano: int, os_id: int) -> int:
     already_ids = {
         int(r["id"]) for r in (already or []) if r.get("id") is not None
     }
+    excluded = db.execute_query(
+        "SELECT ItemAnaliseID AS id FROM tabAnaliseLabItemExcluido WHERE SessaoID = %s",
+        (sid,),
+    )
+    already_ids.update(int(r["id"]) for r in (excluded or []) if r.get("id") is not None)
 
     created = 0
     ordem = _next_ordem(sid)

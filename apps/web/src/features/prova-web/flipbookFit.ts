@@ -43,17 +43,23 @@ export function mergeLoadedWindow(
   const hi = Math.min(total - 1, pageIndex + EAGER_AFTER);
   for (let i = lo; i <= hi; i++) {
     const page = pages[i];
-    if (!page || next[page.page]) continue;
-    next[page.page] = pageUrl(page);
-    changed = true;
+    if (!page || (next[page.page] && !page.visualCrop)) continue;
+    const url = pageUrl(page);
+    if (url !== next[page.page]) {
+      next[page.page] = url;
+      changed = true;
+    }
   }
   for (const page of pages) {
     if (
       (page.role === "cover-front" || page.role === "cover-back") &&
-      !next[page.page]
+      (!next[page.page] || page.visualCrop)
     ) {
-      next[page.page] = pageUrl(page);
-      changed = true;
+      const url = pageUrl(page);
+      if (url !== next[page.page]) {
+        next[page.page] = url;
+        changed = true;
+      }
     }
   }
   return changed ? next : prev;

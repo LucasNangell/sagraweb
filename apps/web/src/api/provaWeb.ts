@@ -411,6 +411,9 @@ export interface ProvaWebPageMeta {
   masterWidthPt?: number | null;
   masterHeightPt?: number | null;
   masterKey?: string | null;
+  /** Região visível em coordenadas normalizadas da imagem mestra. */
+  visualCrop?: [number, number, number, number];
+  preparedKey?: string;
 }
 
 /** Manifest de renderização — comum ao visualizador interno e ao portal do cliente. */

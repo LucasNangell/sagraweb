@@ -216,7 +216,7 @@ export function AnaliseLabItemPanel({
     skipBaselineOnceRef.current = true;
     userEditedRef.current = false;
     htmlInteractiveRef.current = false;
-  }, [item]);
+  }, [item.id, item.idProblemaPadrao]);
 
   const currentSnapshot = useMemo(
     () =>
@@ -452,7 +452,8 @@ export function AnaliseLabItemPanel({
       </div>
 
       <div
-        className="max-h-[40vh] overflow-auto rounded border border-sagra-border"
+        // shrink-0: não ceder altura às providências; acima de metade da coluna, rola por dentro.
+        className="max-h-[50%] shrink-0 overflow-auto rounded border border-sagra-border"
         onFocusCapture={() => {
           htmlInteractiveRef.current = true;
         }}

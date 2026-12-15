@@ -28,17 +28,21 @@ export function AnaliseLabConcluir({
   const [error, setError] = useState<string | null>(null);
   const [portalUrl, setPortalUrl] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!open) return;
+    let active = true;
+    setHtml("");
+    setLoading(true);
     setPortalUrl(null);
     setError(null);
     setConfirmed(false);
     void fetchAnaliseLabRelatorio(ano, osId)
-      .then((r) => setHtml(r.html || ""))
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : "Erro ao carregar relatório."),
-      );
+      .then((r) => { if (active) setHtml(r.html || ""); })
+      .catch((err) => { if (active) setError(err instanceof Error ? err.message : "Erro ao carregar relatório."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [open, ano, osId]);
 
   if (!open) return null;
@@ -59,7 +63,7 @@ export function AnaliseLabConcluir({
           {html ? (
             <AnaliseHtmlViewer html={html} />
           ) : (
-            <p className="p-3 text-xs text-neutral-500">Carregando preview…</p>
+            <p className="p-3 text-xs text-neutral-500">{loading ? "Carregando preview…" : error ? "Não foi possível carregar a prévia." : "Não há problemas para esta versão."}</p>
           )}
         </div>
         {error ? <p className="text-xs text-sagra-danger">{error}</p> : null}
@@ -97,7 +101,7 @@ export function AnaliseLabConcluir({
           {!portalUrl ? (
             <button
               type="button"
-              disabled={busy || (hasClassicAnalise && !confirmed) || !html}
+              disabled={busy || loading || Boolean(error) || (hasClassicAnalise && !confirmed) || !html}
               className="sagra-btn sagra-btn--primary sagra-btn--md"
               onClick={() => {
                 setBusy(true);

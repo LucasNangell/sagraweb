@@ -12,6 +12,7 @@ export function parsePageSpec(spec: string): number[] {
     const part = token.trim();
     if (!part) continue;
     if (part.includes("-")) {
+      if (!/^\d+\s*-\s*\d+$/.test(part)) throw new Error(`Intervalo inválido: ${part}`);
       const [a, b] = part.split("-", 2);
       if (!a?.trim() || !b?.trim()) {
         throw new Error(`Intervalo inválido: ${part}`);
@@ -27,8 +28,10 @@ export function parsePageSpec(spec: string): number[] {
       if (start > end) {
         throw new Error(`Intervalo inválido: ${part}`);
       }
+      if (end - start + 1 > MAX_PAGES_SPEC) throw new Error(`Máximo de ${MAX_PAGES_SPEC} páginas por marca.`);
       for (let n = start; n <= end; n += 1) pages.add(n);
     } else {
+      if (!/^\d+$/.test(part)) throw new Error(`Página inválida: ${part}`);
       const n = Number(part);
       if (!Number.isInteger(n)) {
         throw new Error(`Página inválida: ${part}`);
@@ -38,6 +41,7 @@ export function parsePageSpec(spec: string): number[] {
       }
       pages.add(n);
     }
+    if (pages.size > MAX_PAGES_SPEC) throw new Error(`Máximo de ${MAX_PAGES_SPEC} páginas por marca.`);
   }
   if (!pages.size) {
     throw new Error("Informe as páginas (ex.: 1-15,20,23).");

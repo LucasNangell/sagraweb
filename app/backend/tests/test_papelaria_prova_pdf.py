@@ -1322,3 +1322,22 @@ def test_posicao_absoluta_regiao_informa_ancora_usada():
         assert r1["align_v"] == "base", f"passo {passo}"
         assert r1["area"][3] == pytest.approx(alvo_y1, abs=0.002), f"passo {passo}"
         r0 = r1
+
+
+def test_repeticao_mover_texto_nao_editado_redesenha_na_posicao():
+    """Base da repetição: mover um texto sem editá-lo também vale (antes ficava fixo)."""
+    from services import papelaria_prova_pdf_service as svc
+    from services.papelaria_repeticao_service import campos_editaveis
+
+    base = _pdf_base_repeticao()
+    campos, _ = campos_editaveis(base)
+    for c in campos:
+        c.pop("grupo", None)
+    estilos = {"1:Anexo III": {"x_pt": 100.0, "y_pt": 90.0}}
+    regioes: list[dict] = []
+    saida = svc.renderizar(base, campos, {}, exigir_campos=False, textos={}, estilos=estilos, regioes=regioes)
+    reg = next(r for r in regioes if r["marcador"] == "Anexo III")
+    assert reg["area"][0] * reg["page_w"] == pytest.approx(100.0, abs=0.5)
+    assert reg["area"][1] * reg["page_h"] == pytest.approx(90.0, abs=0.5)
+    linhas = dict(_linhas_com_y(saida))
+    assert linhas["Anexo III"] > 90 and linhas["Gabinete 773"] == pytest.approx(40, abs=0.5)

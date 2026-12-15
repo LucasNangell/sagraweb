@@ -1548,8 +1548,12 @@ def renderizar(
                 and f"{pidx + 1}:{campo['marcador']}" in textos
             }
             for campo, alvo in itens:
+                estilo_item = (estilos or {}).get(f"{pidx + 1}:{campo['marcador']}") or {}
                 if campo.get("somente_se_editado") and not (
                     textos is not None and f"{pidx + 1}:{campo['marcador']}" in textos
+                ) and not any(
+                    # Movido/redimensionado na prévia: redesenha mesmo sem texto editado.
+                    estilo_item.get(k) is not None for k in ("x_pt", "y_pt", "tamanho_pt", "align_h", "align_v")
                 ) and _grupo_efetivo(campo, (estilos or {}).get(f"{pidx + 1}:{campo['marcador']}")) not in grupos_editados:
                     fixos.append((campo, alvo))
                     continue

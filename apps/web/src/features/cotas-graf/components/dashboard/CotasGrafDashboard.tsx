@@ -1,6 +1,7 @@
-import type { ChartConfiguration, TooltipItem } from "chart.js";
+import type { ActiveElement, ChartConfiguration, ChartEvent, TooltipItem } from "chart.js";
 import {
   AlertTriangle,
+  ArrowLeft,
   Gauge,
   History,
   Landmark,
@@ -13,7 +14,7 @@ import {
 import { useMemo, useState, type ReactNode } from "react";
 
 import type { CotasGrafDashboard, CotasGrafDashboardTipo } from "@/api/cotasGraf";
-import { useCotasGrafDashboard } from "@/api/hooks/useCotasGraf";
+import { useCotasGrafDashboard, useCotasGrafOrgaoOps } from "@/api/hooks/useCotasGraf";
 
 import { CHART_COLORS, CotasChart } from "./CotasChart";
 import {
@@ -397,6 +398,109 @@ function useConfigs(data: CotasGrafDashboard | undefined, partidoModo: "total" |
   }, [data, partidoModo]);
 }
 
+/** Gráfico por órgão com drill-down: clicar na barra lista as OPs do órgão (maior cota primeiro). */
+function ConsumoPorOrgao({
+  orgaos,
+  config,
+  semestreId,
+  tipo,
+}: {
+  orgaos: CotasGrafDashboard["por_orgao"];
+  config: ChartConfiguration;
+  semestreId: number;
+  tipo: CotasGrafDashboardTipo;
+}) {
+  const [selecionado, setSelecionado] = useState<number | null>(null);
+  const orgao = selecionado != null ? orgaos[selecionado] : undefined;
+  const opsQuery = useCotasGrafOrgaoOps(
+    orgao ? { semestreId, cod: orgao.cod, nome: orgao.nome_usuario, tipo } : null,
+  );
+  const ops = opsQuery.data ?? [];
+
+  const configClicavel = useMemo<ChartConfiguration>(
+    () => ({
+      ...config,
+      options: {
+        ...config.options,
+        onClick: (_e: ChartEvent, els: ActiveElement[]) => {
+          if (els[0]) setSelecionado(els[0].index);
+        },
+        onHover: (e: ChartEvent, els: ActiveElement[]) => {
+          const alvo = e.native?.target as HTMLElement | undefined;
+          if (alvo) alvo.style.cursor = els.length ? "pointer" : "default";
+        },
+      },
+    }),
+    [config],
+  );
+
+  const configOps = useMemo(
+    () =>
+      barrasHorizontais(
+        ops.map((op) => {
+          const titulo = op.titulo.length > 34 ? `${op.titulo.slice(0, 32)}…` : op.titulo;
+          return titulo ? `${op.nr}/${op.ano} · ${titulo}` : `${op.nr}/${op.ano}`;
+        }),
+        ops.map((op) => op.cota),
+        formatCompacto,
+        (i) => [
+          ops[i]!.titulo,
+          [ops[i]!.produto, formatDataCurta(ops[i]!.data)].filter(Boolean).join(" · "),
+          `Cota: ${formatInteiro(ops[i]!.cota)}`,
+        ].filter(Boolean),
+      ),
+    [ops],
+  );
+
+  if (!orgao) {
+    return (
+      <>
+        <p className="mb-2 text-xs text-neutral-500">Clique em uma barra para ver as OPs do órgão.</p>
+        <CotasChart config={configClicavel} height={Math.max(220, orgaos.length * 26)} ariaLabel="Consumo por órgão" />
+        {/* Alternativa ao clique no canvas para teclado e leitor de tela. */}
+        <ul className="sr-only">
+          {orgaos.map((o, i) => (
+            <li key={`${o.cod ?? ""}-${o.nome_usuario}`}>
+              <button type="button" onClick={() => setSelecionado(i)}>
+                Ver OPs de {o.nome}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => setSelecionado(null)} className="sagra-btn sagra-btn--outline sagra-btn--sm">
+          <ArrowLeft className="size-4" aria-hidden />
+          Voltar
+        </button>
+        <span className="min-w-0 text-sm font-semibold text-neutral-700">
+          {orgao.nome} · {formatInteiro(orgao.consumo)}
+          {opsQuery.isSuccess ? ` · ${ops.length} OP(s)` : ""}
+        </span>
+      </div>
+      {opsQuery.isLoading ? (
+        <div className="flex items-center justify-center gap-2 p-8 text-sm text-neutral-500">
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+          Carregando OPs…
+        </div>
+      ) : opsQuery.isError ? (
+        <p className="p-8 text-center text-sm text-red-600">Não foi possível carregar as OPs do órgão.</p>
+      ) : ops.length ? (
+        <div className="max-h-[420px] overflow-y-auto">
+          <CotasChart config={configOps} height={Math.max(220, ops.length * 26)} ariaLabel={`OPs de ${orgao.nome} por cota`} />
+        </div>
+      ) : (
+        <p className="p-8 text-center text-sm text-neutral-500">Sem OPs no período.</p>
+      )}
+    </>
+  );
+}
+
 export function CotasGrafDashboard() {
   const [semestreId, setSemestreId] = useState<number | undefined>();
   const [compararCom, setCompararCom] = useState<number | undefined>();
@@ -614,7 +718,13 @@ export function CotasGrafDashboard() {
         </Painel>
         <Painel titulo="Consumo por órgão" subtitulo="Órgãos e Mesa (sem limite de cota)">
           {data.por_orgao.length ? (
-            <CotasChart config={configs.orgaos} height={Math.max(220, data.por_orgao.length * 26)} ariaLabel="Consumo por órgão" />
+            <ConsumoPorOrgao
+              key={`${semestre.id}-${data.tipo}`}
+              orgaos={data.por_orgao}
+              config={configs.orgaos}
+              semestreId={semestre.id}
+              tipo={data.tipo}
+            />
           ) : (
             <p className="p-8 text-center text-sm text-neutral-500">Sem consumo de órgãos no período.</p>
           )}

@@ -8,12 +8,14 @@ import {
 import {
   fetchCotasGrafDashboard,
   fetchCotasGrafList,
+  fetchCotasGrafOrgaoOps,
   fetchCotasGrafSolicitantesCotas,
   fetchSolicitanteConsumoHistorico,
   lancarCotasGraf,
 } from "@/api/cotasGraf";
 import type {
   CotasGrafDashboardParams,
+  CotasGrafOrgaoOpsParams,
   CotasGrafSolicitanteClienteKey,
 } from "@/api/cotasGraf";
 import { queryKeys } from "@/api/query-keys";
@@ -67,6 +69,15 @@ export function useLancarCotasGrafMutation() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.cotasGraf.prefix });
     },
+  });
+}
+
+export function useCotasGrafOrgaoOps(params: CotasGrafOrgaoOpsParams | null) {
+  return useQuery({
+    queryKey: queryKeys.cotasGraf.orgaoOps(params),
+    queryFn: () => fetchCotasGrafOrgaoOps(params!),
+    enabled: params != null,
+    staleTime: 5 * 60_000,
   });
 }
 

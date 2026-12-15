@@ -237,7 +237,7 @@ export interface CotasGrafDashboard {
   }[];
   faixas_uso: { faixa: string; deputados: number }[];
   participacao: { categoria: string; consumo: number }[];
-  por_orgao: { nome: string; categoria: string; consumo: number }[];
+  por_orgao: { nome: string; cod: string | null; nome_usuario: string; categoria: string; consumo: number }[];
   por_produto: { produto: string; consumo: number; quantidade: number }[];
   por_partido: CotasGrafDashboardGrupo[];
   por_uf: CotasGrafDashboardGrupo[];
@@ -248,6 +248,29 @@ export interface CotasGrafDashboardParams {
   semestreId?: number;
   compararCom?: number;
   tipo: CotasGrafDashboardTipo;
+}
+
+export interface CotasGrafOrgaoOp {
+  nr: number;
+  ano: number;
+  data: string;
+  titulo: string;
+  produto: string;
+  cota: number;
+}
+
+export interface CotasGrafOrgaoOpsParams {
+  semestreId: number;
+  cod: string | null;
+  nome: string;
+  tipo: CotasGrafDashboardTipo;
+}
+
+export async function fetchCotasGrafOrgaoOps(params: CotasGrafOrgaoOpsParams): Promise<CotasGrafOrgaoOp[]> {
+  const qs = new URLSearchParams({ semestre_id: String(params.semestreId), nome: params.nome, tipo: params.tipo });
+  if (params.cod) qs.set("cod", params.cod);
+  const data = await apiFetch<{ ops: CotasGrafOrgaoOp[] }>(`/cotas-graf/dashboard/orgao-ops?${qs.toString()}`);
+  return data.ops;
 }
 
 export async function fetchCotasGrafDashboard(

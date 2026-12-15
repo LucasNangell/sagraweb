@@ -4,8 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CotasGrafDashboard as Dashboard } from "@/api/cotasGraf";
 
 const useCotasGrafDashboard = vi.fn();
+const useCotasGrafOrgaoOps = vi.fn();
 vi.mock("@/api/hooks/useCotasGraf", () => ({
   useCotasGrafDashboard: (params: unknown) => useCotasGrafDashboard(params),
+  useCotasGrafOrgaoOps: (params: unknown) => useCotasGrafOrgaoOps(params),
 }));
 vi.mock("./CotasChart", () => ({
   CHART_COLORS: { serie1: "", serie2: "", serie3: "", referencia: "", grid: "", ticks: "", texto: "" },
@@ -87,6 +89,29 @@ const data: Dashboard = {
 describe("CotasGrafDashboard", () => {
   beforeEach(() => {
     useCotasGrafDashboard.mockReset();
+    useCotasGrafOrgaoOps.mockReset();
+    useCotasGrafOrgaoOps.mockReturnValue({ data: undefined, isLoading: false, isError: false, isSuccess: false });
+  });
+
+  it("desce do gráfico por órgão para as OPs do órgão e volta", () => {
+    const porOrgao = [{ nome: "Coord. X", cod: "Org-1", nome_usuario: "COORD. X", categoria: "Órgãos", consumo: 5000 }];
+    useCotasGrafDashboard.mockReturnValue({ data: { ...data, por_orgao: porOrgao }, isLoading: false, isError: false, isFetching: false });
+    useCotasGrafOrgaoOps.mockImplementation((params) => ({
+      data: params ? [{ nr: 10, ano: 2026, data: "2026-03-01", titulo: "Livro", produto: "Livro", cota: 5000 }] : undefined,
+      isLoading: false,
+      isError: false,
+      isSuccess: params != null,
+    }));
+    render(<CotasGrafDashboard />);
+
+    expect(screen.getByText("Consumo por órgão", { selector: "[data-testid=chart]" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ver OPs de Coord. X" }));
+    expect(useCotasGrafOrgaoOps).toHaveBeenLastCalledWith({ semestreId: 2, cod: "Org-1", nome: "COORD. X", tipo: "ambos" });
+    expect(screen.getByText("OPs de Coord. X por cota")).toBeInTheDocument();
+    expect(screen.getByText(/1 OP\(s\)/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    expect(screen.getByText("Consumo por órgão", { selector: "[data-testid=chart]" })).toBeInTheDocument();
   });
 
   it("mostra os KPIs com comparação ao semestre anterior", () => {

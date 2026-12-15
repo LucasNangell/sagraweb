@@ -209,3 +209,24 @@ def test_ranking_ordena_pelo_percentual_exibido_e_nao_pela_soma_os_sp():
     ]
     top = _dashboard(clientes=clientes)["top_deputados"]
     assert [d["cod"] for d in top] == ["Dep-B", "Dep-A"]
+
+
+def test_listar_ops_orgao_filtra_semestre_solicitante_e_tipo():
+    from services import cotas_graf_dashboard_service as svc
+
+    linhas = [{"nr": 2039, "ano": 2026, "data": date(2026, 9, 1), "titulo": "Livro", "produto": "Livro", "cota": 1993847}]
+    with patch.object(svc.db, "execute_query", return_value=linhas) as q:
+        ops = svc.listar_ops_orgao(semestre_id=20262, cod="Org-00103", nome="Coord. X", tipo="os")
+    sql, params = q.call_args.args
+    assert params["inicio"] == date(2026, 7, 1) and params["fim"] == date(2027, 1, 1)
+    assert params["cod"] == "Org-00103" and params["nome"] == "Coord. X"
+    assert "p.NroProtocolo < 5000" in sql and sql.rstrip().endswith("p.NroProtocolo DESC")
+    assert "ORDER BY p.CotaRepro DESC" in sql
+    assert ops == [{"nr": 2039, "ano": 2026, "data": "2026-09-01", "titulo": "Livro", "produto": "Livro", "cota": 1993847}]
+    with pytest.raises(ValueError):
+        svc.listar_ops_orgao(semestre_id=20263, cod=None, nome="X")
+
+
+def test_por_orgao_traz_chave_do_drill_down():
+    orgao = next(o for o in _dashboard()["por_orgao"] if o["nome"] == "Coord. X")
+    assert orgao["cod"] == "Org-1" and orgao["nome_usuario"] == "Coord. X"

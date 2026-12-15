@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from database import db
 from services.cliente_cota_service import is_deputado_categoria, resolver_semestre_ativo_id
-from services.cotas_graf_dashboard_service import carregar_dashboard
+from services.cotas_graf_dashboard_service import carregar_dashboard, listar_ops_orgao
 from services.cotas_graf_service import (
     build_cotas_graf_query,
     build_cotas_graf_solicitantes_cotas_query,
@@ -360,6 +360,22 @@ def get_cotas_graf_dashboard(
             status_code=500,
             detail="Erro ao carregar o dashboard de cotas.",
         ) from exc
+
+
+@router.get("/cotas-graf/dashboard/orgao-ops")
+def get_cotas_graf_orgao_ops(
+    semestre_id: int = Query(..., ge=20001, le=99992),
+    nome: str = Query(..., min_length=1, max_length=255),
+    cod: Optional[str] = Query(None, max_length=64),
+    tipo: str = Query("ambos", pattern="^(os|sp|ambos)$"),
+) -> dict[str, Any]:
+    try:
+        return {"ops": listar_ops_orgao(semestre_id=semestre_id, cod=cod, nome=nome, tipo=tipo)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.error("Erro ao listar OPs do órgão: %s", exc)
+        raise HTTPException(status_code=500, detail="Erro ao carregar as OPs do órgão.") from exc
 
 
 @router.post(

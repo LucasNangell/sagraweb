@@ -389,6 +389,9 @@ def montar_dashboard(
             orgaos.append(
                 {
                     "nome": str(row.get("SolicitanteExibicao") or row.get("NomeUsuario") or "").strip(),
+                    # Chave do drill-down (OPs do órgão): mesmo agrupamento de _SQL_CLIENTES.
+                    "cod": row.get("CodUsuarioLink"),
+                    "nome_usuario": row.get("NomeUsuario"),
                     "categoria": rotulo_cat,
                     "consumo": valor,
                 }
@@ -515,6 +518,49 @@ SELECT
   AND {_SEM_EXPR} = %(sem)s
 GROUP BY produto, Tipo
 """
+
+_SQL_ORGAO_OPS = f"""
+SELECT
+    p.NroProtocolo AS nr,
+    p.AnoProtocolo AS ano,
+    DATE(p.DataEntrada) AS data,
+    NULLIF(TRIM(d.Titulo), '') AS titulo,
+    NULLIF(TRIM(d.TipoPublicacaoLink), '') AS produto,
+    p.CotaRepro AS cota
+{_from_validas(_JOIN_DETALHES)}
+  AND p.CodUsuarioLink <=> %(cod)s
+  AND p.NomeUsuario = %(nome)s
+"""
+_FILTRO_TIPO = {"os": " AND p.NroProtocolo < 5000", "sp": " AND p.NroProtocolo >= 5000"}
+
+
+def listar_ops_orgao(*, semestre_id: int, cod: Optional[str], nome: str, tipo: str = "ambos") -> List[Dict[str, Any]]:
+    """OPs do solicitante no semestre (drill-down do gráfico por órgão), da maior cota para a menor."""
+    ano, numero = divmod(semestre_id, 10)
+    if numero not in (1, 2) or ano < 2000:
+        raise ValueError("Semestre inválido.")
+    periodo = {
+        "inicio": date(ano, 1 if numero == 1 else 7, 1),
+        "fim": date(ano, 7, 1) if numero == 1 else date(ano + 1, 1, 1),
+    }
+    sql = (
+        _SQL_ORGAO_OPS
+        + _FILTRO_TIPO.get(tipo, "")
+        + " ORDER BY p.CotaRepro DESC, p.AnoProtocolo DESC, p.NroProtocolo DESC"
+    )
+    rows = db.execute_query(sql, {**periodo, "cod": cod or None, "nome": nome}) or []
+    return [
+        {
+            "nr": _int(r.get("nr")),
+            "ano": _int(r.get("ano")),
+            "data": r["data"].isoformat() if isinstance(r.get("data"), date) else r.get("data"),
+            "titulo": r.get("titulo") or "",
+            "produto": r.get("produto") or "",
+            "cota": _int(r.get("cota")),
+        }
+        for r in rows
+    ]
+
 
 _SQL_DEPUTADOS_CAMARA = """
 SELECT Nome, NomeNormalizado, NomeCivilNormalizado, SiglaPartido, SiglaUf, UrlFoto

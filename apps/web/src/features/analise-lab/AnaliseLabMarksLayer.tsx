@@ -26,6 +26,44 @@ const LABEL = {
 
 const SIDE_EDGES = ["top", "right", "bottom", "left"] as const;
 
+const SELECT_PAD = 5;
+
+type Bounds = { x: number; y: number; w: number; h: number };
+
+/** Caixa da marca em mm; null para marcas presas às bordas (já ocupam a borda inteira). */
+export function markBoundsMm(
+  tipo: string,
+  g: Record<string, unknown>,
+  rotulo?: string | null,
+): Bounds | null {
+  const n = (k: string) => Number(g[k]) || 0;
+  if (tipo === "retangulo" || tipo === "circulo") {
+    return { x: n("xMm"), y: n("yMm"), w: n("wMm"), h: n("hMm") };
+  }
+  if (tipo === "ponto") return { x: n("xMm") - 1.5, y: n("yMm") - 1.5, w: 3, h: 3 };
+  if (tipo === "medida" || tipo === "seta") {
+    const x = Math.min(n("x1Mm"), n("x2Mm"));
+    const y = Math.min(n("y1Mm"), n("y2Mm"));
+    return { x, y, w: Math.abs(n("x2Mm") - n("x1Mm")), h: Math.abs(n("y2Mm") - n("y1Mm")) };
+  }
+  if (tipo === "texto") {
+    // shortcut: largura estimada pelo nº de caracteres; trocar por getBBox se precisar de precisão.
+    const hMm = (n("tamanhoPt") || 12) * 0.353;
+    const label = String(g["texto"] || rotulo || "");
+    return { x: n("xMm"), y: n("yMm") - hMm, w: Math.max(4, label.length * hMm * 0.55), h: hMm * 1.2 };
+  }
+  if (tipo === "livre" && Array.isArray(g["points"])) {
+    const pts = g["points"] as number[][];
+    if (!pts.length) return null;
+    const xs = pts.map((p) => Number(p[0]) || 0);
+    const ys = pts.map((p) => Number(p[1]) || 0);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+  }
+  return null;
+}
+
 interface AnaliseLabMarksLayerProps {
   marks: AnaliseLabMark[];
   pageNumber: number;
@@ -206,6 +244,15 @@ export function AnaliseLabMarksLayer({
 
   if (!visible.length) return null;
 
+  const selectedMark = visible.find((m) => m.id === selectedMarkId);
+  const selectedBox = selectedMark
+    ? markBoundsMm(
+        selectedMark.tipo,
+        resolveMarkGeometry(selectedMark, pageNumber, pageWidthMm, cropFrame),
+        selectedMark.rotulo,
+      )
+    : null;
+
   return (
     <svg
       className="pointer-events-none absolute overflow-visible"
@@ -222,6 +269,19 @@ export function AnaliseLabMarksLayer({
       }`}
       aria-hidden
     >
+      {selectedBox ? (
+        <rect
+          x={selectedBox.x * sx - SELECT_PAD}
+          y={selectedBox.y * sy - SELECT_PAD}
+          width={selectedBox.w * sx + SELECT_PAD * 2}
+          height={selectedBox.h * sy + SELECT_PAD * 2}
+          fill="none"
+          stroke="#ffffff"
+          strokeWidth={1.5}
+          strokeDasharray="5 3"
+          rx={2}
+        />
+      ) : null}
       {visible.map((mark) => {
         const color = stroke(mark.cor);
         const selected = selectedMarkId === mark.id;

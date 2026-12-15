@@ -29,6 +29,7 @@ const VARIANT_STYLES: Record<
 
 export function AppToastHost() {
   const items = useToastStore((s) => s.items);
+  const dismiss = useToastStore((s) => s.dismiss);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -78,6 +79,19 @@ export function AppToastHost() {
             <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
               {item.message}
             </span>
+            {item.action ? (
+              <button
+                type="button"
+                className="pointer-events-auto shrink-0 rounded-[6px] px-2 py-1 text-[13px] font-semibold underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2"
+                style={{ color: style.accent }}
+                onClick={() => {
+                  item.action?.onClick();
+                  dismiss(item.id);
+                }}
+              >
+                {item.action.label}
+              </button>
+            ) : null}
           </div>
         );
       })}

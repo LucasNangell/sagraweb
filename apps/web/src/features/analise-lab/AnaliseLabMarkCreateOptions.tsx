@@ -27,6 +27,19 @@ const btnActive =
   `${btnBase} border-primary-green bg-primary-green/10 text-primary-green`;
 const btnPrimary =
   "sagra-btn sagra-btn--secondary sagra-btn--md";
+/** Uma linha dizendo como desenhar com cada ferramenta. */
+export const TOOL_HINTS: Partial<Record<AnaliseLabTool, string>> = {
+  faixa: "Defina a borda e as medidas e clique em Inserir, ou arraste na régua.",
+  sangria: "Escolha a borda; em uma borda só, clique no início e no fim do trecho.",
+  retangulo: "Clique em dois cantos opostos.",
+  circulo: "Clique em dois cantos opostos da área do círculo.",
+  seta: "Clique no início e depois onde fica a ponta.",
+  ponto: "Clique onde quer marcar.",
+  medida: "Clique nos dois pontos a medir.",
+  texto: "Clique onde quer o texto, digite e tecle Enter.",
+  livre: "Segure e arraste para desenhar.",
+};
+
 const divider = "mx-0.5 hidden h-6 w-px shrink-0 bg-sagra-border sm:block";
 
 export interface AnaliseLabMarkCreateOptionsProps {
@@ -125,6 +138,12 @@ export function AnaliseLabMarkCreateOptions({
 
   return (
     <div className={className}>
+      {TOOL_HINTS[tool] ? (
+        <p className="w-full text-xs text-neutral-600">
+          {TOOL_HINTS[tool]}{" "}
+          <span className="text-neutral-400">Esc cancela.</span>
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-1">
         {tool === "faixa" && (
           <>

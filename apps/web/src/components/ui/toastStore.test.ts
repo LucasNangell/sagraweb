@@ -21,4 +21,18 @@ describe("toastStore", () => {
     vi.advanceTimersByTime(1);
     expect(useToastStore.getState().items).toHaveLength(0);
   });
+
+  it("toast com ação (Desfazer) guarda a ação e fica 10s", () => {
+    vi.useFakeTimers();
+    const onClick = vi.fn();
+    toast.success("Marca excluída", { label: "Desfazer", onClick });
+    const item = useToastStore.getState().items[0];
+    expect(item?.action?.label).toBe("Desfazer");
+    item?.action?.onClick();
+    expect(onClick).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(9999);
+    expect(useToastStore.getState().items).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(useToastStore.getState().items).toHaveLength(0);
+  });
 });

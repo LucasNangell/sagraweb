@@ -200,6 +200,13 @@ export function AnaliseLabInspectorPage({
     setMeasureDraft(null);
   }, [measureMode, page.page]);
 
+  // Trocar de ferramenta (ou Esc) descarta o desenho começado.
+  useEffect(() => {
+    setDraft(null);
+    setTextDraft(null);
+    setFreePoints(null);
+  }, [tool]);
+
   useEffect(() => {
     if (measureMode !== "ruler" || !measureDraft) return;
     const syncConstrain = (e: KeyboardEvent) => {
@@ -313,6 +320,18 @@ export function AnaliseLabInspectorPage({
     };
   };
 
+  const markAt = (xMm: number, yMm: number): number | null =>
+    hitTestMarkAt({
+      marks,
+      pageNumber: page.page,
+      pageWidthMm: showOriginal && cropFrame ? cropSize.widthMm : widthMm,
+      pageHeightMm: showOriginal && cropFrame ? cropSize.heightMm : heightMm,
+      xMm: xMm - (showOriginal && cropFrame ? cropFrame.originLeftMm : 0),
+      yMm: yMm - (showOriginal && cropFrame ? cropFrame.originTopMm : 0),
+      tolMm: 6 / Math.max(sx, 1e-6),
+      cropFrame,
+    });
+
   const handleClick = (e: React.MouseEvent) => {
     if (!interactive || rulerDrag || guideDrag || freePoints) return;
     if (pagePickActive) {
@@ -351,17 +370,7 @@ export function AnaliseLabInspectorPage({
     if (tool === "select") {
       const pt = toMm(e.clientX, e.clientY);
       if (!pt || !onSelectMark) return;
-      const tolMm = 6 / Math.max(sx, 1e-6);
-      const hit = hitTestMarkAt({
-        marks,
-        pageNumber: page.page,
-        pageWidthMm: showOriginal && cropFrame ? cropSize.widthMm : widthMm,
-        pageHeightMm: showOriginal && cropFrame ? cropSize.heightMm : heightMm,
-        xMm: pt.xMm - (showOriginal && cropFrame ? cropFrame.originLeftMm : 0),
-        yMm: pt.yMm - (showOriginal && cropFrame ? cropFrame.originTopMm : 0),
-        tolMm,
-        cropFrame,
-      });
+      const hit = markAt(pt.xMm, pt.yMm);
       if (hit != null) {
         onSelectMark(hit);
         onSelectGuides?.([]);
@@ -709,6 +718,17 @@ export function AnaliseLabInspectorPage({
         })()
       : null;
 
+  const hoverOnMark =
+    interactive && tool === "select" && hoverMm && onSelectMark
+      ? markAt(hoverMm.x, hoverMm.y) != null
+      : false;
+  const pageCursor =
+    pagePickActive || hoverOnMark
+      ? " cursor-pointer"
+      : interactive && tool !== "select" && measureMode === "off"
+        ? " cursor-crosshair"
+        : "";
+
   const ringClass = pagePickActive
     ? pagePicked
       ? "ring-2 ring-sky-500"
@@ -721,9 +741,7 @@ export function AnaliseLabInspectorPage({
 
   return (
     <div
-      className={`relative bg-white shadow ${ringClass}${
-        pagePickActive ? " cursor-pointer" : ""
-      }`}
+      className={`relative bg-white shadow ${ringClass}${pageCursor}`}
       style={{
         width: displayW,
         height: displayH,

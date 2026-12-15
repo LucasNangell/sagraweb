@@ -20,10 +20,20 @@ import { parsePageSpec, validatePageSpec } from "./analiseLabPageSpec";
 const inputClass =
   "h-7 rounded border border-sagra-border bg-white px-1.5 text-xs";
 
+export type MarkSaveState = "idle" | "saving" | "saved" | "error";
+
+const SAVE_LABEL: Record<MarkSaveState, string> = {
+  idle: "",
+  saving: "Salvando…",
+  saved: "Salvo",
+  error: "Não salvo",
+};
+
 interface AnaliseLabMarkCompactEditorProps {
   mark: AnaliseLabMark;
   allPagesSpec: string;
   busy?: boolean;
+  saveState?: MarkSaveState;
   onSave: (payload: UpdateAnaliseLabMarkPayload) => void;
   onDelete: () => void;
 }
@@ -110,6 +120,7 @@ export function AnaliseLabMarkCompactEditor({
   mark,
   allPagesSpec,
   busy = false,
+  saveState = "idle",
   onSave,
   onDelete,
 }: AnaliseLabMarkCompactEditorProps) {
@@ -131,10 +142,17 @@ export function AnaliseLabMarkCompactEditor({
     ...mark.geometria,
   });
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushRef = useRef<(() => void) | null>(null);
   const skipFirst = useRef(true);
   const userChanged = useRef(false);
 
+  const lastMarkIdRef = useRef(mark.id);
+
   useEffect(() => {
+    // Resposta de um salvamento chegando enquanto há edição pendente da mesma marca:
+    // não sobrescreve o que a pessoa continua digitando.
+    if (timerRef.current && lastMarkIdRef.current === mark.id) return;
+    lastMarkIdRef.current = mark.id;
     const spec =
       mark.paginas?.trim() ||
       (mark.pagina > 0 ? String(mark.pagina) : String(mark.paginaOrigem || 1));
@@ -192,7 +210,11 @@ export function AnaliseLabMarkCompactEditor({
     });
     if (!payload) return;
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => onSave(payload), 300);
+    flushRef.current = () => onSave(payload);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      flushRef.current?.();
+    }, 300);
   };
 
   useEffect(() => {
@@ -206,7 +228,11 @@ export function AnaliseLabMarkCompactEditor({
 
   useEffect(
     () => () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
+      // Fechou o editor (Esc, outra marca, outro problema): grava a edição pendente.
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        flushRef.current?.();
+      }
     },
     [],
   );
@@ -224,10 +250,16 @@ export function AnaliseLabMarkCompactEditor({
         <span className="text-xs font-semibold text-neutral-700">
           Editar · {labelTipo(mark.tipo)}
         </span>
+        <span
+          role="status"
+          className={`ml-auto text-[11px] ${saveState === "error" ? "text-sagra-danger" : "text-neutral-500"}`}
+        >
+          {SAVE_LABEL[saveState]}
+        </span>
         <button
           type="button"
           disabled={busy}
-          title="Excluir marca"
+          title="Excluir marca (Delete)"
           aria-label="Excluir marca"
           className="inline-flex size-7 items-center justify-center rounded text-sagra-danger hover:bg-red-50 disabled:opacity-50"
           onClick={onDelete}

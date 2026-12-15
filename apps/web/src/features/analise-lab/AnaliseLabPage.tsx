@@ -55,6 +55,7 @@ import {
   type UpdateAnaliseLabMarkPayload,
 } from "@/api/analiseLab";
 import { queryKeys } from "@/api/query-keys";
+import { toast } from "@/components/ui/toastStore";
 import type {
   CropSidesMm,
   ProvaWebCapaCrop,
@@ -85,6 +86,9 @@ import { AnaliseLabLibrary } from "./AnaliseLabLibrary";
 import { AnaliseLabMarkCreateOptions } from "./AnaliseLabMarkCreateOptions";
 import { AnaliseLabMarksLayer } from "./AnaliseLabMarksLayer";
 import type { AnaliseLabTool } from "./AnaliseLabMarkTools";
+import { labelTipo } from "./analiseLabLabels";
+import type { MarkSaveState } from "./AnaliseLabMarkCompactEditor";
+import { isTypingTarget, nudgeMarkGeometry } from "./analiseLabMarkNudge";
 import {
   labItemsToClientItems,
   loadLabClientPreviewState,
@@ -138,6 +142,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [optimisticGenerating, setOptimisticGenerating] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+  const [markSaveState, setMarkSaveState] = useState<MarkSaveState>("idle");
   const [actionError, setActionError] = useState<string | null>(null);
   const [tab, setTab] = useState<LabTab>("inspecao");
   const [cropOpen, setCropOpen] = useState(false);
@@ -426,6 +431,8 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   ]);
 
   const marks = localMarks ?? info?.marks ?? [];
+  const marksRef = useRef(marks);
+  marksRef.current = marks;
   const itens = localItens ?? info?.itens ?? [];
   const sessionCropVersao = session?.cropVersao ?? 1;
   const staleMarksCount = marks.filter(
@@ -933,6 +940,8 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       });
       setLocalMarks((prev) => [...(prev ?? []), res.mark]);
       setSelectedMarkId(res.mark.id);
+      // Como no Figma/Acrobat: após desenhar, a marca nova já fica editável.
+      setTool("select");
       invalidate();
     } catch (err) {
       setActionError(
@@ -943,16 +952,56 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     }
   };
 
-  const handleUpdateMark = async (payload: UpdateAnaliseLabMarkPayload) => {
-    if (selectedMarkId == null) return;
+  // Autosave em segundo plano: sem actionBusy, para não desativar campos durante a digitação.
+  // O id vem de quem agendou o salvamento, então trocar de marca no meio não grava na marca errada.
+  const handleUpdateMark = async (
+    markId: number,
+    payload: UpdateAnaliseLabMarkPayload,
+  ) => {
+    setMarkSaveState("saving");
+    setActionError(null);
+    try {
+      const res = await updateAnaliseLabMark(ano, osId, markId, payload);
+      const nextMarks = marksRef.current.map((m) =>
+        m.id === markId ? res.mark : m,
+      );
+      setLocalMarks(nextMarks);
+      if (res.mark.itemId) {
+        await syncItemPagesFromMarks(
+          res.mark.itemId,
+          nextMarks.filter((m) => m.itemId === res.mark.itemId),
+        );
+      }
+      setMarkSaveState("saved");
+      invalidate();
+    } catch (err) {
+      setMarkSaveState("error");
+      setActionError(
+        err instanceof Error ? err.message : "Erro ao atualizar marca.",
+      );
+    }
+  };
+
+  /** Desfazer exclusão: recria a marca com os mesmos dados (ganha id novo). */
+  const restoreMark = async (mark: AnaliseLabMark) => {
     setActionBusy(true);
     setActionError(null);
     try {
-      const res = await updateAnaliseLabMark(ano, osId, selectedMarkId, payload);
-      const nextMarks = (localMarks ?? marks).map((m) =>
-        m.id === selectedMarkId ? res.mark : m,
-      );
+      const res = await createAnaliseLabMark(ano, osId, {
+        pagina: mark.pagina,
+        paginas: mark.paginas ?? null,
+        tipo: mark.tipo as "offset_corte",
+        geometria: mark.geometria,
+        rotulo: mark.rotulo ?? null,
+        cor: mark.cor as AnaliseLabMarkCor,
+        espelhar: Boolean(mark.espelhar),
+        pagina_origem: mark.paginaOrigem ?? Math.max(1, mark.pagina),
+        item_id: mark.itemId ?? null,
+      });
+      const nextMarks = [...marksRef.current, res.mark];
       setLocalMarks(nextMarks);
+      setSelectedMarkId(res.mark.id);
+      setTool("select");
       if (res.mark.itemId) {
         await syncItemPagesFromMarks(
           res.mark.itemId,
@@ -962,7 +1011,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       invalidate();
     } catch (err) {
       setActionError(
-        err instanceof Error ? err.message : "Erro ao atualizar marca.",
+        err instanceof Error ? err.message : "Erro ao restaurar a marca.",
       );
     } finally {
       setActionBusy(false);
@@ -974,7 +1023,13 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     try {
       const removed = marks.find((m) => m.id === id);
       await deleteAnaliseLabMark(ano, osId, id);
-      const nextMarks = (localMarks ?? marks).filter((m) => m.id !== id);
+      if (removed) {
+        toast.success(`Marca excluída · ${labelTipo(removed.tipo)}`, {
+          label: "Desfazer",
+          onClick: () => void restoreMark(removed),
+        });
+      }
+      const nextMarks = marksRef.current.filter((m) => m.id !== id);
       setLocalMarks(nextMarks);
       if (selectedMarkId === id) setSelectedMarkId(null);
       if (removed?.itemId) {
@@ -992,6 +1047,59 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       setActionBusy(false);
     }
   };
+
+  const nudgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Atalhos das marcas: Delete/Backspace exclui (com Desfazer), Esc solta a seleção
+  // ou cancela a ferramenta, setas movem 0,5 mm (Shift: 5 mm).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isTypingTarget(e.target)) return;
+      if (e.key === "Escape") {
+        if (tool !== "select") {
+          setTool("select");
+          e.preventDefault();
+        } else if (selectedMarkId != null) {
+          setSelectedMarkId(null);
+          e.preventDefault();
+        }
+        return;
+      }
+      if (!selectedMark || selectedItemReadOnly || actionBusy) return;
+      if (!inspectMarks.some((m) => m.id === selectedMark.id)) return;
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        void handleDeleteMark(selectedMark.id);
+        return;
+      }
+      const step = e.shiftKey ? 5 : 0.5;
+      const delta =
+        e.key === "ArrowLeft" ? [-step, 0]
+        : e.key === "ArrowRight" ? [step, 0]
+        : e.key === "ArrowUp" ? [0, -step]
+        : e.key === "ArrowDown" ? [0, step]
+        : null;
+      if (!delta) return;
+      const geometria = nudgeMarkGeometry(selectedMark, delta[0]!, delta[1]!);
+      if (!geometria) return;
+      // Com marca selecionada, setas movem a marca em vez de trocar de página.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const id = selectedMark.id;
+      // Move na tela na hora; grava uma vez quando as setas param.
+      setLocalMarks(marksRef.current.map((m) => (m.id === id ? { ...m, geometria } : m)));
+      if (nudgeTimerRef.current) clearTimeout(nudgeTimerRef.current);
+      nudgeTimerRef.current = setTimeout(() => {
+        const latest = marksRef.current.find((m) => m.id === id);
+        if (latest) void handleUpdateMark(id, { geometria: latest.geometria });
+      }, 400);
+    };
+    // Captura: roda antes dos atalhos do inspetor (setas = trocar de página).
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
 
   const handleDeleteItem = async (id: number) => {
     setActionBusy(true);
@@ -2006,7 +2114,8 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                         markToolsSlot={markCreateSlot}
                         selectedMark={selectedMark}
                         markAllPagesSpec={markAllPagesSpec}
-                        onUpdateMark={(p) => void handleUpdateMark(p)}
+                        onUpdateMark={(id, p) => void handleUpdateMark(id, p)}
+                        markSaveState={markSaveState}
                         onDeleteSelectedMark={() => {
                           if (selectedMark)
                             void handleDeleteMark(selectedMark.id);
@@ -2032,7 +2141,8 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                         markToolsSlot={markCreateSlot}
                         selectedMark={selectedMark}
                         markAllPagesSpec={markAllPagesSpec}
-                        onUpdateMark={(p) => void handleUpdateMark(p)}
+                        onUpdateMark={(id, p) => void handleUpdateMark(id, p)}
+                        markSaveState={markSaveState}
                         onDeleteSelectedMark={() => {
                           if (selectedMark)
                             void handleDeleteMark(selectedMark.id);

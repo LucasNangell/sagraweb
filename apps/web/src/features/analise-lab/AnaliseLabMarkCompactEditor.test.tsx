@@ -22,3 +22,26 @@ it("troca a cor pelo seletor de amostras e grava o nome da cor", async () => {
   fireEvent.click(screen.getByRole("radio", { name: "Magenta" }));
   await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ cor: "purple" })));
 });
+
+it("mostra o estado do salvamento e não apaga o que está sendo digitado quando a resposta chega", async () => {
+  const onSave = vi.fn();
+  const mark: AnaliseLabMark = { id: 3, sessaoId: 1, tipo: "ponto", pagina: 1, paginas: "1", paginaOrigem: 1, geometria: { xMm: 1, yMm: 1 }, cor: "red", rotulo: "A", espelhar: false };
+  const { rerender } = render(<AnaliseLabMarkCompactEditor mark={mark} allPagesSpec="1-4" saveState="saving" onSave={onSave} onDelete={() => {}} />);
+  expect(screen.getByRole("status")).toHaveTextContent("Salvando…");
+  const input = screen.getByPlaceholderText("Opcional");
+  fireEvent.change(input, { target: { value: "AB" } });
+  // Resposta de um salvamento anterior chega enquanto "AB" ainda não foi gravado.
+  rerender(<AnaliseLabMarkCompactEditor mark={{ ...mark, rotulo: "A" }} allPagesSpec="1-4" saveState="saved" onSave={onSave} onDelete={() => {}} />);
+  expect(input).toHaveValue("AB");
+  expect(screen.getByRole("status")).toHaveTextContent("Salvo");
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ rotulo: "AB" })));
+});
+
+it("grava a edição pendente ao fechar o editor", () => {
+  const onSave = vi.fn();
+  const mark: AnaliseLabMark = { id: 4, sessaoId: 1, tipo: "ponto", pagina: 1, paginas: "1", paginaOrigem: 1, geometria: { xMm: 1, yMm: 1 }, cor: "red", espelhar: false };
+  const { unmount } = render(<AnaliseLabMarkCompactEditor mark={mark} allPagesSpec="1-4" onSave={onSave} onDelete={() => {}} />);
+  fireEvent.change(screen.getByPlaceholderText("Opcional"), { target: { value: "Fim" } });
+  unmount();
+  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ rotulo: "Fim" }));
+});

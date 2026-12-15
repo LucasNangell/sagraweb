@@ -11,7 +11,10 @@ import type {
 } from "@/api/analiseLab";
 import { ANALISE_LAB_PROBLEMA_TIPOS } from "@/api/analiseLab";
 import { AnaliseHtmlEditor } from "@/features/analise/components/AnaliseHtmlEditor";
-import { AnaliseLabMarkCompactEditor } from "./AnaliseLabMarkCompactEditor";
+import {
+  AnaliseLabMarkCompactEditor,
+  type MarkSaveState,
+} from "./AnaliseLabMarkCompactEditor";
 import {
   buildItemPanelDirtySnapshot,
   confirmDiscardUnsavedChanges,
@@ -80,7 +83,8 @@ interface AnaliseLabItemPanelProps {
   /** Editor compacto da marca selecionada (abaixo da paleta). */
   selectedMark?: AnaliseLabMark | null;
   markAllPagesSpec?: string;
-  onUpdateMark?: (payload: UpdateAnaliseLabMarkPayload) => void;
+  onUpdateMark?: (markId: number, payload: UpdateAnaliseLabMarkPayload) => void;
+  markSaveState?: MarkSaveState;
   onDeleteSelectedMark?: () => void;
 }
 
@@ -160,6 +164,7 @@ export function AnaliseLabItemPanel({
   selectedMark = null,
   markAllPagesSpec = "",
   onUpdateMark,
+  markSaveState = "idle",
   onDeleteSelectedMark,
 }: AnaliseLabItemPanelProps) {
   const isRegister = mode === "register";
@@ -497,7 +502,8 @@ export function AnaliseLabItemPanel({
               mark={selectedMark}
               allPagesSpec={markAllPagesSpec}
               busy={busy}
-              onSave={onUpdateMark}
+              saveState={markSaveState}
+              onSave={(payload) => onUpdateMark(selectedMark.id, payload)}
               onDelete={onDeleteSelectedMark}
             />
           ) : null}

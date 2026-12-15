@@ -1,5 +1,4 @@
 import { apiUrl } from "@/lib/api";
-import type { ProvaPdfPrevia } from "@/api/papelariaProvaPdf";
 import type { ProvaWebManifestBase } from "@/api/provaWeb";
 import type { PapelariaComposicao, PapelariaField } from "@/features/papelaria/types";
 
@@ -90,22 +89,6 @@ export function proofPdfUrl(
   return apiUrl(`/client/proof/${ano}/${osId}/pdf?${params}`);
 }
 
-export function proofPreviewBaseUrl(
-  ano: number,
-  osId: number,
-  token: string,
-  faceId: string,
-  versao?: string,
-): string {
-  const params = new URLSearchParams({ token });
-  if (versao?.trim()) {
-    params.set("v", versao.trim());
-  }
-  return apiUrl(
-    `/client/proof/${ano}/${osId}/preview-base/${encodeURIComponent(faceId)}?${params}`,
-  );
-}
-
 export async function fetchProofPortalData(
   ano: number,
   osId: number,
@@ -122,28 +105,6 @@ export async function fetchProofPreviewPages(
 ): Promise<ProofPreviewPagesData> {
   const params = new URLSearchParams({ token });
   return proofApiFetch(`/client/proof/${ano}/${osId}/preview-pages?${params}`);
-}
-
-/** Prévia PDF ao vivo no portal (token) — mesma renderização da Papelaria. */
-export function previaPdfPortal(
-  ano: number,
-  osId: number,
-  token: string,
-): (
-  _modeloId: number,
-  dados: Record<string, string>,
-  signal?: AbortSignal,
-  _composicao?: PapelariaComposicao | null,
-) => Promise<ProvaPdfPrevia> {
-  return (_modeloId, dados, signal) => {
-    const params = new URLSearchParams({ token });
-    return proofApiFetch(`/client/proof/${ano}/${osId}/previa-pdf?${params}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dados }),
-      signal,
-    });
-  };
 }
 
 export async function fetchProofPessoaNome(
@@ -214,7 +175,6 @@ export async function respondProof(body: {
   observacao?: string;
   nome_cliente: string;
   ponto: string;
-  alteracoes_campos?: Record<string, string>;
 }): Promise<{ status: string; aprovado: boolean }> {
   return proofApiFetch("/client/proof/respond", {
     method: "POST",

@@ -843,120 +843,6 @@ def serve_proof_flipbook_asset(
     )
 
 
-@router.get("/client/proof/{ano}/{os_id}/preview-base/{face_id}")
-def serve_proof_preview_base(
-    ano: int,
-    os_id: int,
-    face_id: str,
-    token: str = Query(...),
-):
-    """Imagem base da prévia ao vivo — escopo do token de prova (sem sessão interna)."""
-    proof = _validate_proof_token(os_id, ano, token)
-    from services.proof_papelaria_service import build_portal_papelaria_edit_payload
-    from services import papelaria_live_preview_service as preview_svc
-    from services.papelaria_models_service import get_modelo_by_id
-
-    edit = build_portal_papelaria_edit_payload(proof, ano, os_id)
-    if not edit or not edit.get("modelo_id"):
-        raise HTTPException(status_code=404, detail="Prévia não disponível para esta prova.")
-
-    modelo = get_modelo_by_id(int(edit["modelo_id"]))
-    if not modelo:
-        raise HTTPException(status_code=404, detail="Modelo não encontrado.")
-
-    preview_config = None
-    raw = modelo.get("preview_config_json")
-    if raw:
-        preview_config = preview_svc.parse_preview_config_json(raw)
-
-    try:
-        path = preview_svc.resolve_face_base_image_path(
-            int(edit["modelo_id"]),
-            face_id,
-            preview_config=preview_config,
-        )
-        ext = path.lower().rsplit(".", 1)[-1]
-        media = "image/png" if ext == "png" else "image/jpeg"
-        return FileResponse(
-            path=path,
-            media_type=media,
-            headers={"Cache-Control": "private, no-store"},
-        )
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from e
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-
-
-class ProofPortalPreviaPdfPayload(BaseModel):
-    """Valores do formulário para a prévia PDF ao vivo no portal (token)."""
-
-    # Aceita número/bool do job (ex.: prova_numero) e normaliza para string.
-    dados: dict[str, Any] = Field(default_factory=dict)
-
-
-@router.post("/client/proof/{ano}/{os_id}/previa-pdf")
-def previa_pdf_portal(
-    ano: int,
-    os_id: int,
-    payload: ProofPortalPreviaPdfPayload,
-    token: str = Query(...),
-):
-    """
-    Prévia PDF ao vivo no portal de aprovação: mesma renderização da Papelaria
-    (fontes embutidas, frente/verso, regiões editáveis). Escopo do token.
-    """
-    proof = _validate_proof_token(os_id, ano, token)
-    from services.proof_papelaria_service import build_portal_papelaria_edit_payload
-    from services import papelaria_prova_pdf_service as svc
-    from services import papelaria_models_service as models_svc
-    from services.papelaria_jobs_service import get_job
-    from services.papelaria_faces_service import composicao_do_job
-
-    edit = build_portal_papelaria_edit_payload(proof, ano, os_id)
-    if not edit or not edit.get("tem_prova_pdf") or not edit.get("modelo_id"):
-        raise HTTPException(
-            status_code=404,
-            detail="Prévia PDF não disponível para esta prova.",
-        )
-    modelo_id = int(edit["modelo_id"])
-    modelo = models_svc.get_modelo_by_id(modelo_id)
-    if not modelo:
-        raise HTTPException(status_code=404, detail="Modelo não encontrado.")
-
-    # Composição só a do job (cliente não escolhe outro frente/verso).
-    job = get_job(int(edit["job_id"])) if edit.get("job_id") else None
-    composicao = composicao_do_job(job) if job else edit.get("composicao")
-
-    dados: dict[str, Any] = {}
-    for k, v in (payload.dados or {}).items():
-        if str(k).startswith("__") and k not in (
-            "__redes",
-            "__redes_estilo",
-            svc.TEXTOS_DADOS_KEY,
-        ):
-            continue
-        if v is None:
-            continue
-        dados[str(k)] = v if isinstance(v, str) else str(v)
-    try:
-        return svc.previa_png(
-            modelo_id,
-            dados,
-            modelo=modelo,
-            composicao=composicao,
-        )
-    except svc.ProvaPdfError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:
-        logger.exception(
-            "Erro na prévia PDF do portal OS %s/%s: %s", os_id, ano, e
-        )
-        raise HTTPException(
-            status_code=500, detail="Erro ao gerar a prévia do modelo."
-        ) from e
-
-
 class ProofResponseRequest(BaseModel):
 
     token: str = Field(..., min_length=10)
@@ -1012,8 +898,6 @@ def _register_proof_andamento(
     ponto_cliente: str,
 
     client_ip: str,
-    papelaria_alteracao: bool = False,
-    descricao_alteracao: str | None = None,
     before_insert: Callable[[Any], None] | None = None,
 ) -> dict:
 
@@ -1031,10 +915,6 @@ def _register_proof_andamento(
     situacao = "Saída p/"
     if aprovado:
         obs = f"Prova v{versao} aprovada pelo cliente ({ident_cliente})"
-    elif papelaria_alteracao:
-        ver = str(versao or "1").strip() or "1"
-        # Pedido detalhado: o texto correto de cada campo (formulário e prévia).
-        obs = preserve_line_breaks(descricao_alteracao.strip()) if descricao_alteracao else f"Alterar Prova {ver}"
     else:
         obs_cliente = preserve_line_breaks(observacao.strip())
         obs = (
@@ -1209,55 +1089,19 @@ def respond_proof(req: ProofResponseRequest, request: Request):
 
 
 
-    alteracoes_campos: dict[str, str] | None = None
-    papelaria_alteracao = False
+    # Na Papelaria o cliente só descreve as alterações; quem edita a prova é a gráfica.
+    if req.alteracoes_campos:
+        raise HTTPException(
+            status_code=400,
+            detail="Descreva as alterações desejadas; a edição da prova é feita pela gráfica.",
+        )
+    if not req.aprovado and not (req.observacao or "").strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Observações são obrigatórias ao solicitar alterações.",
+        )
     alteracoes_json: str | None = None
     job_id_papelaria: int | None = None
-
-    if not req.aprovado:
-        from services.proof_papelaria_service import build_portal_papelaria_edit_payload
-
-        papelaria_edit = build_portal_papelaria_edit_payload(proof, req.ano, req.os_id)
-        if papelaria_edit and req.alteracoes_campos:
-            import json
-            from services.papelaria_jobs_service import _sanitize_dados
-
-            try:
-                alteracoes_campos = _sanitize_dados(req.alteracoes_campos)
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            papelaria_alteracao = True
-            job_id_papelaria = papelaria_edit.get("job_id")
-            alteracoes_json = json.dumps(
-                {
-                    "campos": alteracoes_campos,
-                    "observacao_cliente": (req.observacao or "").strip(),
-                    "versao": versao,
-                    "modelo_id": papelaria_edit.get("modelo_id"),
-                    "job_id": job_id_papelaria,
-                },
-                ensure_ascii=False,
-            )
-        elif not (req.observacao or "").strip():
-            raise HTTPException(
-                status_code=400,
-                detail="Observações são obrigatórias ao solicitar alterações.",
-            )
-
-    descricao_alteracao: str | None = None
-    if papelaria_alteracao and alteracoes_campos:
-        try:
-            from services.proof_papelaria_service import texto_andamento_alteracao
-
-            descricao_alteracao = texto_andamento_alteracao(
-                versao=versao,
-                alteracoes_campos=alteracoes_campos,
-                job_id=job_id_papelaria,
-                modelo_id=papelaria_edit.get("modelo_id"),
-                observacao=(req.observacao or "").strip(),
-            )
-        except Exception as exc:  # noqa: BLE001 — sem detalhe, fica «Alterar Prova N»
-            logger.warning("Descrição da alteração %s/%s indisponível: %s", req.os_id, req.ano, exc)
 
     before_insert = None
     observacao = (req.observacao or "").strip() or None
@@ -1301,8 +1145,6 @@ def respond_proof(req: ProofResponseRequest, request: Request):
             nome_cliente=req.nome_cliente.strip(),
             ponto_cliente=req.ponto.strip(),
             client_ip=client_ip,
-            papelaria_alteracao=papelaria_alteracao,
-            descricao_alteracao=descricao_alteracao,
             before_insert=before_insert,
         )
     except proof_integrity.IntegrityError as exc:

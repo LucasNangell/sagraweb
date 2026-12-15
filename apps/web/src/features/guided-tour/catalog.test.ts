@@ -24,7 +24,7 @@ describe("guided-tour catalog", () => {
     expect(tour?.steps.at(-1)?.id).toBe("resposta");
     expect(tour?.steps.some((s) => s.id === "editable-fields")).toBe(false);
     const alteracoes = getTour(PORTAL_APROVACAO_ALTERACOES_TOUR_ID);
-    expect(alteracoes?.steps.some((s) => s.id === "editable-fields")).toBe(true);
+    expect(alteracoes?.steps.some((s) => s.id === "editable-fields")).toBe(false);
     expect(
       TOUR_CATALOG.some((item) => item.id === PORTAL_APROVACAO_ALTERACOES_TOUR_ID),
     ).toBe(false);

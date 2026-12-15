@@ -6,11 +6,9 @@ import {
   PORTAL_APROVACAO_TOUR_ID,
 } from "../tourSeen";
 import {
-  hasProofEditableFields,
   shouldCompletePortalChoice,
   shouldSkipAlteracoesFollowUp,
   shouldSkipAlteracoesTextoStep,
-  shouldSkipEditableFieldsStep,
   waitUntilPortalAlteracoes,
 } from "./portalAprovacao";
 
@@ -50,37 +48,18 @@ describe("portalAprovacao waitUntil / shouldSkip", () => {
   it("só tem os passos de alterações no segundo tour", () => {
     const tour = getTour(PORTAL_APROVACAO_ALTERACOES_TOUR_ID);
     expect(tour?.steps.map((s) => s.id)).toEqual([
-      "editable-fields",
       "alteracoes-texto",
       "example-file",
       "fim",
     ]);
   });
 
-  it("pula campos editáveis quando a prova não tem campos", () => {
+  it("mostra o passo de texto no modo de alterações", () => {
     document.body.innerHTML = `
-      <div
-        data-tour="portal-proof-page"
-        data-tour-alteracoes="true"
-        data-tour-editable-fields="false"
-      ></div>
+      <div data-tour="portal-proof-page" data-tour-alteracoes="true"></div>
     `;
-    expect(hasProofEditableFields()).toBe(false);
     expect(shouldSkipAlteracoesFollowUp()).toBe(false);
-    expect(shouldSkipEditableFieldsStep()).toBe(true);
     expect(shouldSkipAlteracoesTextoStep()).toBe(false);
-  });
-
-  it("pula o passo de texto quando há campos editáveis", () => {
-    document.body.innerHTML = `
-      <div
-        data-tour="portal-proof-page"
-        data-tour-alteracoes="true"
-        data-tour-editable-fields="true"
-      ></div>
-    `;
-    expect(shouldSkipEditableFieldsStep()).toBe(false);
-    expect(shouldSkipAlteracoesTextoStep()).toBe(true);
   });
 
   it("completeWhen no Aprovar e waitUntil nas alterações", () => {

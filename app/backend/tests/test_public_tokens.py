@@ -86,6 +86,35 @@ class TestProofPortalToken:
         assert exc.value.status_code == 400
         assert "Observações" in exc.value.detail
 
+    def test_respond_recusa_campos_editados_pelo_cliente(self, monkeypatch):
+        """Na Papelaria o cliente só descreve; campos editados no portal são recusados."""
+        from routers.proof_portal_routes import ProofResponseRequest, respond_proof
+
+        row = {"ID": 1, "Versao": "1", "ArquivoProva": None, "Aprovado": None, "DataExpiracao": None}
+        monkeypatch.setattr(
+            "routers.proof_portal_routes.db.execute_query",
+            lambda *_a, **_k: [row],
+        )
+        req = ProofResponseRequest(
+            token="valid-token-1234567890",
+            os_id=6000,
+            ano=2026,
+            aprovado=False,
+            observacao="Trocar o telefone",
+            nome_cliente="Cliente Teste",
+            ponto="918713",
+            alteracoes_campos={"nome_deputado": "Outro Nome"},
+        )
+
+        class DummyRequest:
+            headers = {}
+            client = type("C", (), {"host": "127.0.0.1"})()
+
+        with pytest.raises(HTTPException) as exc:
+            respond_proof(req, DummyRequest())
+        assert exc.value.status_code == 400
+        assert "gráfica" in exc.value.detail
+
 
 class TestProofAndamentoRegistration:
     def _mock_transaction(self, monkeypatch, *, offset=False):
@@ -251,50 +280,6 @@ class TestProofAndamentoRegistration:
         assert insert[3] == "Saída p/"
         assert insert[4] == "SEFOC"
         assert insert[7] == "12.345"
-
-    def test_reject_papelaria_registers_alterar_prova(self, monkeypatch):
-        from routers.proof_portal_routes import _register_proof_andamento
-
-        captured = self._mock_transaction(monkeypatch)
-        result = _register_proof_andamento(
-            os_id=5001,
-            ano=2025,
-            versao="3",
-            aprovado=False,
-            observacao="",
-            nome_cliente="Cliente Papelaria",
-            ponto_cliente="918713",
-            client_ip="127.0.0.1",
-            papelaria_alteracao=True,
-        )
-
-        assert result["situacao"] == "Saída p/"
-        assert "Alterar Prova 3" in result["obs"]
-        insert = captured["insert"]
-        assert insert[3] == "Saída p/"
-        assert insert[4] == "SEFOC"
-
-    def test_reject_papelaria_registers_descricao_detalhada(self, monkeypatch):
-        from routers.proof_portal_routes import _register_proof_andamento
-
-        captured = self._mock_transaction(monkeypatch)
-        descricao = 'Alterar Prova 3\nCampos alterados pelo cliente:\n- Nome: de "Ana" para "Ana Maria"'
-        result = _register_proof_andamento(
-            os_id=5001,
-            ano=2025,
-            versao="3",
-            aprovado=False,
-            observacao="",
-            nome_cliente="Cliente Papelaria",
-            ponto_cliente="918713",
-            client_ip="127.0.0.1",
-            papelaria_alteracao=True,
-            descricao_alteracao=descricao,
-        )
-
-        assert "Alterar Prova 3" in result["obs"]
-        assert '- Nome: de "Ana" para "Ana Maria"' in result["obs"]
-        assert '- Nome: de "Ana" para "Ana Maria"' in captured["insert"][6]
 
 
 class TestOsArquivosToken:

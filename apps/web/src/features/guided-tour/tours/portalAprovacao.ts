@@ -17,10 +17,6 @@ export function isProofApproveModalOpen(): boolean {
   return readProofPageAttr("data-tour-approve-modal") === "true";
 }
 
-export function hasProofEditableFields(): boolean {
-  return readProofPageAttr("data-tour-editable-fields") === "true";
-}
-
 export function waitUntilPortalAlteracoes(): boolean {
   return isProofAlteracoesMode();
 }
@@ -33,12 +29,8 @@ export function shouldSkipAlteracoesFollowUp(): boolean {
   return !isProofAlteracoesMode();
 }
 
-export function shouldSkipEditableFieldsStep(): boolean {
-  return shouldSkipAlteracoesFollowUp() || !hasProofEditableFields();
-}
-
 export function shouldSkipAlteracoesTextoStep(): boolean {
-  return shouldSkipAlteracoesFollowUp() || hasProofEditableFields();
+  return shouldSkipAlteracoesFollowUp();
 }
 
 export const portalAprovacaoTour: GuidedTour = {
@@ -123,16 +115,6 @@ export const portalAprovacaoAlteracoesTour: GuidedTour = {
   id: PORTAL_APROVACAO_ALTERACOES_TOUR_ID,
   title: PORTAL_APROVACAO_ALTERACOES_TOUR_TITLE,
   steps: [
-    {
-      id: "editable-fields",
-      title: "Campos editáveis da prova",
-      body: "Altere os dados diretamente nos campos da prévia. A visualização atualiza na hora. O que não estiver nos campos pode ser descrito no campo à esquerda.",
-      target: "proof-editable-fields",
-      placement: "left",
-      advance: "next",
-      skipIfMissingTarget: true,
-      shouldSkip: shouldSkipEditableFieldsStep,
-    },
     {
       id: "alteracoes-texto",
       title: "Descreva as alterações",

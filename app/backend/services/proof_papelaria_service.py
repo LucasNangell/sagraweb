@@ -487,25 +487,3 @@ def descrever_alteracao_cliente(
         texto = texto[: _OBS_ANDAMENTO_MAX - 60].rstrip() + "\n… (lista completa na página Papelaria)"
     return texto
 
-
-def texto_andamento_alteracao(
-    *,
-    versao: str,
-    alteracoes_campos: dict[str, Any],
-    job_id: Any,
-    modelo_id: Any,
-    observacao: str = "",
-) -> str:
-    """Compara o pedido com a prova recusada e descreve para o andamento."""
-    from services.papelaria_models_service import _dados_do_job, resumir_rodada_cliente
-
-    job = _dados_do_job(job_id)
-    dados = job.get("dados") if job and isinstance(job.get("dados"), dict) else {}
-    job_dados = {str(k): str(v) for k, v in (dados or {}).items()}
-    resumo = resumir_rodada_cliente(alteracoes_campos or {}, job_dados, modelo_id)
-    return descrever_alteracao_cliente(
-        versao=versao,
-        resumo=resumo,
-        observacao=observacao,
-        rotulos=_rotulos_dos_campos(modelo_id),
-    )

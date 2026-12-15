@@ -258,3 +258,13 @@ def test_listar_ops_rejeita_parametros_invalidos(kwargs):
 def test_por_orgao_traz_chave_do_drill_down():
     orgao = next(o for o in _dashboard()["por_orgao"] if o["nome"] == "Coord. X")
     assert orgao["cod"] == "Org-1" and orgao["nome_usuario"] == "Coord. X"
+
+
+def test_comparacao_padrao_e_o_mesmo_semestre_da_legislatura_anterior():
+    semestres = semestres_calendario(date(2026, 12, 11))
+    d = _dashboard(semestres=semestres, hoje=date(2026, 12, 11))
+    assert d["semestre"]["rotulo"] == "2026/2"
+    assert d["comparado"]["rotulo"] == "2022/2"
+    # Escolha explícita continua valendo.
+    d = _dashboard(semestres=semestres, hoje=date(2026, 12, 11), comparar_com=20261)
+    assert d["comparado"]["rotulo"] == "2026/1"

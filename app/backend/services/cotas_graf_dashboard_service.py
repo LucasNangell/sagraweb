@@ -261,8 +261,11 @@ def montar_dashboard(
     sem = infos[semestre_id]
 
     if comparar_com not in infos or comparar_com == semestre_id:
+        # Padrão: mesmo semestre da legislatura anterior (4 anos antes); sem ele, o semestre anterior.
+        legislatura_anterior = [s for s in ordem if (s["ano"], s["numero"]) == (sem["ano"] - 4, sem["numero"])]
         anteriores = [s for s in ordem if (s["ano"], s["numero"]) < (sem["ano"], sem["numero"])]
-        comparar_com = anteriores[-1]["id"] if anteriores else None
+        padrao = legislatura_anterior or anteriores
+        comparar_com = padrao[-1]["id"] if padrao else None
     comparado = infos.get(comparar_com) if comparar_com else None
 
     total_deputados = len(deputados_camara) or TOTAL_DEPUTADOS_PADRAO

@@ -351,7 +351,7 @@ export function AnaliseLabItemPanel({
   ) : null;
 
   return (
-    <aside className="flex w-[420px] max-w-[38vw] shrink-0 flex-col gap-2 overflow-y-auto border-r border-sagra-border bg-white p-3 text-sm">
+    <aside className="flex w-[360px] shrink-0 xl:w-[380px] 2xl:w-[460px] flex-col gap-2 overflow-y-auto border-r border-sagra-border bg-white p-3 text-sm">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-xs font-semibold uppercase text-neutral-600">
           {isRegister ? "Novo problema" : "Problema"}
@@ -459,7 +459,7 @@ export function AnaliseLabItemPanel({
 
       <div
         // shrink-0: não ceder altura às providências; acima de metade da coluna, rola por dentro.
-        className="max-h-[50%] shrink-0 overflow-auto rounded border border-sagra-border"
+        className="min-h-32 max-h-[50%] shrink-0 overflow-auto rounded border border-sagra-border"
         onFocusCapture={() => {
           htmlInteractiveRef.current = true;
         }}

@@ -109,13 +109,18 @@ Rodapé fixo com «Excluir» separado à esquerda; «X» para fechar o painel; �
 8. **F11:** área de status única com botão de fechar.
 9. **F13, F14, F15:** paleta de marcas em grade, rótulo «Páginas desta marca» e limpezas pequenas.
 
-### Fase 2 — Layout por faixas de desktop (≈ 2–3 dias)
-10. **F1:** larguras por faixa (`lg:w-[360px] xl:w-[400px] 2xl:w-[460px]` no painel; o mesmo na barra lateral e no portal do cliente) no lugar dos valores fixos, e `min-w-[1024px]` na raiz.
-11. **F1:** barra lateral recolhível (faixa de ícones), com recolhimento automático quando o painel do problema abre abaixo de 1536 px e sobreposição em `lg`.
-12. **F2:** cabeçalho com título truncado e menu «⋯» em `lg`.
-13. **F10:** biblioteca recolhível na barra lateral.
-14. **F5:** editor de descrição com altura mínima e recolhível.
-15. Barra de ferramentas do visualizador com o popover «Exibição» em `lg`.
+### Fase 2 — Layout por faixas de desktop ✅ feita em 15/12/2026
+10. **F1:** larguras por faixa no lugar dos valores fixos: painel 360/380/460 px, portal do cliente 340/380/420 px, barra lateral 280 px (`xl`) e 320 px (`2xl`). A raiz tem `min-w-[1024px]` dentro de um invólucro com rolagem horizontal própria, porque `html, body, #root` têm `overflow: hidden` no app todo.
+11. **F1:** barra lateral recolhível, com a escolha guardada no navegador. Abaixo de 1280 px vira faixa de 48 px e abre por cima do documento; fecha com Esc, com clique fora ou ao escolher um item, e não abre durante a seleção de páginas. *Mudança:* sem recolhimento automático ao abrir o problema, porque a lista sumiria justamente quando o usuário quer trocar de problema. O painel de 380 px em `xl` já deixa o visualizador com 620 px a 1280×720.
+12. **F2:** título truncado, com o texto completo na dica. *Mudança:* sem menu «⋯»; abaixo de 1280 px, «Trocar arquivo» fica só com o ícone.
+13. **F10:** biblioteca recolhível na barra lateral, com a escolha guardada.
+14. **F5:** descrição com altura mínima de 128 px e até 50 % da coluna. *Mudança:* não ficou recolhível, para cumprir o pedido de sempre mostrar o texto.
+15. Barra do visualizador com *container queries* sobre a largura da própria coluna, não da janela:
+    - Abaixo de 1024 px de coluna, grade, guias e offset vão para o popover «Exibição»; os controles da guia selecionada ficam na barra.
+    - Os rótulos Área/Dimensões/Recortar origem aparecem a partir de 896 px de coluna.
+    - O tamanho da página aparece a partir de 1152 px de coluna; abaixo disso vai para a dica de «Pág.».
+    - Medido em 1 linha nos 5 tamanhos, com o painel aberto.
+    - Exceção conhecida: com grade **e** offset ligados ao mesmo tempo, perto de 1024 px de coluna, a barra quebra em 2 linhas.
 
 ### Fase 3 — Verificação
 16. Capturas de tela da aba Inspeção (painel do problema aberto + ferramenta de marca ativa) e da aba Folhear em 1024×768, 1280×720, 1366×768, 1440×900 e 1920×1080.

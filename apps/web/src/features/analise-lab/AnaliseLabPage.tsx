@@ -6,6 +6,9 @@ import {
 import {
   BookOpen,
   CheckCircle2,
+  FileSymlink,
+  PanelLeftClose,
+  PanelLeftOpen,
   FlaskConical,
   Loader2,
   RefreshCw,
@@ -107,6 +110,8 @@ import {
 import { isLabVersionReadOnly, itemsForCurrentLabVersion } from "./analiseLabItemsTree";
 import { AnaliseHtmlViewer } from "@/features/analise/components/AnaliseHtmlViewer";
 import { pageNumberToIndex } from "./analiseLabPageSync";
+import { useMatchMedia } from "@/hooks/useMatchMedia";
+
 import { AnaliseLabReplicateDialog } from "./AnaliseLabReplicateDialog";
 import { AnaliseLabSourcePicker } from "./AnaliseLabSourcePicker";
 import {
@@ -178,6 +183,32 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     { key: string; label: string; count: number }[]
   >([]);
   const [dismissedNotice, setDismissedNotice] = useState<string | null>(null);
+  // Barra lateral: fixa a partir de 1280 px (recolhível); abaixo disso, faixa de ícones + sobreposição.
+  const isXl = useMatchMedia("(min-width: 1280px)");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1",
+  );
+  const [sidebarOverlayOpen, setSidebarOverlayOpen] = useState(false);
+  const [libraryCollapsed, setLibraryCollapsed] = useState(
+    () => localStorage.getItem(LIBRARY_COLLAPSED_KEY) === "1",
+  );
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed ? "1" : "0");
+  }, [sidebarCollapsed]);
+  useEffect(() => {
+    localStorage.setItem(LIBRARY_COLLAPSED_KEY, libraryCollapsed ? "1" : "0");
+  }, [libraryCollapsed]);
+  useEffect(() => {
+    if (isXl) setSidebarOverlayOpen(false);
+  }, [isXl]);
+  useEffect(() => {
+    if (!sidebarOverlayOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSidebarOverlayOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sidebarOverlayOpen]);
   const answerCapaMiolo = (key: string, wants: boolean) => {
     setCapaMioloChoiceByVersion((prev) => ({ ...prev, [key]: wants }));
     setCapaMioloPending((prev) => prev.filter((p) => p.key !== key));
@@ -1187,7 +1218,10 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     modo: session?.modo || "capa_miolo",
     sessionFontes: session?.fontes ?? null,
     selectedId: selectedItemId,
-    onSelect: selectItem,
+    onSelect: (id: number) => {
+      setSidebarOverlayOpen(false);
+      selectItem(id);
+    },
     onDelete: (id: number) => void handleDeleteItem(id),
     onMoveComponent: (itemId: number, componente: string) =>
       void handleMoveItemComponent(itemId, componente),
@@ -1497,6 +1531,73 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
           .join(" ")
       : "";
 
+  const sidebarDocked = isXl && !sidebarCollapsed;
+  // Sobreposição nunca cobre o documento durante a seleção de páginas.
+  const sidebarFloating = !isXl && sidebarOverlayOpen && !pagePickTarget;
+  const closeSidebar = () => {
+    if (isXl) setSidebarCollapsed(true);
+    else setSidebarOverlayOpen(false);
+  };
+  const sidebarAside = (
+    <aside className="flex w-[320px] shrink-0 flex-col border-r border-sagra-border bg-white xl:w-[280px] 2xl:w-[320px]">
+      <div
+        className={
+          libraryCollapsed
+            ? "shrink-0 border-b border-sagra-border p-2"
+            : "flex min-h-0 flex-1 flex-col overflow-hidden border-b border-sagra-border p-2"
+        }
+      >
+        <AnaliseLabLibrary
+          busy={actionBusy}
+          onRegister={(p) => {
+            setSidebarOverlayOpen(false);
+            openLibraryDraft(p);
+          }}
+          collapsed={libraryCollapsed}
+          onToggleCollapsed={() => setLibraryCollapsed((v) => !v)}
+          headerAction={
+            <button
+              type="button"
+              title="Recolher painel"
+              aria-label="Recolher painel da biblioteca e dos problemas"
+              onClick={closeSidebar}
+              className="inline-flex size-7 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800"
+            >
+              <PanelLeftClose className="size-4" aria-hidden />
+            </button>
+          }
+        />
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="shrink-0 border-b border-sagra-border px-2 py-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-600">
+          Problemas registrados
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2">
+          <AnaliseLabItemList {...itemListProps} />
+        </div>
+      </div>
+    </aside>
+  );
+  const sidebarRail = (
+    <div className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-sagra-border bg-white py-2">
+      <button
+        type="button"
+        title="Mostrar biblioteca e problemas"
+        aria-label="Mostrar biblioteca e problemas"
+        aria-expanded={sidebarFloating}
+        onClick={() =>
+          isXl ? setSidebarCollapsed(false) : setSidebarOverlayOpen(true)
+        }
+        className="inline-flex size-8 items-center justify-center rounded text-neutral-600 hover:bg-neutral-100"
+      >
+        <PanelLeftOpen className="size-4" aria-hidden />
+      </button>
+      <span className="rotate-180 text-xs font-semibold uppercase tracking-wide text-neutral-500 [writing-mode:vertical-rl]">
+        Problemas ({itens.length})
+      </span>
+    </div>
+  );
+
   const markCreateSlot =
     tool !== "select" ? (
       <AnaliseLabMarkCreateOptions
@@ -1506,7 +1607,9 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     ) : null;
 
   return (
-    <div className="flex h-dvh max-h-dvh flex-col overflow-hidden bg-sagra-bg text-sagra-text">
+    // A raiz do app tem overflow:hidden; a rolagem horizontal abaixo de 1024 px fica aqui.
+    <div className="h-dvh overflow-x-auto overflow-y-hidden">
+    <div className="flex h-full min-w-[1024px] flex-col overflow-hidden bg-sagra-bg text-sagra-text">
       {pendingRegister && !draftLibraryItem ? (
         <div role="status" className="flex flex-wrap items-center gap-2 bg-amber-100 p-2 text-sm text-amber-950">
           <span>Há um registro cuja resposta não foi confirmada.</span>
@@ -1544,7 +1647,10 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         />
         <FlaskConical className="hidden size-5 shrink-0 text-primary-green sm:block" aria-hidden />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-sm font-semibold tracking-wide sm:text-base">
+          <h1
+            className="truncate text-sm font-semibold tracking-wide sm:text-base"
+            title={`Análise Lab — OS ${osId}/${ano}${session?.versaoLabel ? ` · ${session.versaoLabel}` : ""}`}
+          >
             Análise Lab — OS {osId}/{ano}
             {session?.versaoLabel ? ` · ${session.versaoLabel}` : ""}
             {renderInFlight ? (
@@ -1554,7 +1660,10 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
             ) : null}
           </h1>
           {info && (info.titulo || info.produto) ? (
-            <p className="truncate text-xs text-white/70">
+            <p
+              className="truncate text-xs text-white/70"
+              title={[info.titulo, info.produto].filter(Boolean).join(" · ")}
+            >
               {[info.titulo, info.produto].filter(Boolean).join(" · ")}
             </p>
           ) : null}
@@ -1622,9 +1731,13 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                 panelDirtyRef.current = false;
                 setPickerOpen(true);
               }}
-              className="rounded-md border border-white/30 px-2 py-1.5 text-sm hover:bg-white/10 disabled:opacity-50"
+              title="Trocar arquivo"
+              aria-label="Trocar arquivo"
+              className="inline-flex items-center rounded-md border border-white/30 px-2 py-1.5 text-sm hover:bg-white/10 disabled:opacity-50"
             >
-              Trocar arquivo
+              <FileSymlink className="size-4 xl:mr-1" aria-hidden />
+              {/* Abaixo de 1280 px fica só o ícone, para o título ter espaço. */}
+              <span className="hidden xl:inline">Trocar arquivo</span>
             </button>
           </div>
         ) : null}
@@ -1839,27 +1952,22 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
             ) : null}
 
             {!renderError && manifestQuery.data && pages.length > 0 ? (
-              <div className="flex min-h-0 flex-1 overflow-hidden">
+              <div className="relative flex min-h-0 flex-1 overflow-hidden">
                 {tab === "inspecao" ? (
                   <>
-                    <aside className="flex w-[332px] shrink-0 flex-col border-r border-sagra-border bg-white">
-                      <div className="flex min-h-0 flex-1 flex-col border-b border-sagra-border p-2">
-                        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                          <AnaliseLabLibrary
-                            busy={actionBusy}
-                            onRegister={openLibraryDraft}
-                          />
+                    {sidebarDocked ? sidebarAside : sidebarRail}
+                    {sidebarFloating ? (
+                      <>
+                        <div
+                          className="absolute inset-0 z-40 bg-black/20"
+                          aria-hidden
+                          onClick={() => setSidebarOverlayOpen(false)}
+                        />
+                        <div className="absolute inset-y-0 left-0 z-50 flex shadow-xl">
+                          {sidebarAside}
                         </div>
-                      </div>
-                      <div className="flex min-h-0 flex-1 flex-col">
-                        <div className="shrink-0 border-b border-sagra-border px-2 py-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-600">
-                          Problemas registrados
-                        </div>
-                        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2">
-                          <AnaliseLabItemList {...itemListProps} />
-                        </div>
-                      </div>
-                    </aside>
+                      </>
+                    ) : null}
 
                     {draftLibraryItem ? (
                       <AnaliseLabItemPanel
@@ -2304,6 +2412,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         hasClassicAnalise={false}
       />
     </div>
+    </div>
   );
 }
 
@@ -2311,6 +2420,9 @@ const headerTabActive =
   "rounded px-2.5 py-1 text-sm font-semibold bg-white text-secondary-blue shadow-sm";
 const headerTabIdle =
   "rounded px-2.5 py-1 text-sm text-white/85 hover:bg-white/10 hover:text-white";
+
+const SIDEBAR_COLLAPSED_KEY = "analiseLab.sidebarCollapsed";
+const LIBRARY_COLLAPSED_KEY = "analiseLab.libraryCollapsed";
 
 function Centered({ children }: { children: ReactNode }) {
   return (

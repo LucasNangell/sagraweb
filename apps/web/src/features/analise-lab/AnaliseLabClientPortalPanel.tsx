@@ -152,7 +152,7 @@ export function AnaliseLabClientPortalPanel({
   };
 
   return (
-    <aside className="relative flex w-[380px] max-w-[42vw] shrink-0 flex-col overflow-hidden border-r border-sagra-border bg-slate-50">
+    <aside className="relative flex w-[340px] shrink-0 xl:w-[380px] 2xl:w-[420px] flex-col overflow-hidden border-r border-sagra-border bg-slate-50">
       <div className="flex shrink-0 items-center gap-1.5 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900">
         <Eye className="size-3.5 shrink-0" aria-hidden />
         <span>{previewBanner}</span>

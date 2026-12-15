@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   BetweenHorizontalStart,
+  ChevronDown,
   Columns2,
   Crop,
   Grid3X3,
@@ -8,6 +9,7 @@ import {
   MoveDiagonal,
   Ruler,
   Scissors,
+  SlidersHorizontal,
   Square,
   Trash2,
   ZoomIn,
@@ -137,11 +139,140 @@ export function AnaliseLabToolbar({
     if (mode !== "off") onToolChange("select");
   };
 
+  // Ajustes de exibição: na barra quando a coluna é larga; no popover «Exibição» quando é estreita.
+  const viewSettings = (
+    <>
+              <button
+                type="button"
+                onClick={() => onPrefsChange({ ...prefs, grid: !prefs.grid })}
+                className={prefs.grid ? btnActive : btnIdle}
+                title="Linhas de grade"
+                aria-label="Linhas de grade"
+                aria-pressed={prefs.grid}
+              >
+                <Grid3X3 className="size-3.5" aria-hidden />
+              </button>
+              {prefs.grid ? (
+                <>
+                  <label className="flex items-center gap-1 text-xs text-neutral-600">
+                    mm
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={prefs.gridStepMm}
+                      onChange={(e) =>
+                        onPrefsChange({
+                          ...prefs,
+                          gridStepMm: Number(e.target.value) || 10,
+                        })
+                      }
+                      className={`${inputClass} w-12`}
+                    />
+                  </label>
+                  <input
+                    type="color"
+                    value={prefs.gridColor}
+                    onChange={(e) =>
+                      onPrefsChange({ ...prefs, gridColor: e.target.value })
+                    }
+                    className={colorInputClass}
+                    title="Cor da grade"
+                    aria-label="Cor da grade"
+                  />
+                </>
+              ) : null}
+              <button
+                type="button"
+                onClick={() =>
+                  onPrefsChange({ ...prefs, guides: !prefs.guides })
+                }
+                className={prefs.guides ? btnActive : btnIdle}
+                title="Linhas guia"
+                aria-label="Linhas guia"
+                aria-pressed={prefs.guides}
+              >
+                Guia
+              </button>
+              {prefs.guides ? (
+                <>
+                  <input
+                    type="color"
+                    value={prefs.guideColor}
+                    onChange={(e) =>
+                      onPrefsChange({ ...prefs, guideColor: e.target.value })
+                    }
+                    className={colorInputClass}
+                    title="Cor das novas guias"
+                    aria-label="Cor das novas guias"
+                  />
+                </>
+              ) : null}
+              <button
+                type="button"
+                disabled={!hasGuides}
+                onClick={() =>
+                  onPrefsChange({ ...prefs, guidesX: [], guidesY: [] })
+                }
+                className={`${btnIdle} disabled:opacity-40`}
+                title="Limpar guias"
+              >
+                Limpar
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onPrefsChange({ ...prefs, offset: !prefs.offset })
+                }
+                className={prefs.offset ? btnActive : btnIdle}
+                title="Offset de corte (auxiliar)"
+                aria-label="Offset de corte"
+                aria-pressed={prefs.offset}
+              >
+                <BetweenHorizontalStart className="size-3.5" aria-hidden />
+              </button>
+              {prefs.offset ? (
+                <>
+                  <label className="flex items-center gap-1 text-xs text-neutral-600">
+                    mm
+                    <input
+                      type="number"
+                      min={0.5}
+                      max={100}
+                      step={0.5}
+                      value={prefs.offsetMm}
+                      onChange={(e) =>
+                        onPrefsChange({
+                          ...prefs,
+                          offsetMm: Number(e.target.value) || 7,
+                        })
+                      }
+                      className={`${inputClass} w-12`}
+                    />
+                  </label>
+                  <input
+                    type="color"
+                    value={prefs.offsetColor}
+                    onChange={(e) =>
+                      onPrefsChange({ ...prefs, offsetColor: e.target.value })
+                    }
+                    className={colorInputClass}
+                    title="Cor do offset"
+                    aria-label="Cor do offset"
+                  />
+                </>
+              ) : null}
+    </>
+  );
+
   return (
-    <div className="shrink-0">
+    <div className="@container shrink-0">
       <div className="flex flex-wrap items-center gap-1.5 border-b border-sagra-border bg-white px-2 py-1.5">
         <div className="flex flex-wrap items-center gap-1">
-          <span className="tabular-nums text-xs text-neutral-700">
+          <span
+            className="tabular-nums text-xs text-neutral-700"
+            title={sizeLabel ? `Formato da página: ${sizeLabel}` : undefined}
+          >
             Pág. {activePage}/{pageCount}
           </span>
           <button
@@ -217,7 +348,7 @@ export function AnaliseLabToolbar({
             aria-pressed={prefs.pageImageMode === "original"}
           >
             <Crop className="size-3.5" aria-hidden />
-            <span className="ml-1 hidden sm:inline">
+            <span className="ml-1 hidden @[56rem]:inline">
               {prefs.pageImageMode === "original" ? "Original" : "Recortada"}
             </span>
           </button>
@@ -243,70 +374,16 @@ export function AnaliseLabToolbar({
               >
                 <Ruler className="size-3.5" aria-hidden />
               </button>
-              <button
-                type="button"
-                onClick={() => onPrefsChange({ ...prefs, grid: !prefs.grid })}
-                className={prefs.grid ? btnActive : btnIdle}
-                title="Linhas de grade"
-                aria-label="Linhas de grade"
-                aria-pressed={prefs.grid}
-              >
-                <Grid3X3 className="size-3.5" aria-hidden />
-              </button>
-              {prefs.grid ? (
-                <>
-                  <label className="flex items-center gap-1 text-xs text-neutral-600">
-                    mm
-                    <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={prefs.gridStepMm}
-                      onChange={(e) =>
-                        onPrefsChange({
-                          ...prefs,
-                          gridStepMm: Number(e.target.value) || 10,
-                        })
-                      }
-                      className={`${inputClass} w-12`}
-                    />
-                  </label>
-                  <input
-                    type="color"
-                    value={prefs.gridColor}
-                    onChange={(e) =>
-                      onPrefsChange({ ...prefs, gridColor: e.target.value })
-                    }
-                    className={colorInputClass}
-                    title="Cor da grade"
-                    aria-label="Cor da grade"
-                  />
-                </>
-              ) : null}
-              <button
-                type="button"
-                onClick={() =>
-                  onPrefsChange({ ...prefs, guides: !prefs.guides })
-                }
-                className={prefs.guides ? btnActive : btnIdle}
-                title="Linhas guia"
-                aria-label="Linhas guia"
-                aria-pressed={prefs.guides}
-              >
-                Guia
-              </button>
+              <div className="hidden items-center gap-1 @[64rem]:flex">
+                {viewSettings}
+              </div>
+              <div className="@[64rem]:hidden">
+                <ViewSettingsPopover active={prefs.grid || prefs.guides || prefs.offset}>
+                  {viewSettings}
+                </ViewSettingsPopover>
+              </div>
               {prefs.guides ? (
                 <>
-                  <input
-                    type="color"
-                    value={prefs.guideColor}
-                    onChange={(e) =>
-                      onPrefsChange({ ...prefs, guideColor: e.target.value })
-                    }
-                    className={colorInputClass}
-                    title="Cor das novas guias"
-                    aria-label="Cor das novas guias"
-                  />
                   {singleSelection && selectedGuideColor != null ? (
                     <input
                       type="color"
@@ -356,17 +433,6 @@ export function AnaliseLabToolbar({
                   <Trash2 className="size-3.5" aria-hidden />
                 </button>
               ) : null}
-              <button
-                type="button"
-                disabled={!hasGuides}
-                onClick={() =>
-                  onPrefsChange({ ...prefs, guidesX: [], guidesY: [] })
-                }
-                className={`${btnIdle} disabled:opacity-40`}
-                title="Limpar guias"
-              >
-                Limpar
-              </button>
               {guideDistanceLabel ? (
                 <span className="rounded bg-sky-50 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-sky-800">
                   {guideDistanceLabel}
@@ -386,7 +452,7 @@ export function AnaliseLabToolbar({
                 aria-pressed={measureMode === "area"}
               >
                 <Square className="size-3.5" aria-hidden />
-                <span className="ml-1 hidden sm:inline">Área</span>
+                <span className="ml-1 hidden @[56rem]:inline">Área</span>
               </button>
               <button
                 type="button"
@@ -399,7 +465,7 @@ export function AnaliseLabToolbar({
                 aria-pressed={measureMode === "ruler"}
               >
                 <MoveDiagonal className="size-3.5" aria-hidden />
-                <span className="ml-1 hidden sm:inline">Dimensões</span>
+                <span className="ml-1 hidden @[56rem]:inline">Dimensões</span>
               </button>
 
               <button
@@ -415,64 +481,73 @@ export function AnaliseLabToolbar({
                 aria-pressed={cropActive}
               >
                 <Scissors className="size-3.5" aria-hidden />
-                <span className="ml-1 hidden sm:inline">Recortar origem</span>
+                <span className="ml-1 hidden @[56rem]:inline">Recortar origem</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() =>
-                  onPrefsChange({ ...prefs, offset: !prefs.offset })
-                }
-                className={prefs.offset ? btnActive : btnIdle}
-                title="Offset de corte (auxiliar)"
-                aria-label="Offset de corte"
-                aria-pressed={prefs.offset}
-              >
-                <BetweenHorizontalStart className="size-3.5" aria-hidden />
-              </button>
-              {prefs.offset ? (
-                <>
-                  <label className="flex items-center gap-1 text-xs text-neutral-600">
-                    mm
-                    <input
-                      type="number"
-                      min={0.5}
-                      max={100}
-                      step={0.5}
-                      value={prefs.offsetMm}
-                      onChange={(e) =>
-                        onPrefsChange({
-                          ...prefs,
-                          offsetMm: Number(e.target.value) || 7,
-                        })
-                      }
-                      className={`${inputClass} w-12`}
-                    />
-                  </label>
-                  <input
-                    type="color"
-                    value={prefs.offsetColor}
-                    onChange={(e) =>
-                      onPrefsChange({ ...prefs, offsetColor: e.target.value })
-                    }
-                    className={colorInputClass}
-                    title="Cor do offset"
-                    aria-label="Cor do offset"
-                  />
-                </>
-              ) : null}
             </div>
           </>
         ) : null}
 
         {!hideViewAids ? (
-          <span className="ml-auto tabular-nums text-xs font-semibold text-neutral-700">
+          <span className="ml-auto hidden tabular-nums text-xs font-semibold text-neutral-700 @[72rem]:inline">
             Pág. {sizeLabel}
           </span>
         ) : null}
       </div>
 
       {showOptions ? <AnaliseLabMarkCreateOptions {...createOptions} /> : null}
+    </div>
+  );
+}
+
+/** Popover «Exibição»: fecha ao clicar fora ou com Esc. */
+function ViewSettingsPopover({
+  active,
+  children,
+}: {
+  active: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        title="Grade, guias e offset"
+        onClick={() => setOpen((v) => !v)}
+        className={active ? btnActive : btnIdle}
+      >
+        <SlidersHorizontal className="size-3.5" aria-hidden />
+        <span className="ml-1">Exibição</span>
+        <ChevronDown className="ml-0.5 size-3" aria-hidden />
+      </button>
+      {open ? (
+        <div
+          role="dialog"
+          aria-label="Ajustes de exibição"
+          className="absolute left-0 top-full z-50 mt-1 flex w-max max-w-[22rem] flex-wrap items-center gap-1 rounded-md border border-sagra-border bg-white p-2 shadow-lg"
+        >
+          {children}
+        </div>
+      ) : null}
     </div>
   );
 }

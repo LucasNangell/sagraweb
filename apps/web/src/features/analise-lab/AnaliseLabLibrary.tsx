@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Library } from "lucide-react";
+import { ChevronDown, Library } from "lucide-react";
 
 import { fetchProblemasPadrao } from "@/api/analise";
 import type { ProblemaPadrao } from "@/features/analise/types";
@@ -10,9 +10,18 @@ import { AnaliseLabLibraryManageModal } from "./AnaliseLabLibraryManageModal";
 interface AnaliseLabLibraryProps {
   busy?: boolean;
   onRegister: (problema: ProblemaPadrao) => void;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+  headerAction?: ReactNode;
 }
 
-export function AnaliseLabLibrary({ busy, onRegister }: AnaliseLabLibraryProps) {
+export function AnaliseLabLibrary({
+  busy,
+  onRegister,
+  collapsed = false,
+  onToggleCollapsed,
+  headerAction,
+}: AnaliseLabLibraryProps) {
   const [search, setSearch] = useState("");
   const [manageOpen, setManageOpen] = useState(false);
   const libraryQuery = useQuery({
@@ -34,10 +43,30 @@ export function AnaliseLabLibrary({ busy, onRegister }: AnaliseLabLibraryProps) 
   }, [libraryQuery.data, search]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-1.5">
-      <h2 className="shrink-0 text-xs font-semibold uppercase text-neutral-600">
-        Itens disponíveis
-      </h2>
+    <div className={collapsed ? "flex flex-col" : "flex min-h-0 flex-1 flex-col gap-1.5"}>
+      <div className="flex shrink-0 items-center justify-between gap-1">
+        <h2 className="text-xs font-semibold uppercase text-neutral-600">
+          {onToggleCollapsed ? (
+            <button
+              type="button"
+              aria-expanded={!collapsed}
+              onClick={onToggleCollapsed}
+              className="inline-flex items-center gap-1 rounded py-0.5 pr-1 uppercase hover:text-neutral-900"
+            >
+              <ChevronDown
+                className={collapsed ? "size-3.5 -rotate-90 transition-transform" : "size-3.5 transition-transform"}
+                aria-hidden
+              />
+              Itens disponíveis
+            </button>
+          ) : (
+            "Itens disponíveis"
+          )}
+        </h2>
+        {headerAction}
+      </div>
+      {collapsed ? null : (
+      <>
       <div className="flex shrink-0 items-center gap-1">
         <input
           value={search}
@@ -74,6 +103,8 @@ export function AnaliseLabLibrary({ busy, onRegister }: AnaliseLabLibraryProps) 
           <li className="px-1 text-xs text-neutral-400">Nenhum resultado.</li>
         ) : null}
       </ul>
+      </>
+      )}
       <AnaliseLabLibraryManageModal
         open={manageOpen}
         onClose={() => setManageOpen(false)}

@@ -351,6 +351,12 @@ describe("OsGerenciaDetailModal Excluir OP", () => {
     expect(screen.queryByTestId("os-excluir-open")).not.toBeInTheDocument();
   });
 
+  it("hideActions abre só para consulta, sem o menu lateral de ações", () => {
+    renderModal({ hideActions: true });
+    expect(screen.queryByRole("complementary", { name: "Ações da OS" })).not.toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Seções da OS" })).toBeInTheDocument();
+  });
+
   it("mostra Excluir OS na barra lateral com a permissão", () => {
     allowed.add("ctx_excluir_os");
     try {

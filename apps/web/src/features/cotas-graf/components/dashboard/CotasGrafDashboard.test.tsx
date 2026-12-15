@@ -4,10 +4,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CotasGrafDashboard as Dashboard } from "@/api/cotasGraf";
 
 const useCotasGrafDashboard = vi.fn();
-const useCotasGrafOrgaoOps = vi.fn();
+const useCotasGrafOps = vi.fn();
 vi.mock("@/api/hooks/useCotasGraf", () => ({
   useCotasGrafDashboard: (params: unknown) => useCotasGrafDashboard(params),
-  useCotasGrafOrgaoOps: (params: unknown) => useCotasGrafOrgaoOps(params),
+  useCotasGrafOps: (params: unknown) => useCotasGrafOps(params),
+}));
+vi.mock("@/features/os/components/OsGerenciaDetailModal", () => ({
+  OsGerenciaDetailModal: ({ row, hideActions }: { row: { nr_os: number; ano: number }; hideActions?: boolean }) => (
+    <div role="dialog">OS {row.nr_os}/{row.ano}{hideActions ? " (consulta)" : ""}</div>
+  ),
 }));
 vi.mock("./CotasChart", () => ({
   CHART_COLORS: { serie1: "", serie2: "", serie3: "", referencia: "", grid: "", ticks: "", texto: "" },
@@ -89,15 +94,15 @@ const data: Dashboard = {
 describe("CotasGrafDashboard", () => {
   beforeEach(() => {
     useCotasGrafDashboard.mockReset();
-    useCotasGrafOrgaoOps.mockReset();
-    useCotasGrafOrgaoOps.mockReturnValue({ data: undefined, isLoading: false, isError: false, isSuccess: false });
+    useCotasGrafOps.mockReset();
+    useCotasGrafOps.mockReturnValue({ data: undefined, isLoading: false, isError: false, isSuccess: false });
   });
 
   it("desce do gráfico por órgão para as OPs do órgão e volta", () => {
     const porOrgao = [{ nome: "Coord. X", cod: "Org-1", nome_usuario: "COORD. X", categoria: "Órgãos", consumo: 5000 }];
     useCotasGrafDashboard.mockReturnValue({ data: { ...data, por_orgao: porOrgao }, isLoading: false, isError: false, isFetching: false });
-    useCotasGrafOrgaoOps.mockImplementation((params) => ({
-      data: params ? [{ nr: 10, ano: 2026, data: "2026-03-01", titulo: "Livro", produto: "Livro", cota: 5000 }] : undefined,
+    useCotasGrafOps.mockImplementation((params) => ({
+      data: params ? [{ nr: 10, ano: 2026, data: "2026-03-01", solicitante: "COORD. X", titulo: "Livro", produto: "Livro", cota: 5000 }] : undefined,
       isLoading: false,
       isError: false,
       isSuccess: params != null,
@@ -106,12 +111,32 @@ describe("CotasGrafDashboard", () => {
 
     expect(screen.getByText("Consumo por órgão", { selector: "[data-testid=chart]" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ver OPs de Coord. X" }));
-    expect(useCotasGrafOrgaoOps).toHaveBeenLastCalledWith({ semestreId: 2, cod: "Org-1", nome: "COORD. X", tipo: "ambos" });
+    expect(useCotasGrafOps).toHaveBeenLastCalledWith({ filtro: "orgao", semestreId: 2, cod: "Org-1", nome: "COORD. X", tipo: "ambos" });
     expect(screen.getByText("OPs de Coord. X por cota")).toBeInTheDocument();
     expect(screen.getByText(/1 OP\(s\)/)).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("button", { name: "Abrir OP 10/2026" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("OS 10/2026 (consulta)");
+
     fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
     expect(screen.getByText("Consumo por órgão", { selector: "[data-testid=chart]" })).toBeInTheDocument();
+  });
+
+  it("tem drill-down também em deputados e produtos", () => {
+    const top = [{ cod: "Dep-1", nome: "Ana", partido: "PX", uf: "SP", foto: "", consumo_os: 10, consumo_sp: 0, pct_os: 1, pct_sp: 0 }];
+    const produtos = [{ produto: "Cartão", consumo: 20, quantidade: 1 }];
+    useCotasGrafDashboard.mockReturnValue({
+      data: { ...data, top_deputados: top, por_produto: produtos },
+      isLoading: false,
+      isError: false,
+      isFetching: false,
+    });
+    render(<CotasGrafDashboard />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ver OPs de Ana (PX/SP)" }));
+    expect(useCotasGrafOps).toHaveBeenCalledWith({ filtro: "deputado", cod: "Dep-1", semestreId: 2, tipo: "ambos" });
+    fireEvent.click(screen.getByRole("button", { name: "Ver OPs de Cartão" }));
+    expect(useCotasGrafOps).toHaveBeenCalledWith({ filtro: "produto", produto: "Cartão", semestreId: 2, tipo: "ambos" });
   });
 
   it("mostra os KPIs com comparação ao semestre anterior", () => {

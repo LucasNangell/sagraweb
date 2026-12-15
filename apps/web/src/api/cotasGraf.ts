@@ -250,26 +250,30 @@ export interface CotasGrafDashboardParams {
   tipo: CotasGrafDashboardTipo;
 }
 
-export interface CotasGrafOrgaoOp {
+export interface CotasGrafOp {
   nr: number;
   ano: number;
   data: string;
+  solicitante: string;
   titulo: string;
   produto: string;
   cota: number;
 }
 
-export interface CotasGrafOrgaoOpsParams {
-  semestreId: number;
-  cod: string | null;
-  nome: string;
-  tipo: CotasGrafDashboardTipo;
-}
+/** Drill-down dos gráficos: órgão por (cod, nome), deputado por cod, produto pelo nome. */
+export type CotasGrafOpsFiltro =
+  | { filtro: "orgao"; cod: string | null; nome: string }
+  | { filtro: "deputado"; cod: string }
+  | { filtro: "produto"; produto: string };
 
-export async function fetchCotasGrafOrgaoOps(params: CotasGrafOrgaoOpsParams): Promise<CotasGrafOrgaoOp[]> {
-  const qs = new URLSearchParams({ semestre_id: String(params.semestreId), nome: params.nome, tipo: params.tipo });
-  if (params.cod) qs.set("cod", params.cod);
-  const data = await apiFetch<{ ops: CotasGrafOrgaoOp[] }>(`/cotas-graf/dashboard/orgao-ops?${qs.toString()}`);
+export type CotasGrafOpsParams = CotasGrafOpsFiltro & { semestreId: number; tipo: CotasGrafDashboardTipo };
+
+export async function fetchCotasGrafOps(params: CotasGrafOpsParams): Promise<CotasGrafOp[]> {
+  const qs = new URLSearchParams({ semestre_id: String(params.semestreId), tipo: params.tipo, filtro: params.filtro });
+  if (params.filtro === "produto") qs.set("produto", params.produto);
+  else if (params.cod) qs.set("cod", params.cod);
+  if (params.filtro === "orgao") qs.set("nome", params.nome);
+  const data = await apiFetch<{ ops: CotasGrafOp[] }>(`/cotas-graf/dashboard/ops?${qs.toString()}`);
   return data.ops;
 }
 

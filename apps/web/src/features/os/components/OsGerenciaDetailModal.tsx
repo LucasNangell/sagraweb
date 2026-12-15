@@ -95,13 +95,15 @@ export function buildGerenciaModalNavSections(options: {
 type ModalSectionId = GerenciaModalNavId;
 
 interface OsGerenciaDetailModalProps {
-  row: OsSearchRow | null;
+  row: (Pick<OsSearchRow, "ano" | "nr_os"> & Partial<OsSearchRow>) | null;
   open: boolean;
   onClose: () => void;
   onNovaOsCriada?: (row: OsSearchRow) => void;
   initialSection?: GerenciaSectionId;
   highlightMaquinas?: boolean;
   startEditing?: boolean;
+  /** Só consulta: sem o menu lateral de ações (Nova OS, Editar, Imprimir…). */
+  hideActions?: boolean;
 }
 
 const EXISTING_MODE: OsGerenciaModalMode = { kind: "existing" };
@@ -114,6 +116,7 @@ export function OsGerenciaDetailModal({
   initialSection = "solicitante",
   highlightMaquinas = false,
   startEditing = false,
+  hideActions = false,
 }: OsGerenciaDetailModalProps) {
   const { can } = useAccessControl();
   const userSetor = useAuthStore((s) => s.user?.setor);
@@ -529,6 +532,7 @@ export function OsGerenciaDetailModal({
         </header>
 
         <div className="flex min-h-0 min-w-0 flex-1">
+          {!hideActions && (
           <aside
             className="flex w-40 shrink-0 flex-col gap-3 overflow-y-auto border-r border-sagra-border bg-slate-50/90 p-2 sm:w-48"
             aria-label="Ações da OS"
@@ -694,6 +698,7 @@ export function OsGerenciaDetailModal({
                 ),
             )}
           </aside>
+          )}
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <OrcamentoEditorProvider

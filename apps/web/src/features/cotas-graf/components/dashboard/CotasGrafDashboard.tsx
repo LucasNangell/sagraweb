@@ -1,4 +1,4 @@
-import type { ActiveElement, ChartConfiguration, ChartEvent, TooltipItem } from "chart.js";
+import type { ActiveElement, Chart, ChartConfiguration, ChartEvent, Plugin, TooltipItem } from "chart.js";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -14,7 +14,9 @@ import {
 import { useMemo, useState, type ReactNode } from "react";
 
 import type { CotasGrafDashboard, CotasGrafDashboardTipo } from "@/api/cotasGraf";
-import { useCotasGrafDashboard, useCotasGrafOrgaoOps } from "@/api/hooks/useCotasGraf";
+import type { CotasGrafOp, CotasGrafOpsFiltro } from "@/api/cotasGraf";
+import { useCotasGrafDashboard, useCotasGrafOps } from "@/api/hooks/useCotasGraf";
+import { OsGerenciaDetailModal } from "@/features/os/components/OsGerenciaDetailModal";
 
 import { CHART_COLORS, CotasChart } from "./CotasChart";
 import {
@@ -398,71 +400,105 @@ function useConfigs(data: CotasGrafDashboard | undefined, partidoModo: "total" |
   }, [data, partidoModo]);
 }
 
-/** Gráfico por órgão com drill-down: clicar na barra lista as OPs do órgão (maior cota primeiro). */
-function ConsumoPorOrgao({
-  orgaos,
+/** Índice da barra clicada, na própria barra ou no rótulo do eixo Y (gráficos horizontais). */
+function indiceClicado(e: ChartEvent, els: ActiveElement[], chart: Chart): number | null {
+  if (els[0]) return els[0].index;
+  const y = chart.scales["y"];
+  if (!y || e.x == null || e.y == null || e.x > y.right || e.y < y.top || e.y > y.bottom) return null;
+  const i = Math.round(Number(y.getValueForPixel(e.y)));
+  return Number.isInteger(i) && i >= 0 && i < (chart.data.labels?.length ?? 0) ? i : null;
+}
+
+function comCliqueNaBarra(config: ChartConfiguration, onIndex: (index: number) => void): ChartConfiguration {
+  // Plugin (e não options.onClick): o Chart.js só chama onClick dentro da área do gráfico, e os rótulos ficam fora.
+  const plugin: Plugin = {
+    id: "cliqueNaBarra",
+    afterEvent: (chart, args) => {
+      const e = args.event;
+      if (e.type !== "click" && e.type !== "mousemove") return;
+      const els = e.native ? chart.getElementsAtEventForMode(e.native, "nearest", { intersect: true }, false) : [];
+      const i = indiceClicado(e, els, chart);
+      if (e.type === "click") {
+        if (i != null) onIndex(i);
+      } else {
+        chart.canvas.style.cursor = i != null ? "pointer" : "default";
+      }
+    },
+  };
+  return { ...config, plugins: [...(config.plugins ?? []), plugin] };
+}
+
+interface ItemDrillDown {
+  rotulo: string;
+  consumo: string;
+  filtro: CotasGrafOpsFiltro;
+}
+
+/**
+ * Gráfico com drill-down: clicar na barra (ou no rótulo) lista as OPs do item, da maior cota para a menor;
+ * clicar numa OP abre a gerência da OS só para consulta.
+ */
+function DrillDownOps({
+  itens,
   config,
+  ariaLabel,
+  dica,
+  rolagem = false,
   semestreId,
   tipo,
 }: {
-  orgaos: CotasGrafDashboard["por_orgao"];
+  itens: ItemDrillDown[];
   config: ChartConfiguration;
+  ariaLabel: string;
+  dica: string;
+  rolagem?: boolean;
   semestreId: number;
   tipo: CotasGrafDashboardTipo;
 }) {
   const [selecionado, setSelecionado] = useState<number | null>(null);
-  const orgao = selecionado != null ? orgaos[selecionado] : undefined;
-  const opsQuery = useCotasGrafOrgaoOps(
-    orgao ? { semestreId, cod: orgao.cod, nome: orgao.nome_usuario, tipo } : null,
-  );
+  const [opAberta, setOpAberta] = useState<CotasGrafOp | null>(null);
+  const item = selecionado != null ? itens[selecionado] : undefined;
+  const opsQuery = useCotasGrafOps(item ? { ...item.filtro, semestreId, tipo } : null);
   const ops = opsQuery.data ?? [];
 
-  const configClicavel = useMemo<ChartConfiguration>(
-    () => ({
-      ...config,
-      options: {
-        ...config.options,
-        onClick: (_e: ChartEvent, els: ActiveElement[]) => {
-          if (els[0]) setSelecionado(els[0].index);
-        },
-        onHover: (e: ChartEvent, els: ActiveElement[]) => {
-          const alvo = e.native?.target as HTMLElement | undefined;
-          if (alvo) alvo.style.cursor = els.length ? "pointer" : "default";
-        },
-      },
-    }),
-    [config],
-  );
+  const configClicavel = useMemo(() => comCliqueNaBarra(config, setSelecionado), [config]);
 
   const configOps = useMemo(
     () =>
-      barrasHorizontais(
-        ops.map((op) => {
-          const titulo = op.titulo.length > 34 ? `${op.titulo.slice(0, 32)}…` : op.titulo;
-          return titulo ? `${op.nr}/${op.ano} · ${titulo}` : `${op.nr}/${op.ano}`;
-        }),
-        ops.map((op) => op.cota),
-        formatCompacto,
-        (i) => [
-          ops[i]!.titulo,
-          [ops[i]!.produto, formatDataCurta(ops[i]!.data)].filter(Boolean).join(" · "),
-          `Cota: ${formatInteiro(ops[i]!.cota)}`,
-        ].filter(Boolean),
+      comCliqueNaBarra(
+        barrasHorizontais(
+          ops.map((op) => {
+            const titulo = op.titulo.length > 34 ? `${op.titulo.slice(0, 32)}…` : op.titulo;
+            return titulo ? `${op.nr}/${op.ano} · ${titulo}` : `${op.nr}/${op.ano}`;
+          }),
+          ops.map((op) => op.cota),
+          formatCompacto,
+          (i) =>
+            [
+              ops[i]!.titulo,
+              ops[i]!.solicitante,
+              [ops[i]!.produto, formatDataCurta(ops[i]!.data)].filter(Boolean).join(" · "),
+              `Cota: ${formatInteiro(ops[i]!.cota)}`,
+              "Clique para abrir a OP",
+            ].filter(Boolean),
+        ),
+        (i) => setOpAberta(ops[i] ?? null),
       ),
     [ops],
   );
 
-  if (!orgao) {
+  if (!item) {
+    const grafico = <CotasChart config={configClicavel} height={Math.max(220, itens.length * 26)} ariaLabel={ariaLabel} />;
     return (
       <>
-        <p className="mb-2 text-xs text-neutral-500">Clique em uma barra para ver as OPs do órgão.</p>
-        <CotasChart config={configClicavel} height={Math.max(220, orgaos.length * 26)} ariaLabel="Consumo por órgão" />
+        <p className="mb-2 text-xs text-neutral-500">{dica}</p>
+        {rolagem ? <div className="max-h-[420px] overflow-y-auto">{grafico}</div> : grafico}
         {/* Alternativa ao clique no canvas para teclado e leitor de tela. */}
         <ul className="sr-only">
-          {orgaos.map((o, i) => (
-            <li key={`${o.cod ?? ""}-${o.nome_usuario}`}>
+          {itens.map((it, i) => (
+            <li key={`${i}-${it.rotulo}`}>
               <button type="button" onClick={() => setSelecionado(i)}>
-                Ver OPs de {o.nome}
+                Ver OPs de {it.rotulo}
               </button>
             </li>
           ))}
@@ -479,7 +515,7 @@ function ConsumoPorOrgao({
           Voltar
         </button>
         <span className="min-w-0 text-sm font-semibold text-neutral-700">
-          {orgao.nome} · {formatInteiro(orgao.consumo)}
+          {item.rotulo} · {item.consumo}
           {opsQuery.isSuccess ? ` · ${ops.length} OP(s)` : ""}
         </span>
       </div>
@@ -489,14 +525,33 @@ function ConsumoPorOrgao({
           Carregando OPs…
         </div>
       ) : opsQuery.isError ? (
-        <p className="p-8 text-center text-sm text-red-600">Não foi possível carregar as OPs do órgão.</p>
+        <p className="p-8 text-center text-sm text-red-600">Não foi possível carregar as OPs.</p>
       ) : ops.length ? (
-        <div className="max-h-[420px] overflow-y-auto">
-          <CotasChart config={configOps} height={Math.max(220, ops.length * 26)} ariaLabel={`OPs de ${orgao.nome} por cota`} />
-        </div>
+        <>
+          <div className="max-h-[420px] overflow-y-auto">
+            <CotasChart config={configOps} height={Math.max(220, ops.length * 26)} ariaLabel={`OPs de ${item.rotulo} por cota`} />
+          </div>
+          <ul className="sr-only">
+            {ops.map((op) => (
+              <li key={`${op.ano}-${op.nr}`}>
+                <button type="button" onClick={() => setOpAberta(op)}>
+                  Abrir OP {op.nr}/{op.ano}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       ) : (
         <p className="p-8 text-center text-sm text-neutral-500">Sem OPs no período.</p>
       )}
+      {opAberta ? (
+        <OsGerenciaDetailModal
+          row={{ nr_os: opAberta.nr, ano: opAberta.ano, solicitante: opAberta.solicitante }}
+          open
+          hideActions
+          onClose={() => setOpAberta(null)}
+        />
+      ) : null}
     </>
   );
 }
@@ -700,9 +755,23 @@ export function CotasGrafDashboard() {
           )})`}
         >
           {data.top_deputados.length ? (
-            <div className="max-h-[420px] overflow-y-auto">
-              <CotasChart config={configs.topDeputados} height={Math.max(220, data.top_deputados.length * 26)} ariaLabel="Ranking de deputados por uso da cota" />
-            </div>
+            <DrillDownOps
+              key={`${semestre.id}-${data.tipo}`}
+              itens={data.top_deputados.map((d) => ({
+                rotulo: d.partido ? `${d.nome} (${d.partido}/${d.uf})` : d.nome,
+                consumo: [
+                  data.tipo !== "sp" ? `OS ${formatInteiro(d.consumo_os)} (${formatPct(d.pct_os)})` : "",
+                  data.tipo !== "os" ? `SP ${formatInteiro(d.consumo_sp)} (${formatPct(d.pct_sp)})` : "",
+                ].filter(Boolean).join(" · "),
+                filtro: { filtro: "deputado", cod: d.cod },
+              }))}
+              config={configs.topDeputados}
+              ariaLabel="Ranking de deputados por uso da cota"
+              dica="Clique em uma barra para ver as OPs do deputado."
+              rolagem
+              semestreId={semestre.id}
+              tipo={data.tipo}
+            />
           ) : (
             <p className="p-8 text-center text-sm text-neutral-500">Sem consumo de deputados no período.</p>
           )}
@@ -714,14 +783,36 @@ export function CotasGrafDashboard() {
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <Painel titulo="Produtos que mais consomem cota" subtitulo="Todas as categorias de solicitante">
-          <CotasChart config={configs.produtos} height={Math.max(220, data.por_produto.length * 26)} ariaLabel="Produtos por consumo de cota" />
+          {data.por_produto.length ? (
+            <DrillDownOps
+              key={`${semestre.id}-${data.tipo}`}
+              itens={data.por_produto.map((p) => ({
+                rotulo: p.produto,
+                consumo: formatInteiro(p.consumo),
+                filtro: { filtro: "produto", produto: p.produto },
+              }))}
+              config={configs.produtos}
+              ariaLabel="Produtos por consumo de cota"
+              dica="Clique em uma barra para ver as OPs do produto."
+              semestreId={semestre.id}
+              tipo={data.tipo}
+            />
+          ) : (
+            <p className="p-8 text-center text-sm text-neutral-500">Sem consumo de produtos no período.</p>
+          )}
         </Painel>
         <Painel titulo="Consumo por órgão" subtitulo="Órgãos e Mesa (sem limite de cota)">
           {data.por_orgao.length ? (
-            <ConsumoPorOrgao
+            <DrillDownOps
               key={`${semestre.id}-${data.tipo}`}
-              orgaos={data.por_orgao}
+              itens={data.por_orgao.map((o) => ({
+                rotulo: o.nome,
+                consumo: formatInteiro(o.consumo),
+                filtro: { filtro: "orgao", cod: o.cod, nome: o.nome_usuario },
+              }))}
               config={configs.orgaos}
+              ariaLabel="Consumo por órgão"
+              dica="Clique em uma barra para ver as OPs do órgão."
               semestreId={semestre.id}
               tipo={data.tipo}
             />

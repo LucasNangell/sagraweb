@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from database import db
 from services.cliente_cota_service import is_deputado_categoria, resolver_semestre_ativo_id
-from services.cotas_graf_dashboard_service import carregar_dashboard, listar_ops_orgao
+from services.cotas_graf_dashboard_service import carregar_dashboard, listar_ops
 from services.cotas_graf_service import (
     build_cotas_graf_query,
     build_cotas_graf_solicitantes_cotas_query,
@@ -362,20 +362,23 @@ def get_cotas_graf_dashboard(
         ) from exc
 
 
-@router.get("/cotas-graf/dashboard/orgao-ops")
-def get_cotas_graf_orgao_ops(
+@router.get("/cotas-graf/dashboard/ops")
+def get_cotas_graf_dashboard_ops(
     semestre_id: int = Query(..., ge=20001, le=99992),
-    nome: str = Query(..., min_length=1, max_length=255),
-    cod: Optional[str] = Query(None, max_length=64),
+    filtro: str = Query(..., pattern="^(orgao|deputado|produto)$"),
     tipo: str = Query("ambos", pattern="^(os|sp|ambos)$"),
+    cod: Optional[str] = Query(None, max_length=64),
+    nome: Optional[str] = Query(None, max_length=255),
+    produto: Optional[str] = Query(None, max_length=255),
 ) -> dict[str, Any]:
     try:
-        return {"ops": listar_ops_orgao(semestre_id=semestre_id, cod=cod, nome=nome, tipo=tipo)}
+        ops = listar_ops(semestre_id=semestre_id, filtro=filtro, tipo=tipo, cod=cod, nome=nome, produto=produto)
+        return {"ops": ops}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        logger.error("Erro ao listar OPs do órgão: %s", exc)
-        raise HTTPException(status_code=500, detail="Erro ao carregar as OPs do órgão.") from exc
+        logger.error("Erro ao listar OPs do dashboard de cotas: %s", exc)
+        raise HTTPException(status_code=500, detail="Erro ao carregar as OPs.") from exc
 
 
 @router.post(

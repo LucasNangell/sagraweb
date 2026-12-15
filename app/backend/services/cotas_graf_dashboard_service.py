@@ -519,41 +519,67 @@ SELECT
 GROUP BY produto, Tipo
 """
 
-_SQL_ORGAO_OPS = f"""
+_SQL_OPS = f"""
 SELECT
     p.NroProtocolo AS nr,
     p.AnoProtocolo AS ano,
     DATE(p.DataEntrada) AS data,
+    p.NomeUsuario AS solicitante,
     NULLIF(TRIM(d.Titulo), '') AS titulo,
     NULLIF(TRIM(d.TipoPublicacaoLink), '') AS produto,
     p.CotaRepro AS cota
 {_from_validas(_JOIN_DETALHES)}
-  AND p.CodUsuarioLink <=> %(cod)s
-  AND p.NomeUsuario = %(nome)s
 """
 _FILTRO_TIPO = {"os": " AND p.NroProtocolo < 5000", "sp": " AND p.NroProtocolo >= 5000"}
+FILTROS_OPS = ("orgao", "deputado", "produto")
 
 
-def listar_ops_orgao(*, semestre_id: int, cod: Optional[str], nome: str, tipo: str = "ambos") -> List[Dict[str, Any]]:
-    """OPs do solicitante no semestre (drill-down do gráfico por órgão), da maior cota para a menor."""
+def listar_ops(
+    *,
+    semestre_id: int,
+    filtro: str,
+    tipo: str = "ambos",
+    cod: Optional[str] = None,
+    nome: Optional[str] = None,
+    produto: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """OPs do semestre de um órgão, deputado ou produto (drill-down dos gráficos), da maior cota para a menor."""
     ano, numero = divmod(semestre_id, 10)
     if numero not in (1, 2) or ano < 2000:
         raise ValueError("Semestre inválido.")
-    periodo = {
+    params: Dict[str, Any] = {
         "inicio": date(ano, 1 if numero == 1 else 7, 1),
         "fim": date(ano, 7, 1) if numero == 1 else date(ano + 1, 1, 1),
     }
+    # Mesmos agrupamentos dos gráficos: órgão por (código, nome); deputado por código; produto pelo tipo.
+    if filtro == "orgao" and nome:
+        where = " AND p.CodUsuarioLink <=> %(cod)s AND p.NomeUsuario = %(nome)s"
+        params.update(cod=cod or None, nome=nome)
+    elif filtro == "deputado" and cod:
+        # shortcut: deputado sem CodUsuarioLink (chave = nome normalizado) não tem drill-down; tratar se aparecer.
+        where = " AND p.CodUsuarioLink = %(cod)s AND LOWER(TRIM(p.CategoriaLink)) LIKE 'deputad%%'"
+        params["cod"] = cod
+    elif filtro == "produto" and produto:
+        if produto == PRODUTO_SEM_NOME:
+            where = " AND NULLIF(TRIM(d.TipoPublicacaoLink), '') IS NULL"
+        else:
+            where = " AND TRIM(d.TipoPublicacaoLink) = %(produto)s"
+            params["produto"] = produto
+    else:
+        raise ValueError("Filtro inválido.")
     sql = (
-        _SQL_ORGAO_OPS
+        _SQL_OPS
+        + where
         + _FILTRO_TIPO.get(tipo, "")
         + " ORDER BY p.CotaRepro DESC, p.AnoProtocolo DESC, p.NroProtocolo DESC"
     )
-    rows = db.execute_query(sql, {**periodo, "cod": cod or None, "nome": nome}) or []
+    rows = db.execute_query(sql, params) or []
     return [
         {
             "nr": _int(r.get("nr")),
             "ano": _int(r.get("ano")),
             "data": r["data"].isoformat() if isinstance(r.get("data"), date) else r.get("data"),
+            "solicitante": r.get("solicitante") or "",
             "titulo": r.get("titulo") or "",
             "produto": r.get("produto") or "",
             "cota": _int(r.get("cota")),

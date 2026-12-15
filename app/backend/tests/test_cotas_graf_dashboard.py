@@ -211,20 +211,48 @@ def test_ranking_ordena_pelo_percentual_exibido_e_nao_pela_soma_os_sp():
     assert [d["cod"] for d in top] == ["Dep-B", "Dep-A"]
 
 
-def test_listar_ops_orgao_filtra_semestre_solicitante_e_tipo():
+def test_listar_ops_filtra_semestre_orgao_e_tipo():
     from services import cotas_graf_dashboard_service as svc
 
-    linhas = [{"nr": 2039, "ano": 2026, "data": date(2026, 9, 1), "titulo": "Livro", "produto": "Livro", "cota": 1993847}]
+    linhas = [{"nr": 2039, "ano": 2026, "data": date(2026, 9, 1), "solicitante": "Coord. X", "titulo": "Livro", "produto": "Livro", "cota": 1993847}]
     with patch.object(svc.db, "execute_query", return_value=linhas) as q:
-        ops = svc.listar_ops_orgao(semestre_id=20262, cod="Org-00103", nome="Coord. X", tipo="os")
+        ops = svc.listar_ops(semestre_id=20262, filtro="orgao", cod="Org-00103", nome="Coord. X", tipo="os")
     sql, params = q.call_args.args
     assert params["inicio"] == date(2026, 7, 1) and params["fim"] == date(2027, 1, 1)
     assert params["cod"] == "Org-00103" and params["nome"] == "Coord. X"
-    assert "p.NroProtocolo < 5000" in sql and sql.rstrip().endswith("p.NroProtocolo DESC")
-    assert "ORDER BY p.CotaRepro DESC" in sql
-    assert ops == [{"nr": 2039, "ano": 2026, "data": "2026-09-01", "titulo": "Livro", "produto": "Livro", "cota": 1993847}]
+    assert "p.NroProtocolo < 5000" in sql and "ORDER BY p.CotaRepro DESC" in sql
+    assert ops == [{"nr": 2039, "ano": 2026, "data": "2026-09-01", "solicitante": "Coord. X", "titulo": "Livro", "produto": "Livro", "cota": 1993847}]
+
+
+@pytest.mark.parametrize(
+    "kwargs, trecho, chave",
+    [
+        ({"filtro": "deputado", "cod": "Dep-1"}, "LIKE 'deputad%%'", "cod"),
+        ({"filtro": "produto", "produto": "Livro"}, "TRIM(d.TipoPublicacaoLink) = %(produto)s", "produto"),
+        ({"filtro": "produto", "produto": "Não informado"}, "NULLIF(TRIM(d.TipoPublicacaoLink), '') IS NULL", None),
+    ],
+)
+def test_listar_ops_por_deputado_e_produto(kwargs, trecho, chave):
+    from services import cotas_graf_dashboard_service as svc
+
+    with patch.object(svc.db, "execute_query", return_value=[]) as q:
+        svc.listar_ops(semestre_id=20261, **kwargs)
+    sql, params = q.call_args.args
+    assert trecho in sql
+    assert params["fim"] == date(2026, 7, 1)
+    if chave:
+        assert params[chave] == kwargs[chave]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"semestre_id": 20263, "filtro": "orgao", "nome": "X"}, {"semestre_id": 20261, "filtro": "deputado"}, {"semestre_id": 20261, "filtro": "x", "nome": "X"}],
+)
+def test_listar_ops_rejeita_parametros_invalidos(kwargs):
+    from services import cotas_graf_dashboard_service as svc
+
     with pytest.raises(ValueError):
-        svc.listar_ops_orgao(semestre_id=20263, cod=None, nome="X")
+        svc.listar_ops(**kwargs)
 
 
 def test_por_orgao_traz_chave_do_drill_down():

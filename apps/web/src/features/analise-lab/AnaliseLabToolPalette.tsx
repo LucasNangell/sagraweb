@@ -14,7 +14,9 @@ export function AnaliseLabToolPalette({
   compact = false,
 }: AnaliseLabToolPaletteProps) {
   return (
-    <div className="flex flex-wrap items-center gap-0.5">
+    // 10 ferramentas: uma linha quando cabe, senão duas de 5 (sem botão sozinho na 2ª linha).
+    <div className="@container">
+    <div className="grid w-fit grid-cols-5 gap-0.5 @[22rem]:grid-cols-10">
       {TOOLS.map((t) => (
         <button
           key={t.id}
@@ -33,6 +35,7 @@ export function AnaliseLabToolPalette({
           {t.icon}
         </button>
       ))}
+    </div>
     </div>
   );
 }

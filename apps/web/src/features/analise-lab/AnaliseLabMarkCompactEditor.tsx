@@ -18,7 +18,7 @@ import { markCorToHex, nearestMarkCor } from "./analiseLabMarkColor";
 import { parsePageSpec, validatePageSpec } from "./analiseLabPageSpec";
 
 const inputClass =
-  "h-7 rounded border border-sagra-border bg-white px-1.5 text-[11px]";
+  "h-7 rounded border border-sagra-border bg-white px-1.5 text-xs";
 const colorSwatchClass =
   "h-7 w-7 cursor-pointer rounded border border-sagra-border bg-white p-0.5";
 
@@ -223,7 +223,7 @@ export function AnaliseLabMarkCompactEditor({
   return (
     <div onChangeCapture={() => { userChanged.current = true; }} className="space-y-1.5 rounded border border-primary-green/30 bg-white p-1.5">
       <div className="flex items-center justify-between gap-1">
-        <span className="text-[11px] font-semibold text-neutral-700">
+        <span className="text-xs font-semibold text-neutral-700">
           Editar · {labelTipo(mark.tipo)}
         </span>
         <button
@@ -241,7 +241,7 @@ export function AnaliseLabMarkCompactEditor({
       <div className="flex flex-wrap items-center gap-1.5">
         {(mark.tipo === "offset_corte" || mark.tipo === "faixa") && (
           <>
-            <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+            <label className="flex items-center gap-1 text-xs text-neutral-600">
               Borda
               <select
                 value={String(geom.edge || "top")}
@@ -262,7 +262,7 @@ export function AnaliseLabMarkCompactEditor({
               </select>
             </label>
             {mark.tipo === "offset_corte" ? (
-              <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+              <label className="flex items-center gap-1 text-xs text-neutral-600">
                 Offset
                 <input
                   type="number"
@@ -278,7 +278,7 @@ export function AnaliseLabMarkCompactEditor({
               </label>
             ) : (
               <>
-                <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+                <label className="flex items-center gap-1 text-xs text-neutral-600">
                   De
                   <input
                     type="number"
@@ -292,7 +292,7 @@ export function AnaliseLabMarkCompactEditor({
                     className={`${inputClass} w-14`}
                   />
                 </label>
-                <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+                <label className="flex items-center gap-1 text-xs text-neutral-600">
                   Até
                   <input
                     type="number"
@@ -313,7 +313,7 @@ export function AnaliseLabMarkCompactEditor({
 
         {mark.tipo === "sangria" && (
           <>
-            <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+            <label className="flex items-center gap-1 text-xs text-neutral-600">
               Borda
               <select
                 value={String(geom.edge || "left")}
@@ -333,7 +333,7 @@ export function AnaliseLabMarkCompactEditor({
                 ))}
               </select>
             </label>
-            <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+            <label className="flex items-center gap-1 text-xs text-neutral-600">
               Prof.
               <input
                 type="number"
@@ -353,7 +353,7 @@ export function AnaliseLabMarkCompactEditor({
         )}
 
         {showStroke ? (
-          <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+          <label className="flex items-center gap-1 text-xs text-neutral-600">
             Espessura
             <select
               value={Number(geom.espessura) || 2}
@@ -372,7 +372,7 @@ export function AnaliseLabMarkCompactEditor({
 
         {mark.tipo === "texto" ? (
           <>
-            <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+            <label className="flex items-center gap-1 text-xs text-neutral-600">
               Texto
               <input
                 value={String(geom.texto || "")}
@@ -384,7 +384,7 @@ export function AnaliseLabMarkCompactEditor({
                 className={`${inputClass} w-28`}
               />
             </label>
-            <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+            <label className="flex items-center gap-1 text-xs text-neutral-600">
               pt
               <input
                 type="number"
@@ -402,7 +402,7 @@ export function AnaliseLabMarkCompactEditor({
         ) : null}
 
         {mark.tipo === "grade" ? (
-          <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+          <label className="flex items-center gap-1 text-xs text-neutral-600">
             Passo
             <input
               type="number"
@@ -418,7 +418,7 @@ export function AnaliseLabMarkCompactEditor({
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
-        <label className="flex items-center gap-1 text-[11px] text-neutral-700">
+        <label className="flex items-center gap-1 text-xs text-neutral-700">
           <input
             type="checkbox"
             checked={allPages}
@@ -441,8 +441,8 @@ export function AnaliseLabMarkCompactEditor({
         </label>
 
         {!allPages ? (
-          <label className="flex items-center gap-1 text-[11px] text-neutral-600">
-            Págs.
+          <label className="flex items-center gap-1 text-xs text-neutral-600">
+            Páginas da marca
             <input
               value={pageSpec}
               disabled={busy}
@@ -464,7 +464,7 @@ export function AnaliseLabMarkCompactEditor({
           onChange={(e) => setCor(nearestMarkCor(e.target.value))}
         />
 
-        <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+        <label className="flex items-center gap-1 text-xs text-neutral-600">
           Rótulo
           <input
             value={rotulo}
@@ -477,7 +477,7 @@ export function AnaliseLabMarkCompactEditor({
         </label>
 
         {showMirror ? (
-          <label className="flex items-center gap-1 text-[11px] text-neutral-700">
+          <label className="flex items-center gap-1 text-xs text-neutral-700">
             <input
               type="checkbox"
               checked={espelhar}

@@ -286,7 +286,7 @@ export function AnaliseLabItemList({
                     <span
                       role="button"
                       tabIndex={0}
-                      className="inline-flex items-center gap-0.5 rounded bg-secondary-blue/10 px-1.5 py-0.5 text-[10px] font-semibold normal-case text-secondary-blue hover:bg-secondary-blue/20"
+                      className="inline-flex items-center gap-0.5 rounded bg-secondary-blue/10 px-1.5 py-0.5 text-xs font-semibold normal-case text-secondary-blue hover:bg-secondary-blue/20"
                       onClick={(e) => {
                         e.stopPropagation();
                         if (!busy) onReplicateVersion(versao.label);
@@ -304,7 +304,7 @@ export function AnaliseLabItemList({
                       Replicar
                     </span>
                   ) : null}
-                  <span className="rounded-full bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                  <span className="rounded-full bg-white px-1.5 py-0.5 text-xs font-semibold text-slate-500">
                     {versao.itemCount} item
                     {versao.itemCount === 1 ? "" : "s"}
                   </span>
@@ -339,7 +339,7 @@ export function AnaliseLabItemList({
                         <button
                           type="button"
                           onClick={() => toggleNode(componentKey)}
-                          className="flex w-full items-center justify-between bg-slate-50 px-2 py-1 pl-4 text-left text-[11px] font-bold uppercase tracking-wide text-slate-600 hover:bg-slate-100"
+                          className="flex w-full items-center justify-between bg-slate-50 px-2 py-1 pl-4 text-left text-xs font-bold uppercase tracking-wide text-slate-600 hover:bg-slate-100"
                         >
                           <span className="flex min-w-0 items-center gap-1.5">
                             <FolderOpen
@@ -349,7 +349,7 @@ export function AnaliseLabItemList({
                             {comp.label}
                           </span>
                           <span className="flex shrink-0 items-center gap-1.5">
-                            <span className="text-[10px] font-normal normal-case text-slate-500">
+                            <span className="text-xs font-normal normal-case text-slate-500">
                               {comp.items.length}
                             </span>
                             <ChevronDown
@@ -453,7 +453,7 @@ function VersionPdfAbsentRow({ componente }: { componente: string }) {
   return (
     <div className="mb-0.5 border-b border-slate-100 bg-amber-50/40 py-1 pl-4 pr-1">
       <span
-        className="text-[11px] italic text-amber-900/90"
+        className="text-xs italic text-amber-900/90"
         title={`Arquivo de ${componente} não encontrado`}
       >
         (ausente)
@@ -476,7 +476,7 @@ function VersionPdfOpenRow({ file }: { file: VersionPdfFile }) {
         type="button"
         onClick={() => void handleOpen()}
         title={file.name}
-        className="inline-flex max-w-full items-center gap-1.5 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-secondary-blue hover:bg-blue-50"
+        className="inline-flex max-w-full items-center gap-1.5 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-secondary-blue hover:bg-blue-50"
       >
         <ExternalLink className="size-3 shrink-0" aria-hidden />
         <span className="truncate">Abrir arquivo</span>
@@ -593,12 +593,13 @@ function ItemRow({
       {!readonly ? (
         <button
           type="button"
-          className="shrink-0 cursor-grab text-neutral-400 active:cursor-grabbing"
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-neutral-100 disabled:opacity-50 cursor-grab text-neutral-400 active:cursor-grabbing"
           title="Arrastar"
+          aria-label="Arrastar para reordenar"
           {...listeners}
           {...attributes}
         >
-          <GripVertical className="size-3" aria-hidden />
+          <GripVertical className="size-3.5" aria-hidden />
         </button>
       ) : null}
       <button
@@ -608,12 +609,12 @@ function ItemRow({
       >
         {item.titulo}
         {item.corrigidoSefoc ? (
-          <span className="ml-1 rounded bg-emerald-600 px-1 py-px text-[9px] font-bold uppercase text-white">
+          <span className="ml-1 rounded bg-emerald-600 px-1 py-px text-xs font-semibold text-white">
             Corrigido
           </span>
         ) : null}
         {item.resolucaoObrigatoria ? (
-          <span className="ml-1 rounded bg-amber-400 px-1 py-px text-[9px] font-bold uppercase text-black">
+          <span className="ml-1 rounded bg-amber-400 px-1 py-px text-xs font-semibold text-black">
             Obrigatória
           </span>
         ) : null}
@@ -625,18 +626,24 @@ function ItemRow({
         <button
           type="button"
           disabled={busy}
-          className="shrink-0 text-amber-700"
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-neutral-100 disabled:opacity-50 text-amber-700"
           title={
             item.resolucaoObrigatoria
               ? "Desmarcar resolução obrigatória"
               : "Marcar resolução obrigatória"
           }
+          aria-label={
+            item.resolucaoObrigatoria
+              ? "Desmarcar resolução obrigatória"
+              : "Marcar resolução obrigatória"
+          }
+          aria-pressed={item.resolucaoObrigatoria}
           onClick={() => onToggleResolucao(!item.resolucaoObrigatoria)}
         >
           {item.resolucaoObrigatoria ? (
-            <Lock className="size-3" aria-hidden />
+            <Lock className="size-3.5" aria-hidden />
           ) : (
-            <LockOpen className="size-3" aria-hidden />
+            <LockOpen className="size-3.5" aria-hidden />
           )}
         </button>
       ) : null}
@@ -646,33 +653,37 @@ function ItemRow({
           disabled={busy}
           className={
             item.corrigidoSefoc
-              ? "shrink-0 text-emerald-700"
-              : "shrink-0 text-neutral-500"
+              ? "inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-neutral-100 disabled:opacity-50 text-emerald-700"
+              : "inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-neutral-100 disabled:opacity-50 text-neutral-500"
           }
           title={item.corrigidoSefoc ? "Desmarcar corrigido" : "Marcar corrigido"}
+          aria-label={item.corrigidoSefoc ? "Desmarcar corrigido" : "Marcar corrigido"}
+          aria-pressed={item.corrigidoSefoc}
           onClick={() => onToggleCorrigido(!item.corrigidoSefoc)}
         >
-          <Wrench className="size-3" aria-hidden />
+          <Wrench className="size-3.5" aria-hidden />
         </button>
       ) : null}
       {onReplicate ? (
         <button
           type="button"
           disabled={busy}
-          className="shrink-0 text-secondary-blue"
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-neutral-100 disabled:opacity-50 text-secondary-blue"
           title="Replicar para versão atual"
+          aria-label="Replicar para versão atual"
           onClick={onReplicate}
         >
-          <Copy className="size-3" aria-hidden />
+          <Copy className="size-3.5" aria-hidden />
         </button>
       ) : null}
       {onDelete ? (
         <button
           type="button"
           disabled={busy}
-          className="shrink-0 text-sagra-danger"
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-neutral-100 disabled:opacity-50 text-sagra-danger hover:bg-red-50"
           onClick={onDelete}
           title="Excluir"
+          aria-label="Excluir problema"
         >
           <Trash2 className="size-3" aria-hidden />
         </button>

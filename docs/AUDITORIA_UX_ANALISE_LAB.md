@@ -99,7 +99,8 @@ Folhear (`AnaliseLabClientPortalPanel.tsx`): o mesmo tratamento por faixa, com 3
 1. **F3:** o problema de escopo «arquivo» (9 de 13 itens no DEV) abre sem erro, com o placeholder «Arquivo inteiro» e o Salvar liberado, e continua salvo como «arquivo» (`itemPanelScope`). Para os demais escopos, «Informe as páginas.» aparece em cinza até o campo ser alterado. Testes em `analiseLabPageSpec.test.ts`.
 2. **F6:** o `confirm()` de capa/miolo virou uma faixa dentro da página, com uma pergunta por vez («1 de N») e os botões «Sim, capa e miolo» e «Não, arquivo único». Sem resposta, vale o padrão de arquivo único, como antes.
 
-### Fase 1 — Ganhos rápidos, sem mudar o layout (≈ 1–2 dias)
+### Fase 1 — Ganhos rápidos, sem mudar o layout ✅ feita em 15/12/2026
+Rodapé fixo com «Excluir» separado à esquerda; «X» para fechar o painel; «Recortada/Original» e «Recortar origem» (ícone de tesoura); abas em controle segmentado (`role="tablist"`); área de status única (erro > capa/miolo > avisos), com botão para fechar ou dispensar; texto de 12 px nos componentes da página (os balões e modais ficaram de fora); ações das linhas da lista com 24 px e nome acessível; paleta de marcas em 1×10 ou 2×5 (container query); «Páginas da marca»; aviso do portal com ícone.
 3. **F4:** rodapé fixo do painel com Salvar e Excluir separados.
 4. **F12:** botão «Fechar» com ícone.
 5. **F7:** renomear os dois «Crop».

@@ -10,6 +10,7 @@ import {
   Loader2,
   RefreshCw,
   ScanSearch,
+  X,
 } from "lucide-react";
 import {
   useCallback,
@@ -176,6 +177,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   const [capaMioloPending, setCapaMioloPending] = useState<
     { key: string; label: string; count: number }[]
   >([]);
+  const [dismissedNotice, setDismissedNotice] = useState<string | null>(null);
   const answerCapaMiolo = (key: string, wants: boolean) => {
     setCapaMioloChoiceByVersion((prev) => ({ ...prev, [key]: wants }));
     setCapaMioloPending((prev) => prev.filter((p) => p.key !== key));
@@ -1483,6 +1485,18 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     setPagePickTarget((prev) => (prev === "item" ? null : prev));
   };
 
+  const statusNotice =
+    !showPicker && renderReady
+      ? [
+          staleMarksCount > 0
+            ? `${staleMarksCount} marca${staleMarksCount === 1 ? "" : "s"} com outra configuração de corte.`
+            : "",
+          ...labWarnings,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "";
+
   const markCreateSlot =
     tool !== "select" ? (
       <AnaliseLabMarkCreateOptions
@@ -1534,7 +1548,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
             Análise Lab — OS {osId}/{ano}
             {session?.versaoLabel ? ` · ${session.versaoLabel}` : ""}
             {renderInFlight ? (
-              <span className="ml-2 inline-block rounded bg-sky-300/90 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-secondary-blue">
+              <span className="ml-2 inline-block rounded bg-sky-300/90 px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-secondary-blue">
                 Gerando
               </span>
             ) : null}
@@ -1547,24 +1561,30 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         </div>
         {hasSession && !showPicker ? (
           <div className="flex shrink-0 items-center gap-1.5">
+            {/* Abas de visualização em controle segmentado, separadas das ações. */}
+            <div
+              role="tablist"
+              aria-label="Modo de visualização"
+              className="flex rounded-md bg-white/10 p-0.5"
+            >
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "inspecao"}
               onClick={() => {
                 if (tab !== "inspecao" && panelDirtyRef.current && !confirmDiscardUnsavedChanges()) return;
                 setPageNonce((n) => n + 1);
                 setTab("inspecao");
               }}
-              className={
-                tab === "inspecao"
-                  ? "rounded-md bg-primary-green/30 px-2 py-1.5 text-sm"
-                  : "rounded-md border border-white/30 px-2 py-1.5 text-sm hover:bg-white/10"
-              }
+              className={tab === "inspecao" ? headerTabActive : headerTabIdle}
             >
               <ScanSearch className="mr-1 inline size-4" aria-hidden />
               Inspeção
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "folhear"}
               onClick={() => {
                 if (tab !== "folhear" && panelDirtyRef.current && !confirmDiscardUnsavedChanges()) return;
                 if (tab !== "folhear") panelDirtyRef.current = false;
@@ -1572,15 +1592,13 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                 setCropOpen(false);
                 setTab("folhear");
               }}
-              className={
-                tab === "folhear"
-                  ? "rounded-md bg-primary-green/30 px-2 py-1.5 text-sm"
-                  : "rounded-md border border-white/30 px-2 py-1.5 text-sm hover:bg-white/10"
-              }
+              className={tab === "folhear" ? headerTabActive : headerTabIdle}
             >
               <BookOpen className="mr-1 inline size-4" aria-hidden />
               Folhear
             </button>
+            </div>
+            <span className="mx-1 h-6 w-px bg-white/25" aria-hidden />
             <button
               type="button"
               disabled={actionBusy || renderInFlight || !itens.length}
@@ -1613,26 +1631,24 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       </header>
 
       {cropError ? <p role="status" className="bg-amber-100 p-2 text-sm text-amber-950">{cropError}</p> : null}
+      {/* Área de status única: erro > pergunta de capa/miolo > avisos (dispensáveis). */}
       {actionError ? (
-        <p className="shrink-0 bg-red-50 px-4 py-2 text-center text-sm text-sagra-danger">
-          {actionError}
-        </p>
-      ) : null}
-
-      {staleMarksCount > 0 && !showPicker && renderReady ? (
-        <p className="shrink-0 bg-amber-50 px-4 py-2 text-center text-sm text-amber-900">
-          {staleMarksCount} marca{staleMarksCount === 1 ? "" : "s"} com outra
-          configuração de corte.
-        </p>
-      ) : null}
-
-      {labWarnings.length > 0 && !showPicker && renderReady ? (
-        <p className="shrink-0 bg-amber-50 px-4 py-2 text-center text-sm text-amber-900">
-          {labWarnings.join(" ")}
-        </p>
-      ) : null}
-
-      {!showPicker && capaMioloPending[0] ? (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center justify-center gap-2 border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-sagra-danger"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            title="Fechar aviso"
+            aria-label="Fechar aviso"
+            onClick={() => setActionError(null)}
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded hover:bg-red-100"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>
+      ) : !showPicker && capaMioloPending[0] ? (
         <div
           role="status"
           className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1.5 border-b border-sky-200 bg-sky-50 px-4 py-2 text-sm text-sky-950"
@@ -1668,6 +1684,22 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
               Não, arquivo único
             </button>
           </span>
+        </div>
+      ) : statusNotice && statusNotice !== dismissedNotice ? (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900"
+        >
+          <span>{statusNotice}</span>
+          <button
+            type="button"
+            title="Dispensar aviso"
+            aria-label="Dispensar aviso"
+            onClick={() => setDismissedNotice(statusNotice)}
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded hover:bg-amber-100"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
         </div>
       ) : null}
 
@@ -1820,7 +1852,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                         </div>
                       </div>
                       <div className="flex min-h-0 flex-1 flex-col">
-                        <div className="shrink-0 border-b border-sagra-border px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-600">
+                        <div className="shrink-0 border-b border-sagra-border px-2 py-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-600">
                           Problemas registrados
                         </div>
                         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2">
@@ -2274,6 +2306,11 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     </div>
   );
 }
+
+const headerTabActive =
+  "rounded px-2.5 py-1 text-sm font-semibold bg-white text-secondary-blue shadow-sm";
+const headerTabIdle =
+  "rounded px-2.5 py-1 text-sm text-white/85 hover:bg-white/10 hover:text-white";
 
 function Centered({ children }: { children: ReactNode }) {
   return (

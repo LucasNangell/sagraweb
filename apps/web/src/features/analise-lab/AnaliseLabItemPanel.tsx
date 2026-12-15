@@ -1,4 +1,4 @@
-import { MousePointerClick, Unlink } from "lucide-react";
+import { MousePointerClick, Trash2, Unlink, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type {
@@ -356,8 +356,14 @@ export function AnaliseLabItemPanel({
         <h2 className="text-xs font-semibold uppercase text-neutral-600">
           {isRegister ? "Novo problema" : "Problema"}
         </h2>
-        <button type="button" className="text-xs text-neutral-500" onClick={requestClose}>
-          Fechar
+        <button
+          type="button"
+          title="Fechar painel"
+          aria-label="Fechar painel"
+          className="-mr-1 inline-flex size-8 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800"
+          onClick={requestClose}
+        >
+          <X className="size-4" aria-hidden />
         </button>
       </div>
 
@@ -410,7 +416,7 @@ export function AnaliseLabItemPanel({
           />
           {pagePickButton}
           {allPagesSpec ? (
-            <label className="flex shrink-0 items-center gap-1 text-[11px] text-neutral-700">
+            <label className="flex shrink-0 items-center gap-1 text-xs text-neutral-700">
               <input
                 type="checkbox"
                 checked={allPagesActive}
@@ -429,12 +435,12 @@ export function AnaliseLabItemPanel({
           ) : null}
         </div>
         {pagePickActive ? (
-          <span className="text-[11px] text-sky-700">
+          <span className="text-xs text-sky-700">
             Clique nas páginas do documento para incluir ou remover.
           </span>
         ) : null}
         {fileScope && !pageSpec.trim() && !pagePickActive ? (
-          <span className="text-[11px] text-neutral-500">
+          <span className="text-xs text-neutral-500">
             Vale para o arquivo inteiro. Informe páginas só se quiser restringir.
           </span>
         ) : null}
@@ -442,8 +448,8 @@ export function AnaliseLabItemPanel({
           <span
             className={
               pageErrorIsHint
-                ? "text-[11px] text-neutral-500"
-                : "text-[11px] text-sagra-danger"
+                ? "text-xs text-neutral-500"
+                : "text-xs text-sagra-danger"
             }
           >
             {pageError}
@@ -471,7 +477,7 @@ export function AnaliseLabItemPanel({
 
       {tool != null && onToolChange ? (
         <div className="space-y-1.5 rounded border border-sagra-border bg-neutral-50 p-2">
-          <h3 className="text-[11px] font-semibold uppercase text-neutral-600">
+          <h3 className="text-xs font-semibold uppercase text-neutral-600">
             Marcas
           </h3>
           <AnaliseLabToolPalette
@@ -510,10 +516,10 @@ export function AnaliseLabItemPanel({
 
       <div className="space-y-2 rounded border border-sagra-border bg-neutral-50 p-2 text-xs">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-[11px] font-semibold uppercase text-neutral-600">
+          <h3 className="text-xs font-semibold uppercase text-neutral-600">
             Providências
           </h3>
-          <label className="flex items-center gap-1.5 text-[11px] font-medium text-neutral-700">
+          <label className="flex items-center gap-1.5 text-xs font-medium text-neutral-700">
             <input
               type="checkbox"
               checked={resolucaoObrigatoria}
@@ -558,7 +564,7 @@ export function AnaliseLabItemPanel({
                     6,
                     Math.max(2, (row.texto || "").split(/\n/).length, Math.ceil((row.texto || "").length / 42)),
                   )}
-                  className="min-w-0 flex-1 resize-y rounded border border-sagra-border px-1.5 py-1 text-[11px] leading-snug whitespace-pre-wrap break-words disabled:bg-neutral-50"
+                  className="min-w-0 flex-1 resize-y rounded border border-sagra-border px-1.5 py-1 text-xs leading-snug whitespace-pre-wrap break-words disabled:bg-neutral-50"
                   onChange={(e) => {
                     touch();
                     const texto = e.target.value;
@@ -571,9 +577,10 @@ export function AnaliseLabItemPanel({
                 />
                 <button
                   type="button"
-                  className="mt-0.5 text-sagra-danger"
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded text-sagra-danger hover:bg-red-50 disabled:opacity-50"
                   disabled={busy}
-                  title="Remover"
+                  title="Remover providência"
+                  aria-label="Remover providência"
                   onClick={() => {
                     touch();
                     setProvidencias((prev) =>
@@ -590,7 +597,7 @@ export function AnaliseLabItemPanel({
         <button
           type="button"
           disabled={busy}
-          className="rounded border border-sagra-border bg-white px-2 py-1 text-[11px] font-medium text-secondary-blue hover:bg-blue-50"
+          className="rounded border border-sagra-border bg-white px-2 py-1 text-xs font-medium text-secondary-blue hover:bg-blue-50"
           onClick={() => {
             touch();
             setProvidencias((prev) =>
@@ -645,11 +652,11 @@ export function AnaliseLabItemPanel({
 
       {!isRegister ? (
         <div className="space-y-1.5 rounded border border-sagra-border bg-neutral-50 p-2">
-          <h3 className="text-[11px] font-semibold uppercase text-neutral-600">
+          <h3 className="text-xs font-semibold uppercase text-neutral-600">
             Marca vinculada
           </h3>
           {linkedMarks.length ? (
-            <ul className="space-y-0.5 text-[11px]">
+            <ul className="space-y-0.5 text-xs">
               {linkedMarks.map((m) => (
                 <li
                   key={m.id}
@@ -684,18 +691,38 @@ export function AnaliseLabItemPanel({
               ))}
             </ul>
           ) : (
-            <p className="text-[11px] text-neutral-500">Nenhuma marca vinculada.</p>
+            <p className="text-xs text-neutral-500">Nenhuma marca vinculada.</p>
           )}
         </div>
       ) : null}
 
-      <div className="flex gap-1">
+      {/* Rodapé fixo: Salvar sempre visível; Excluir afastado à esquerda. */}
+      <div className="sticky bottom-0 -mx-3 -mb-3 mt-auto flex items-center gap-3 border-t border-sagra-border bg-white px-3 py-2">
+        {!isRegister && onDelete ? (
+          <button
+            type="button"
+            disabled={busy}
+            className="inline-flex h-8 items-center gap-1 rounded px-1.5 text-xs font-medium text-sagra-danger hover:bg-red-50 disabled:opacity-50"
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Excluir este problema técnico e todas as marcas vinculadas?",
+                )
+              ) {
+                onDelete();
+              }
+            }}
+          >
+            <Trash2 className="size-3.5" aria-hidden />
+            Excluir
+          </button>
+        ) : null}
         <button
           type="button"
           disabled={
             busy || Boolean(pageError) || (!pageSpec.trim() && !fileScope)
           }
-          className="flex-1 sagra-btn sagra-btn--secondary sagra-btn--md"
+          className="ml-auto min-w-36 sagra-btn sagra-btn--secondary sagra-btn--md"
           onClick={() => {
             const payload = buildPayload({
               titulo,
@@ -716,24 +743,6 @@ export function AnaliseLabItemPanel({
         >
           {isRegister ? "Registrar" : "Salvar"}
         </button>
-        {!isRegister && onDelete ? (
-          <button
-            type="button"
-            disabled={busy}
-            className="rounded border border-sagra-danger/40 px-2 py-1.5 text-xs text-sagra-danger"
-            onClick={() => {
-              if (
-                window.confirm(
-                  "Excluir este problema técnico e todas as marcas vinculadas?",
-                )
-              ) {
-                onDelete();
-              }
-            }}
-          >
-            Excluir
-          </button>
-        ) : null}
       </div>
     </aside>
   );

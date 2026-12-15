@@ -20,9 +20,9 @@ import {
 import type { AnaliseLabTool } from "./AnaliseLabMarkTools";
 
 const inputClass =
-  "h-7 rounded border border-sagra-border bg-white px-1.5 text-[11px]";
+  "h-7 rounded border border-sagra-border bg-white px-1.5 text-xs";
 const btnBase =
-  "inline-flex h-7 items-center justify-center rounded border px-1.5 text-[11px]";
+  "inline-flex h-7 items-center justify-center rounded border px-1.5 text-xs";
 const btnIdle = `${btnBase} border-sagra-border bg-white text-neutral-700 hover:bg-neutral-50`;
 const btnActive =
   `${btnBase} border-primary-green bg-primary-green/10 text-primary-green`;
@@ -129,7 +129,7 @@ export function AnaliseLabMarkCreateOptions({
       <div className="flex flex-wrap items-center gap-1">
         {tool === "faixa" && (
           <>
-            <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+            <label className="flex items-center gap-1 text-xs text-neutral-600">
               Borda
               <select
                 value={edge}
@@ -145,7 +145,7 @@ export function AnaliseLabMarkCreateOptions({
                 ))}
               </select>
             </label>
-            <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+            <label className="flex items-center gap-1 text-xs text-neutral-600">
               De
               <input
                 type="number"
@@ -156,7 +156,7 @@ export function AnaliseLabMarkCreateOptions({
                 className={`${inputClass} w-14`}
               />
             </label>
-            <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+            <label className="flex items-center gap-1 text-xs text-neutral-600">
               Até
               <input
                 type="number"
@@ -180,7 +180,7 @@ export function AnaliseLabMarkCreateOptions({
 
         {tool === "sangria" && (
           <>
-            <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+            <label className="flex items-center gap-1 text-xs text-neutral-600">
               Borda
               <select
                 value={edge}
@@ -196,7 +196,7 @@ export function AnaliseLabMarkCreateOptions({
                 ))}
               </select>
             </label>
-            <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+            <label className="flex items-center gap-1 text-xs text-neutral-600">
               Prof. mm
               <input
                 type="number"
@@ -220,7 +220,7 @@ export function AnaliseLabMarkCreateOptions({
                 Inserir
               </button>
             ) : (
-              <span className="text-[10px] text-neutral-500">
+              <span className="text-xs text-neutral-500">
                 Arraste na borda (−{sangriaMm || 5}→0)
               </span>
             )}
@@ -228,7 +228,7 @@ export function AnaliseLabMarkCreateOptions({
         )}
 
         {showStroke ? (
-          <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+          <label className="flex items-center gap-1 text-xs text-neutral-600">
             Espessura
             <select
               value={espessura}
@@ -244,7 +244,7 @@ export function AnaliseLabMarkCreateOptions({
           </label>
         ) : null}
 
-        <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+        <label className="flex items-center gap-1 text-xs text-neutral-600">
           Cor
           <select
             value={cor}
@@ -261,7 +261,7 @@ export function AnaliseLabMarkCreateOptions({
           </select>
         </label>
 
-        <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+        <label className="flex items-center gap-1 text-xs text-neutral-600">
           Rótulo
           <input
             value={rotulo}
@@ -276,7 +276,7 @@ export function AnaliseLabMarkCreateOptions({
       <span className={divider} aria-hidden />
 
       <div className="flex flex-wrap items-center gap-1.5">
-        <label className="flex items-center gap-1 text-[11px] text-neutral-700">
+        <label className="flex items-center gap-1 text-xs text-neutral-700">
           <input
             type="checkbox"
             checked={applyAllPages}
@@ -286,8 +286,8 @@ export function AnaliseLabMarkCreateOptions({
         </label>
         {!applyAllPages ? (
           <>
-            <label className="flex items-center gap-1 text-[11px] text-neutral-600">
-              Págs.
+            <label className="flex items-center gap-1 text-xs text-neutral-600">
+              Páginas da marca
               <input
                 value={pageSpec}
                 onChange={(e) => onPageSpecChange(e.target.value)}
@@ -311,7 +311,7 @@ export function AnaliseLabMarkCreateOptions({
           </>
         ) : null}
         {showMirror ? (
-          <label className="flex items-center gap-1 text-[11px] text-neutral-700">
+          <label className="flex items-center gap-1 text-xs text-neutral-700">
             <input
               type="checkbox"
               checked={espelhar}

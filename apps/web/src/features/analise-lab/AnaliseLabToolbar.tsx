@@ -7,6 +7,7 @@ import {
   Maximize,
   MoveDiagonal,
   Ruler,
+  Scissors,
   Square,
   Trash2,
   ZoomIn,
@@ -23,9 +24,9 @@ import {
 } from "./AnaliseLabMarkCreateOptions";
 
 const inputClass =
-  "h-7 rounded border border-sagra-border bg-white px-1.5 text-[11px]";
+  "h-7 rounded border border-sagra-border bg-white px-1.5 text-xs";
 const btnBase =
-  "inline-flex h-7 items-center justify-center rounded border px-1.5 text-[11px]";
+  "inline-flex h-7 items-center justify-center rounded border px-1.5 text-xs";
 const btnIdle = `${btnBase} border-sagra-border bg-white text-neutral-700 hover:bg-neutral-50`;
 const btnActive =
   `${btnBase} border-primary-green bg-primary-green/10 text-primary-green`;
@@ -140,7 +141,7 @@ export function AnaliseLabToolbar({
     <div className="shrink-0">
       <div className="flex flex-wrap items-center gap-1.5 border-b border-sagra-border bg-white px-2 py-1.5">
         <div className="flex flex-wrap items-center gap-1">
-          <span className="tabular-nums text-[11px] text-neutral-700">
+          <span className="tabular-nums text-xs text-neutral-700">
             Pág. {activePage}/{pageCount}
           </span>
           <button
@@ -209,18 +210,18 @@ export function AnaliseLabToolbar({
             }
             title={
               prefs.pageImageMode === "original"
-                ? "Mostrando tamanho original (clique para crop)"
-                : "Mostrando crop (clique para original)"
+                ? "Vendo a página original (clique para ver recortada)"
+                : "Vendo a página recortada (clique para ver a original)"
             }
-            aria-label="Alternar crop e original"
+            aria-label="Alternar página recortada e original"
             aria-pressed={prefs.pageImageMode === "original"}
           >
             <Crop className="size-3.5" aria-hidden />
             <span className="ml-1 hidden sm:inline">
-              {prefs.pageImageMode === "original" ? "Original" : "Crop"}
+              {prefs.pageImageMode === "original" ? "Original" : "Recortada"}
             </span>
           </button>
-          <span className="tabular-nums text-[11px] text-neutral-500">
+          <span className="tabular-nums text-xs text-neutral-500">
             {Math.round(zoom * 100)}%
           </span>
         </div>
@@ -254,7 +255,7 @@ export function AnaliseLabToolbar({
               </button>
               {prefs.grid ? (
                 <>
-                  <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+                  <label className="flex items-center gap-1 text-xs text-neutral-600">
                     mm
                     <input
                       type="number"
@@ -320,7 +321,7 @@ export function AnaliseLabToolbar({
                   ) : null}
                   {singleSelection && selectedGuidePosMm != null ? (
                     <label
-                      className="inline-flex h-7 items-center gap-1 rounded border border-sagra-border bg-white px-1.5 text-[11px] text-neutral-700"
+                      className="inline-flex h-7 items-center gap-1 rounded border border-sagra-border bg-white px-1.5 text-xs text-neutral-700"
                       title="Posição da guia selecionada"
                     >
                       <input
@@ -336,7 +337,7 @@ export function AnaliseLabToolbar({
                             (e.target as HTMLInputElement).blur();
                           }
                         }}
-                        className="w-14 border-0 bg-transparent p-0 text-[11px] tabular-nums outline-none"
+                        className="w-14 border-0 bg-transparent p-0 text-xs tabular-nums outline-none"
                         aria-label="Posição da guia em milímetros"
                       />
                       <span className="text-neutral-500">mm</span>
@@ -367,7 +368,7 @@ export function AnaliseLabToolbar({
                 Limpar
               </button>
               {guideDistanceLabel ? (
-                <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-sky-800">
+                <span className="rounded bg-sky-50 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-sky-800">
                   {guideDistanceLabel}
                 </span>
               ) : null}
@@ -409,12 +410,12 @@ export function AnaliseLabToolbar({
                 }}
                 disabled={cropDisabled || !onToggleCrop}
                 className={`${cropActive ? btnActive : btnIdle} disabled:opacity-40`}
-                title="Recortar PDF de origem"
-                aria-label="Crop"
+                title="Recortar o PDF de origem"
+                aria-label="Recortar origem"
                 aria-pressed={cropActive}
               >
-                <Crop className="size-3.5" aria-hidden />
-                <span className="ml-1 hidden sm:inline">Crop</span>
+                <Scissors className="size-3.5" aria-hidden />
+                <span className="ml-1 hidden sm:inline">Recortar origem</span>
               </button>
 
               <button
@@ -431,7 +432,7 @@ export function AnaliseLabToolbar({
               </button>
               {prefs.offset ? (
                 <>
-                  <label className="flex items-center gap-1 text-[11px] text-neutral-600">
+                  <label className="flex items-center gap-1 text-xs text-neutral-600">
                     mm
                     <input
                       type="number"
@@ -465,7 +466,7 @@ export function AnaliseLabToolbar({
         ) : null}
 
         {!hideViewAids ? (
-          <span className="ml-auto tabular-nums text-[11px] font-semibold text-neutral-700">
+          <span className="ml-auto tabular-nums text-xs font-semibold text-neutral-700">
             Pág. {sizeLabel}
           </span>
         ) : null}

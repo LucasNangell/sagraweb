@@ -1,5 +1,6 @@
 import { cn } from "@sagra/ui";
 import {
+  Eye,
   ListChecks,
   Loader2,
   Lock,
@@ -152,17 +153,18 @@ export function AnaliseLabClientPortalPanel({
 
   return (
     <aside className="relative flex w-[380px] max-w-[42vw] shrink-0 flex-col overflow-hidden border-r border-sagra-border bg-slate-50">
-      <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[10px] font-medium text-amber-900">
-        {previewBanner}
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900">
+        <Eye className="size-3.5 shrink-0" aria-hidden />
+        <span>{previewBanner}</span>
       </div>
 
       <section className="shrink-0 border-b border-sagra-border bg-white px-3 py-2">
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1">
-            <label className="text-[10px] font-semibold text-slate-600">
+            <label className="text-xs font-semibold text-slate-600">
               OS
               {produto ? (
-                <span className="ml-1 rounded bg-slate-100 px-1 text-[9px] text-slate-500">
+                <span className="ml-1 rounded bg-slate-100 px-1 text-xs text-slate-500">
                   {produto}
                 </span>
               ) : null}
@@ -182,7 +184,7 @@ export function AnaliseLabClientPortalPanel({
             </div>
           </div>
           <div className="w-full">
-            <label className="text-[10px] font-semibold text-slate-600">
+            <label className="text-xs font-semibold text-slate-600">
               Versão analisada
             </label>
             <input
@@ -192,7 +194,7 @@ export function AnaliseLabClientPortalPanel({
             />
           </div>
           <div className="min-w-[120px] flex-1">
-            <label className="text-[10px] font-semibold text-slate-600">
+            <label className="text-xs font-semibold text-slate-600">
               Seu nome
             </label>
             <input
@@ -218,7 +220,7 @@ export function AnaliseLabClientPortalPanel({
             />
           </div>
           <div className="w-20">
-            <label className="text-[10px] font-semibold text-slate-600">
+            <label className="text-xs font-semibold text-slate-600">
               Ponto
             </label>
             <input
@@ -279,7 +281,7 @@ export function AnaliseLabClientPortalPanel({
               <ListChecks className="size-3.5 text-secondary-blue" />
               Problemas encontrados
             </span>
-            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-900">
+            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-amber-900">
               {items.length} itens
             </span>
           </header>
@@ -301,7 +303,7 @@ export function AnaliseLabClientPortalPanel({
                 return (
                   <div key={group}>
                     <div className="flex flex-wrap items-center justify-between gap-1 bg-slate-200 px-2 py-1">
-                      <span className="text-[9px] font-bold uppercase text-slate-600">
+                      <span className="text-xs font-bold uppercase text-slate-600">
                         {group}
                         {groupBlocked ? " — enviando…" : ""}
                         {fileUploaded && !groupBlocked
@@ -371,7 +373,7 @@ export function AnaliseLabClientPortalPanel({
                                     Obrigatória
                                   </span>
                                 ) : null}
-                                <span className="text-[9px] text-slate-500">
+                                <span className="text-xs text-slate-500">
                                   — {status}
                                 </span>
                               </div>

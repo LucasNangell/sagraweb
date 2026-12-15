@@ -71,7 +71,7 @@ export function AnaliseLabLibrary({ busy, onRegister }: AnaliseLabLibraryProps) 
           </li>
         ))}
         {!filtered.length && !libraryQuery.isLoading ? (
-          <li className="px-1 text-[11px] text-neutral-400">Nenhum resultado.</li>
+          <li className="px-1 text-xs text-neutral-400">Nenhum resultado.</li>
         ) : null}
       </ul>
       <AnaliseLabLibraryManageModal

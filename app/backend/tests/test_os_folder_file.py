@@ -1,4 +1,4 @@
-"""Testes do endpoint folder-file (pastas Original da OS)."""
+"""Testes do endpoint folder-file (arquivos da pasta da OS)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -15,21 +15,6 @@ def _os_root(tmp_path: Path) -> Path:
     return root
 
 
-class TestIsOriginalOsRelative:
-    def test_accepts_original_and_versioned(self):
-        from routers.os_routes import is_original_os_relative
-
-        assert is_original_os_relative("Original/arte.pdf") is True
-        assert is_original_os_relative("Original V2/sub/a.pdf") is True
-        assert is_original_os_relative("orignal/x.pdf") is True
-
-    def test_rejects_other_folders(self):
-        from routers.os_routes import is_original_os_relative
-
-        assert is_original_os_relative("Sefoc/prova.pdf") is False
-        assert is_original_os_relative("") is False
-
-
 class TestServeOsFolderFile:
     def test_blocks_path_traversal(self, tmp_path, monkeypatch):
         from routers.os_routes import serve_os_folder_file
@@ -44,7 +29,7 @@ class TestServeOsFolderFile:
             serve_os_folder_file(2026, 3100, relative="Original/../Sefoc/x.pdf")
         assert exc.value.status_code == 400
 
-    def test_rejects_file_outside_original(self, tmp_path, monkeypatch):
+    def test_serves_file_outside_original(self, tmp_path, monkeypatch):
         from routers.os_routes import serve_os_folder_file
 
         root = _os_root(tmp_path)
@@ -54,10 +39,14 @@ class TestServeOsFolderFile:
             "routers.os_routes._resolve_os_root_path",
             lambda *_args, **_kwargs: str(root),
         )
+        monkeypatch.setattr(
+            "security.file_access.get_allowed_roots",
+            lambda: [str(root.resolve())],
+        )
 
-        with pytest.raises(HTTPException) as exc:
-            serve_os_folder_file(2026, 3100, relative="Sefoc/prova.pdf")
-        assert exc.value.status_code == 403
+        response = serve_os_folder_file(2026, 3100, relative="Sefoc/prova.pdf")
+        assert isinstance(response, FileResponse)
+        assert Path(response.path).resolve() == pdf.resolve()
 
     def test_rejects_blocked_extension(self, tmp_path, monkeypatch):
         from routers.os_routes import serve_os_folder_file

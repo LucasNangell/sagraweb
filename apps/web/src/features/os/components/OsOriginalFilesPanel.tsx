@@ -21,7 +21,6 @@ import {
 import { queryKeys } from "@/api/query-keys";
 import { tryOpenFileLocally } from "@/lib/sagraLocalOpener";
 import {
-  isOriginalFolderName,
   isPreviewableFileName,
   joinOsAbsolutePath,
 } from "../osOriginalFolders";
@@ -125,10 +124,7 @@ export function OsOriginalFilesPanel({
       setSelected(null);
       return;
     }
-    const originals = rootQuery.data.entries.filter(
-      (entry) => entry.type === "folder" && isOriginalFolderName(entry.name),
-    );
-    setTree(buildTreeNodes(originals));
+    setTree(buildTreeNodes(rootQuery.data.entries));
     setExpanded(new Set());
     setSelected(null);
   }, [enabled, rootQuery.data]);
@@ -255,17 +251,17 @@ export function OsOriginalFilesPanel({
     >
       <section
         className="flex min-w-0 flex-1 flex-col border-r border-slate-200"
-        aria-label="Pastas Original"
+        aria-label="Pasta da OS"
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-slate-100 px-2.5 py-1.5">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Pastas Original
+            Pasta da OS
           </span>
         </div>
         <div className="min-h-0 flex-1 overflow-auto p-1">
           {!enabled ? (
             <p className="px-2 py-6 text-center text-xs text-slate-400">
-              Salve a OS para listar as pastas Original.
+              Salve a OS para listar a pasta da OS.
             </p>
           ) : rootQuery.isLoading ? (
             <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
@@ -284,7 +280,7 @@ export function OsOriginalFilesPanel({
             </p>
           ) : tree.length === 0 ? (
             <p className="px-2 py-6 text-center text-xs text-slate-400">
-              Nenhuma pasta Original encontrada.
+              A pasta da OS está vazia.
             </p>
           ) : (
             tree.map((node) => (

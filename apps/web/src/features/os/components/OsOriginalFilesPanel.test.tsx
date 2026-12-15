@@ -65,11 +65,11 @@ describe("OsOriginalFilesPanel", () => {
     );
   });
 
-  it("lista só pastas Original e ignora Sefoc", async () => {
+  it("lista toda a estrutura da pasta da OS, incluindo Sefoc", async () => {
     renderPanel();
     expect(await screen.findByText("Original")).toBeInTheDocument();
     expect(screen.getByText("Original V2")).toBeInTheDocument();
-    expect(screen.queryByText("Sefoc")).not.toBeInTheDocument();
+    expect(screen.getByText("Sefoc")).toBeInTheDocument();
   });
 
   it("abre no navegador quando o Folder Opener não responde", async () => {

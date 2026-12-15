@@ -18,24 +18,6 @@ export interface OsFolderCreatePanelProps {
   extraNotice?: string;
 }
 
-/** Confirm idêntico ao usado em “Abrir Pasta de Rede” na home. */
-export function confirmCreateOsFolderDialog(
-  osLabel: string,
-  plan: OsFolderPlanResponse,
-): boolean {
-  return window.confirm(
-    `Criar a pasta da OS ${osLabel} na rede?\n\n` +
-      `Nome: ${plan.folder_name}\n` +
-      `Local: ${plan.base_path}\n\n` +
-      `Subpastas:\n` +
-      `• Original\n` +
-      `• Sefoc\n` +
-      `  • Offset\n` +
-      `  • Digital\n` +
-      `  • AdminDocs`,
-  );
-}
-
 export function OsFolderCreatePanel({
   plan,
   planLoading,

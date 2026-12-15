@@ -688,29 +688,17 @@ def browse_os_folder(
     return OsFolderBrowseResponse(root_path=os_root, relative=rel, entries=entries)
 
 
-def is_original_os_relative(relative: str) -> bool:
-    """True se o relativo está sob uma pasta Original (ou o typo Orignal)."""
-    first = (relative or "").replace("\\", "/").split("/")[0].strip()
-    lowered = first.lower()
-    return lowered.startswith(("original", "orignal"))
-
-
 @router.get("/os/{ano}/{id}/folder-file")
 def serve_os_folder_file(
     ano: int,
     id: int,
-    relative: str = Query(..., description="Caminho relativo à raiz da OS, sob Original"),
+    relative: str = Query(..., description="Caminho relativo à raiz da OS"),
 ):
     from security.file_access import resolve_allowed_file_path
 
     rel = _normalize_os_relative_path(relative)
     if not rel:
         raise HTTPException(status_code=400, detail="Caminho inválido.")
-    if not is_original_os_relative(rel):
-        raise HTTPException(
-            status_code=403,
-            detail="Somente arquivos das pastas Original podem ser abertos nesta aba.",
-        )
 
     os_root = _resolve_os_root_path(ano, id)
     if not os_root:

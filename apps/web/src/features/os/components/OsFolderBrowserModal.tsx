@@ -27,7 +27,6 @@ import { tryOpenFolderLocally } from "@/lib/sagraLocalOpener";
 import { homeTestIds } from "@/lib/testId";
 import { isGravacaoExternaFile } from "@/features/gravacao-externa/constants";
 import {
-  confirmCreateOsFolderDialog,
   OsFolderCreatePanel,
 } from "./OsFolderCreatePanel";
 import type { OsSearchRow } from "../types";
@@ -411,10 +410,6 @@ export function OsFolderBrowserModal({
 
   const handleCreateFolder = async () => {
     if (ano == null || id == null || !row || !planQuery.data) {
-      return;
-    }
-    const plan = planQuery.data;
-    if (!confirmCreateOsFolderDialog(formatOsLabel(row), plan)) {
       return;
     }
     setCreateMessage(null);

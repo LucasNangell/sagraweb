@@ -7,10 +7,7 @@ import {
 } from "@/api/os";
 import { queryKeys } from "@/api/query-keys";
 import { formatOsLabel } from "@/lib/format";
-import {
-  confirmCreateOsFolderDialog,
-  OsFolderCreatePanel,
-} from "./OsFolderCreatePanel";
+import { OsFolderCreatePanel } from "./OsFolderCreatePanel";
 import { toast } from "@/components/ui/toastStore";
 
 const PAPELARIA_FOLDER_PREREQUISITE =
@@ -58,9 +55,6 @@ export function OsFolderRequiredGateModal({
 
   const handleCreate = async () => {
     if (!planQuery.data) return;
-    if (!confirmCreateOsFolderDialog(osLabel, planQuery.data)) {
-      return;
-    }
     try {
       await createMutation.mutateAsync();
       onFolderReady();

@@ -551,7 +551,7 @@ export function PapelariaPdfLivePreview({
         const extraId = r.extra_id ?? (r.chave.startsWith("extra:") ? r.chave.slice(6) : null);
         return menuExtrasAtivo && Boolean(extraId) && Boolean(onMoverCampoExtra);
       }
-      return r.tipo !== "rede" && editavel && Boolean(onMoverCampoModelo) && !r.grupo;
+      return r.tipo !== "rede" && editavel && Boolean(onMoverCampoModelo);
     },
     [menuExtrasAtivo, onMoverCampoExtra, editavel, onMoverCampoModelo],
   );
@@ -588,9 +588,24 @@ export function PapelariaPdfLivePreview({
       const isExtra =
         r.tipo === "campo_extra" || r.tipo === "rede_extra" || r.tipo === "partido_extra";
       if (isExtra && extraId) onMoverCampoExtra?.({ extraId, ...ancora });
-      else if (!isExtra) onMoverCampoModelo?.({ chave: r.chave, ...ancora });
+      else if (!isExtra && r.grupo) {
+        // Bloco (agrupado ou detectado na réplica): cada linha anda o mesmo tanto.
+        const dx = area[0] - r.area[0];
+        const dy = area[1] - r.area[1];
+        for (const m of membrosDoGrupo(todasRegioes, r)) {
+          if (!m.texto) continue;
+          const a = ancoraPtDeAreaFrac(
+            [m.area[0] + dx, m.area[1] + dy, m.area[2] + dx, m.area[3] + dy],
+            m.page_w || 595,
+            m.page_h || 842,
+            m.align_h ?? "esquerda",
+            m.align_v ?? "topo",
+          );
+          onMoverCampoModelo?.({ chave: m.chave, ...a });
+        }
+      } else if (!isExtra) onMoverCampoModelo?.({ chave: r.chave, ...ancora });
     },
-    [extrasMeta, onMoverCampoExtra, onMoverCampoModelo],
+    [extrasMeta, onMoverCampoExtra, onMoverCampoModelo, todasRegioes],
   );
 
   const confirmarSetas = useCallback(() => {
@@ -1361,7 +1376,7 @@ export function PapelariaPdfLivePreview({
                       const podeArrastarExtra =
                         isExtra && menuExtrasAtivo && Boolean(extraId) && Boolean(onMoverCampoExtra);
                       const podeArrastarModelo =
-                        isModeloPadrao && editavel && Boolean(onMoverCampoModelo) && !r.grupo;
+                        isModeloPadrao && editavel && Boolean(onMoverCampoModelo);
                       const podeArrastar = podeArrastarExtra || podeArrastarModelo;
                       // Logo do partido só é editada pelo operador (não no portal).
                       if (bloqueada || (r.tipo === "partido_extra" && !menuExtrasAtivo)) {
@@ -1537,11 +1552,13 @@ export function PapelariaPdfLivePreview({
                                     y_pt: ancora.y_pt,
                                   });
                                 } else if (prev.kind === "modelo" && onMoverCampoModelo) {
-                                  onMoverCampoModelo({
-                                    chave: prev.chave,
-                                    x_pt: ancora.x_pt,
-                                    y_pt: ancora.y_pt,
-                                  });
+                                  if (r.grupo) confirmarArea(r, prev.cur);
+                                  else
+                                    onMoverCampoModelo({
+                                      chave: prev.chave,
+                                      x_pt: ancora.x_pt,
+                                      y_pt: ancora.y_pt,
+                                    });
                                 }
                                 // Mantém cur até !atualizando (sem snap-back).
                                 return { ...prev, moved: true, committed: true };

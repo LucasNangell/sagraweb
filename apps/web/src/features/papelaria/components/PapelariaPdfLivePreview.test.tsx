@@ -977,3 +977,60 @@ describe("PapelariaPdfLivePreview — clique, duplo clique e clicar fora", () =>
     expect(screen.getByRole("dialog", { name: "Editar texto da prévia" })).toBeInTheDocument();
   });
 });
+
+describe("PapelariaPdfLivePreview — bloco (réplica) move como os outros campos", () => {
+  const linha = (marcador: string, area: [number, number, number, number]) => ({
+    chave: `0:1:${marcador}`,
+    modelo_id: 0,
+    pagina: 1,
+    pagina_saida: 0,
+    marcador,
+    area,
+    texto: marcador,
+    negrito: [] as Array<[number, number]>,
+    template: "",
+    valores: {},
+    editado: false,
+    grupo: "auto-1",
+    page_w: 100,
+    page_h: 100,
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.previaPdfAoVivo.mockReset();
+    api.previaPdfAoVivo.mockResolvedValue({
+      paginas: ["data:image/png;base64,AAA"],
+      ms: 5,
+      regioes: [linha("Gabinete", [0.1, 0.2, 0.4, 0.25]), linha("Anexo", [0.1, 0.26, 0.3, 0.31])],
+    });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("seta no bloco move cada linha o mesmo tanto", async () => {
+    const onMover = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <PapelariaPdfLivePreview
+          modeloId={7}
+          values={{}}
+          onEditarTexto={vi.fn()}
+          onEditarGrupo={vi.fn()}
+          onAdicionarCampoExtra={vi.fn()}
+          onMoverCampoModelo={onMover}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Editar texto: Gabinete/ }), { ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: "ArrowDown", shiftKey: true });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    const porChave = Object.fromEntries(onMover.mock.calls.map(([p]) => [p.chave, p]));
+    const passo = (5 * 72) / 25.4;
+    expect(porChave["0:1:Gabinete"].y_pt).toBeCloseTo(20 + passo, 1);
+    expect(porChave["0:1:Anexo"].y_pt).toBeCloseTo(26 + passo, 1);
+    expect(porChave["0:1:Anexo"].x_pt).toBeCloseTo(10, 1);
+  });
+});

@@ -49,6 +49,7 @@ import {
   type AnaliseLabMark,
   type AnaliseLabMarkCor,
   type AnaliseLabEdge,
+  type AnaliseLabProblema,
   type SaveAnaliseLabPayload,
   type UpdateAnaliseLabItemPayload,
   type UpdateAnaliseLabMarkPayload,
@@ -60,7 +61,6 @@ import type {
   ProvaWebCropJson,
 } from "@/api/provaWeb";
 import { countPdfPagesInFolder } from "@/features/analise/pdfPageCount";
-import type { ProblemaPadrao } from "@/features/analise/types";
 import { startAnaliseLabRender } from "./analiseLabLocalRender";
 import { versionNeedsCapaMioloPrompt } from "@/features/analise/versionPdfClassify";
 import { ProvaWebViewerShell } from "@/features/prova-web/ProvaWebViewerShell";
@@ -673,7 +673,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     return { pagina: pageNumero, paginas: pageSpec || String(pageNumero) };
   };
 
-  const openLibraryDraft = (problema: ProblemaPadrao) => {
+  const openLibraryDraft = (problema: AnaliseLabProblema) => {
     if (actionBusy) return;
     if (panelDirtyRef.current && !confirmDiscardUnsavedChanges()) {
       return;
@@ -706,7 +706,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     confirmSplit = false,
     opts?: { closePanel?: boolean },
   ): Promise<AnaliseLabItem | null> => {
-    if (!draftLibraryItem?.idProblemaPadrao) return null;
+    if (!draftLibraryItem?.idProblemaLab) return null;
     const closePanel = opts?.closePanel ?? true;
     const pendingProvidencias = draftProvidenciasRef.current;
     if (pendingRegister && pendingRegister.chave_operacao !== draftOperationRef.current) {
@@ -727,7 +727,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       }
       const registration: Parameters<typeof registerAnaliseLabItem>[2] = {
         chave_operacao: draftOperationRef.current,
-        id_problema: draftLibraryItem.idProblemaPadrao,
+        id_problema: draftLibraryItem.idProblemaLab,
         titulo: payload.titulo,
         html_snapshot: payload.html_snapshot,
         escopo,
@@ -789,7 +789,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     pageScope?: ReturnType<typeof pagesSpecToItemScope>,
   ): Promise<number | null> => {
     if (selectedItemId) return selectedItemId;
-    if (!draftLibraryItem?.idProblemaPadrao) return null;
+    if (!draftLibraryItem?.idProblemaLab) return null;
 
     const base: UpdateAnaliseLabItemPayload = draftPayloadRef.current ?? {
       titulo: draftLibraryItem.titulo,

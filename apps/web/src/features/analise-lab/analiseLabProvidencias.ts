@@ -140,7 +140,8 @@ export function draftsToProvidenciasPayload(rows: ProvidenciaDraft[]) {
     .map((r, i) => ({
       ...(r.id != null ? { id: r.id } : {}),
       texto: r.texto.trim(),
-      tipo: PROVIDENCIA_TIPO_LIVRE,
+      // Mantém o tipo da biblioteca do Lab (cliente_corrige, grafica_ajusta, imprimir_como_esta).
+      tipo: r.tipo || PROVIDENCIA_TIPO_LIVRE,
       ordem: i,
       selecionada: r.selecionada,
       origem: r.origem === "sistema" ? "manual" : r.origem,

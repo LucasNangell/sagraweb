@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   centeredCropMm,
   coverSpreadTargetMm,
+  fitCoverSpreadTargetMm,
   isAutoFillableCrop,
   remainsMatchTarget,
 } from "./provaWebCenteredCrop";
@@ -109,5 +110,29 @@ describe("isAutoFillableCrop", () => {
         source: "trimbox",
       }),
     ).toBe(false);
+  });
+});
+
+describe("fitCoverSpreadTargetMm", () => {
+  const opts = {
+    faceWidthMm: 220,
+    faceHeightMm: 170,
+    lombadaMm: 10,
+    orelhaEsquerdaMm: 0,
+    orelhaDireitaMm: 0,
+  };
+
+  it("gira a face quando o formato veio invertido e só assim cabe", () => {
+    // Capa aberta real: 2 × 170 + 10 = 350 de largura, 220 de altura (+ sangria).
+    expect(fitCoverSpreadTargetMm(opts, 373, 243)).toEqual({ w: 350, h: 220 });
+  });
+
+  it("mantém a orientação informada quando ela cabe", () => {
+    expect(fitCoverSpreadTargetMm(opts, 470, 190)).toEqual({ w: 450, h: 170 });
+  });
+
+  it("sem MediaBox ou sem encaixe devolve a orientação informada", () => {
+    expect(fitCoverSpreadTargetMm(opts, 0, 0)).toEqual({ w: 450, h: 170 });
+    expect(fitCoverSpreadTargetMm(opts, 100, 100)).toEqual({ w: 450, h: 170 });
   });
 });

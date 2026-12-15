@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from services import analise_lab_biblioteca_service as lab_biblioteca
 from services import analise_lab_service as lab
 from services import analise_lab_items_service as lab_items
 from services import analise_lab_providencias_service as lab_prov
@@ -1518,6 +1519,69 @@ def remove_marca(ano: int, os_id: int, mark_id: int, request: Request):
     return {"ok": True}
 
 
+class AnaliseLabBibliotecaProvidenciaIn(BaseModel):
+    texto: str = Field("", max_length=4000)
+    tipo: str = "cliente_corrige"
+    selecionada_padrao: bool = True
+
+
+class AnaliseLabBibliotecaProblemaIn(BaseModel):
+    titulo: str = Field(..., max_length=255)
+    categoria_id: Optional[int] = None
+    descricao: Optional[str] = None
+    observacoes: Optional[str] = None
+    nota_interna: Optional[str] = None
+    providencias: list[AnaliseLabBibliotecaProvidenciaIn] = Field(default_factory=list)
+
+
+def _origem_problema_lab(problema_id: Optional[int]) -> Optional[int]:
+    if not problema_id:
+        return None
+    problema = lab_biblioteca.get_problema(int(problema_id))
+    if not problema:
+        raise ValueError("Problema da biblioteca não encontrado.")
+    return problema.get("origemProblemaPadraoId")
+
+
+@router.get("/analise-lab/biblioteca")
+def list_biblioteca(request: Request, incluir_inativos: bool = Query(False)):
+    _require_analise(request)
+    return {"problemas": lab_biblioteca.list_problemas(incluir_inativos), "categorias": lab_biblioteca.list_categorias()}
+
+
+def _salvar_biblioteca(problema_id: Optional[int], body: AnaliseLabBibliotecaProblemaIn) -> dict[str, Any]:
+    try:
+        return {"ok": True, "problema": lab_biblioteca.salvar_problema(problema_id, body.model_dump())}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/analise-lab/biblioteca")
+def create_biblioteca(body: AnaliseLabBibliotecaProblemaIn, request: Request):
+    _require_analise(request)
+    return _salvar_biblioteca(None, body)
+
+
+@router.put("/analise-lab/biblioteca/{problema_id}")
+@router.post("/analise-lab/biblioteca/{problema_id}/atualizar")
+def update_biblioteca(problema_id: int, body: AnaliseLabBibliotecaProblemaIn, request: Request):
+    _require_analise(request)
+    return _salvar_biblioteca(problema_id, body)
+
+
+@router.delete("/analise-lab/biblioteca/{problema_id}")
+@router.post("/analise-lab/biblioteca/{problema_id}/excluir")
+def deactivate_biblioteca(problema_id: int, request: Request):
+    _require_analise(request)
+    try:
+        lab_biblioteca.desativar_problema(problema_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"ok": True}
+
+
 @router.get("/os/{ano}/{os_id}/analise-lab/itens")
 def list_itens(ano: int, os_id: int, request: Request):
     _require_analise(request)
@@ -1574,15 +1638,19 @@ def register_item_atomic(ano: int, os_id: int, body: AnaliseLabItemRegister, req
                     saved_ids = previous["ItensJson"]
                     ids.extend(json.loads(saved_ids) if isinstance(saved_ids, str) else saved_ids)
                     return
+            id_padrao = None
             if body.id_problema:
-                cursor.execute("SELECT ID FROM tabProblemasPadrao WHERE ID = %s", (body.id_problema,))
-                if not cursor.fetchone():
-                    raise ValueError("Problema padrão não encontrado.")
+                # id_problema é da biblioteca do Lab; ID_ProblemaPadrao guarda a origem na Análise.
+                cursor.execute("SELECT OrigemProblemaPadraoID FROM tabAnaliseLabProblema WHERE ID = %s", (body.id_problema,))
+                origem = cursor.fetchone()
+                if not origem:
+                    raise ValueError("Problema da biblioteca não encontrado.")
+                id_padrao = origem["OrigemProblemaPadraoID"]
             cursor.execute("SELECT COALESCE(MAX(Ordem), 0) AS ordem FROM tabAnaliseLabItem WHERE SessaoID = %s", (session["id"],))
             ordem = int(cursor.fetchone()["ordem"])
             for comp in groups:
                 ordem += 1
-                cursor.execute("INSERT INTO tabAnaliseLabItem (SessaoID, ID_ProblemaPadrao, Titulo, HtmlSnapshot, Obs, Componente, Escopo, Pagina, Paginas, VersaoLabel, Ordem, ResolucaoObrigatoria, PontoRegistro) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", (session["id"], body.id_problema, titulo, body.html_snapshot or "", (body.obs or "").strip() or None, comp, escopo, pagina, paginas, session.get("versaoLabel") or "", ordem, int(body.resolucao_obrigatoria), _session_ponto(request)))
+                cursor.execute("INSERT INTO tabAnaliseLabItem (SessaoID, ID_ProblemaPadrao, ID_ProblemaLab, Titulo, HtmlSnapshot, Obs, Componente, Escopo, Pagina, Paginas, VersaoLabel, Ordem, ResolucaoObrigatoria, PontoRegistro) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", (session["id"], id_padrao, body.id_problema, titulo, body.html_snapshot or "", (body.obs or "").strip() or None, comp, escopo, pagina, paginas, session.get("versaoLabel") or "", ordem, int(body.resolucao_obrigatoria), _session_ponto(request)))
                 item_id = int(cursor.lastrowid)
                 lab_prov.replace_for_item(item_id, [p.model_dump() for p in body.providencias], cursor=cursor)
                 ids.append(item_id)
@@ -1645,7 +1713,8 @@ def create_item(ano: int, os_id: int, body: AnaliseLabItemCreate, request: Reque
             pagina=body.pagina,
             paginas=body.paginas,
             versao_label=body.versao_label or session.get("versaoLabel") or "",
-            id_problema_padrao=int(body.id_problema) if body.id_problema else None,
+            id_problema_padrao=_origem_problema_lab(body.id_problema),
+            id_problema_lab=int(body.id_problema) if body.id_problema else None,
             obs=body.obs,
             ponto=_session_ponto(request),
             resolucao_obrigatoria=False,

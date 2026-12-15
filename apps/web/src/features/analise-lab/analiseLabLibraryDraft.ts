@@ -1,13 +1,10 @@
-import type { ProblemaPadrao } from "@/features/analise/types";
-
-import type { AnaliseLabItemEscopo } from "@/api/analiseLab";
+import type { AnaliseLabItemEscopo, AnaliseLabProblema } from "@/api/analiseLab";
 
 import { toBalloonHtml } from "./analiseLabBalloonHtml";
 import type { AnaliseLabItemPanelModel } from "./AnaliseLabItemPanel";
-import { seedProvidenciasDraft } from "./analiseLabProvidencias";
 
 export function buildLibraryDraft(args: {
-  problema: ProblemaPadrao;
+  problema: AnaliseLabProblema;
   escopo: AnaliseLabItemEscopo;
   pagina: number;
   pageSpec: string;
@@ -15,14 +12,15 @@ export function buildLibraryDraft(args: {
 }): AnaliseLabItemPanelModel {
   const titulo = (args.problema.TituloPT || "").trim() || "Problema técnico";
   const rawHtml = args.problema.ProbTecHTML || "";
-  const providencias = seedProvidenciasDraft(rawHtml).map((p, i) => ({
+  // Providências estruturadas da biblioteca do Lab: uma linha por opção, com tipo.
+  const providencias = (args.problema.providencias || []).map((p, i) => ({
     id: -(i + 1),
     labItemId: 0,
     texto: p.texto,
-    tipo: p.tipo as "livre" | string,
-    ordem: p.ordem,
-    selecionada: p.selecionada,
-    origem: p.origem as "biblioteca" | "manual" | string,
+    tipo: p.tipo,
+    ordem: i,
+    selecionada: p.selecionadaPadrao,
+    origem: "biblioteca",
   }));
   const pagina =
     args.escopo === "arquivo"
@@ -31,7 +29,9 @@ export function buildLibraryDraft(args: {
         ? 1
         : Math.max(1, args.pagina || 1);
   return {
-    idProblemaPadrao: args.problema.ID,
+    idProblemaPadrao: args.problema.origemProblemaPadraoId,
+    idProblemaLab: args.problema.ID,
+    notaInterna: args.problema.notaInterna || null,
     titulo,
     htmlSnapshot: toBalloonHtml(rawHtml, titulo, { stripProvidencias: true }),
     obs: null,

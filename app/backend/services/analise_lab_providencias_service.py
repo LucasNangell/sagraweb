@@ -19,6 +19,19 @@ ORIGEM_SISTEMA = "sistema"
 ORIGEM_MANUAL = "manual"
 
 AUTORIZAR_TEXTO = "Autorizar impressão desconsiderando o problema"
+# Tipos da biblioteca do Lab (cliente_corrige | grafica_ajusta | imprimir_como_esta) + livre.
+TIPOS_VALIDOS = frozenset({TIPO_LIVRE, "cliente_corrige", "grafica_ajusta", "imprimir_como_esta"})
+_OU_FINAL_RE = re.compile(r"[\s;,]*\bou\s*[.;]?\s*$", re.IGNORECASE)
+
+
+def _tipo_valido(tipo: Optional[str]) -> str:
+    t = (tipo or TIPO_LIVRE).strip()
+    return t if t in TIPOS_VALIDOS else TIPO_LIVRE
+
+
+def sem_ou_final(texto: str) -> str:
+    """Remove o «; ou» final: o «ou» entre opções é gerado na projeção."""
+    return _OU_FINAL_RE.sub("", texto or "").strip()
 
 _SELECT = """
     ID, LabItemID, Texto, Tipo, Ordem, Selecionada, Origem,
@@ -64,10 +77,13 @@ class _ActionItemParser(HTMLParser):
         if tag.lower() in ("li", "div", "p") and "action-item" in classes.split():
             self._in_action = True
             self._buf = []
+        elif self._in_action and tag.lower() == "br":
+            self._buf.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
         if self._in_action and tag.lower() in ("li", "div", "p"):
-            text = re.sub(r"\s+", " ", "".join(self._buf)).strip()
+            linhas = (re.sub(r"\s+", " ", l).strip() for l in "".join(self._buf).split("\n"))
+            text = "\n".join(l for l in linhas if l)
             if text:
                 self.items.append(text)
             self._in_action = False
@@ -75,7 +91,7 @@ class _ActionItemParser(HTMLParser):
 
     def handle_data(self, data: str) -> None:
         if self._in_action:
-            self._buf.append(data)
+            self._buf.append(data.replace("\n", " "))
 
 
 def parse_providencias_from_html(html: str) -> list[str]:
@@ -129,7 +145,7 @@ def dedupe_autorizar_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not texto:
             continue
         row = dict(raw)
-        row["tipo"] = TIPO_LIVRE
+        row["tipo"] = _tipo_valido(tipo)
         if (row.get("origem") or "") == ORIGEM_SISTEMA:
             row["origem"] = ORIGEM_MANUAL
         kept.append(row)
@@ -253,7 +269,8 @@ def seed_for_item(lab_item_id: int, html_snapshot: str) -> list[dict[str, Any]]:
     parsed = parse_providencias_from_html(html_snapshot or "")
     ordem = 0
     for text in parsed:
-        if is_autorizar_texto(text):
+        text = sem_ou_final(text)
+        if not text or is_autorizar_texto(text):
             continue
         _insert_row(
             lab_item_id,
@@ -293,9 +310,17 @@ def build_providencias_html(providencias: list[dict[str, Any]]) -> str:
     selected = [p for p in providencias if p.get("selecionada")]
     if not selected:
         return ""
+    textos = [sem_ou_final(p.get("texto") or "") for p in selected]
+    textos = [t for t in textos if t]
+    if not textos:
+        return ""
+    # Cada providência é uma opção («; ou» entre elas); quebras de linha são passos da mesma opção.
     items = "".join(
-        f'<li class="action-item">{_escape_html(p.get("texto") or "")}</li>'
-        for p in selected
+        '<li class="action-item">'
+        + "<br>\n".join(_escape_html(l.strip()) for l in t.splitlines() if l.strip())
+        + ("; ou" if i < len(textos) - 1 else "")
+        + "</li>"
+        for i, t in enumerate(textos)
     )
     return (
         '<div class="providencias-bar">Providências</div>'
@@ -367,7 +392,7 @@ def replace_for_item(
         cleaned.append(
             {
                 "texto": texto[:4000],
-                "tipo": TIPO_LIVRE,
+                "tipo": _tipo_valido(tipo),
                 "ordem": int(raw.get("ordem") if raw.get("ordem") is not None else i),
                 "selecionada": bool(raw.get("selecionada", True)),
                 "origem": origem,

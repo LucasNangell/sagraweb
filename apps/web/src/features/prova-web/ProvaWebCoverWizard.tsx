@@ -12,7 +12,7 @@ import { ProvaWebCropPanel } from "./ProvaWebCropPanel";
 import type { ProvaWebCropSource } from "./provaWebCropSource";
 import {
   centeredCropMm,
-  coverSpreadTargetMm,
+  fitCoverSpreadTargetMm,
   hasAutoDetectedCrop,
   isAutoFillableCrop,
   resolveSeedCrop,
@@ -120,16 +120,22 @@ export function ProvaWebCoverWizard({
     if (value.layout !== "spread") {
       return { w: faceW, h: faceH };
     }
-    return coverSpreadTargetMm({
-      faceWidthMm: faceW,
-      faceHeightMm: faceH,
-      lombadaMm: value.lombadaMm,
-      orelhaEsquerdaMm: value.orelhaEsquerdaMm ?? 0,
-      orelhaDireitaMm: value.orelhaDireitaMm ?? 0,
-    });
+    return fitCoverSpreadTargetMm(
+      {
+        faceWidthMm: faceW,
+        faceHeightMm: faceH,
+        lombadaMm: value.lombadaMm,
+        orelhaEsquerdaMm: value.orelhaEsquerdaMm ?? 0,
+        orelhaDireitaMm: value.orelhaDireitaMm ?? 0,
+      },
+      mediaW,
+      mediaH,
+    );
   }, [
     faceW,
     faceH,
+    mediaW,
+    mediaH,
     value.layout,
     value.lombadaMm,
     value.orelhaEsquerdaMm,
@@ -138,6 +144,8 @@ export function ProvaWebCoverWizard({
 
   const suggestedLayout: CoverLayout = useMemo(() => {
     if (capaMeta.data?.likelySpread) return "spread";
+    // Arquivo de capa com uma página só: é a capa aberta.
+    if (capaMeta.data?.pageCount === 1) return "spread";
     const capaW = capaMeta.data?.widthMm ?? 0;
     const capaH = capaMeta.data?.heightMm ?? 0;
     let mioloW = mioloMeta.data?.widthMm ?? 0;
@@ -153,17 +161,32 @@ export function ProvaWebCoverWizard({
   useEffect(() => {
     if (!capaMeta.data || seededMetaRef.current) return;
     seededMetaRef.current = true;
-    if (preserveInitialConfig) return;
-    const layout = value.layout || suggestedLayout;
+    const singlePage = capaMeta.data.pageCount === 1;
+    if (preserveInitialConfig) {
+      // Configuração salva é mantida; só um arquivo de 1 página ainda sem cortes vira capa aberta.
+      const noSavedCrop =
+        !value.crop ||
+        (value.crop.top === 0 && value.crop.right === 0 &&
+          value.crop.bottom === 0 && value.crop.left === 0);
+      if (singlePage && value.layout !== "spread" && noSavedCrop) {
+        onChange({ ...value, layout: "spread", sheets: DEFAULT_SPREAD_SHEETS });
+      }
+      return;
+    }
+    const layout = singlePage ? "spread" : value.layout || suggestedLayout;
     const target =
       layout === "spread" && faceW && faceH
-        ? coverSpreadTargetMm({
-            faceWidthMm: faceW,
-            faceHeightMm: faceH,
-            lombadaMm: value.lombadaMm,
-            orelhaEsquerdaMm: value.orelhaEsquerdaMm ?? 0,
-            orelhaDireitaMm: value.orelhaDireitaMm ?? 0,
-          })
+        ? fitCoverSpreadTargetMm(
+            {
+              faceWidthMm: faceW,
+              faceHeightMm: faceH,
+              lombadaMm: value.lombadaMm,
+              orelhaEsquerdaMm: value.orelhaEsquerdaMm ?? 0,
+              orelhaDireitaMm: value.orelhaDireitaMm ?? 0,
+            },
+            capaMeta.data.widthMm ?? 0,
+            capaMeta.data.heightMm ?? 0,
+          )
         : faceW && faceH
           ? { w: faceW, h: faceH }
           : null;
@@ -466,8 +489,8 @@ export function ProvaWebCoverWizard({
             formatoLabel={formatoLabel}
             formatoLarguraMm={formatoLarguraMm}
             formatoAlturaMm={formatoAlturaMm}
-            seedTargetWidthMm={spreadTarget?.w ?? null}
-            seedTargetHeightMm={spreadTarget?.h ?? null}
+            seedTargetWidthMm={value.layout === "spread" ? spreadTarget?.w ?? null : null}
+            seedTargetHeightMm={value.layout === "spread" ? spreadTarget?.h ?? null : null}
             cropSource={cropSource}
             coverGuides={
               value.layout === "spread"

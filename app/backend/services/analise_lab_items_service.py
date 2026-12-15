@@ -21,11 +21,13 @@ COMPONENTES = frozenset({"Capa", "Miolo", "Arq. Único"})
 ESCOPOS = frozenset({"pagina", "paginas", "arquivo"})
 
 _SELECT_ITEM = """
-    ID, SessaoID, ID_ProblemaPadrao, Titulo, HtmlSnapshot, Obs,
+    ID, SessaoID, ID_ProblemaPadrao, ID_ProblemaLab, Titulo, HtmlSnapshot, Obs,
     Componente, Escopo, Pagina, Paginas, VersaoLabel, Ordem,
     ResolucaoObrigatoria, CorrigidoSefoc, ObsCorrecaoSefoc,
     ItemAnaliseID, PontoRegistro,
-    DataRegistro, DataAtualizacao, EdicaoVersao
+    DataRegistro, DataAtualizacao, EdicaoVersao,
+    (SELECT lp.NotaInterna FROM tabAnaliseLabProblema lp
+      WHERE lp.ID = tabAnaliseLabItem.ID_ProblemaLab) AS NotaInterna
 """
 
 
@@ -47,6 +49,11 @@ def _row_to_item(row: dict[str, Any]) -> dict[str, Any]:
             if row.get("ID_ProblemaPadrao") is not None
             else None
         ),
+        "idProblemaLab": (
+            int(row["ID_ProblemaLab"]) if row.get("ID_ProblemaLab") is not None else None
+        ),
+        # Nota da SEFOC no problema da biblioteca: só para o painel, nunca no snapshot.
+        "notaInterna": (row.get("NotaInterna") or "").strip() or None,
         "titulo": (row.get("Titulo") or "").strip(),
         "htmlSnapshot": row.get("HtmlSnapshot") or "",
         "obs": (row.get("Obs") or "").strip() or None,
@@ -66,6 +73,20 @@ def _row_to_item(row: dict[str, Any]) -> dict[str, Any]:
         "dataRegistro": _iso(row.get("DataRegistro")),
         "dataAtualizacao": _iso(row.get("DataAtualizacao")),
     }
+
+
+def providencias_da_biblioteca(problema: dict[str, Any]) -> list[dict[str, Any]]:
+    """Providências do problema da biblioteca do Lab → formato de tabAnaliseLabItemProvidencia."""
+    return [
+        {
+            "texto": p.get("texto") or "",
+            "tipo": p.get("tipo") or lab_prov.TIPO_LIVRE,
+            "ordem": i,
+            "selecionada": bool(p.get("selecionadaPadrao", True)),
+            "origem": lab_prov.ORIGEM_BIBLIOTECA,
+        }
+        for i, p in enumerate(problema.get("providencias") or [])
+    ]
 
 
 def role_to_componente(role: str, *, modo: str) -> str:
@@ -209,9 +230,11 @@ def add_item(
     paginas: Optional[str] = None,
     versao_label: str = "",
     id_problema_padrao: Optional[int] = None,
+    id_problema_lab: Optional[int] = None,
     obs: Optional[str] = None,
     ponto: Optional[int] = None,
     resolucao_obrigatoria: bool = False,
+    providencias: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     titulo_n = (titulo or "").strip()[:255]
     if not titulo_n:
@@ -226,14 +249,15 @@ def add_item(
     db.execute_query(
         """
         INSERT INTO tabAnaliseLabItem
-            (SessaoID, ID_ProblemaPadrao, Titulo, HtmlSnapshot, Obs,
+            (SessaoID, ID_ProblemaPadrao, ID_ProblemaLab, Titulo, HtmlSnapshot, Obs,
              Componente, Escopo, Pagina, Paginas, VersaoLabel, Ordem,
              ResolucaoObrigatoria, PontoRegistro)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             int(sessao_id),
             int(id_problema_padrao) if id_problema_padrao is not None else None,
+            int(id_problema_lab) if id_problema_lab is not None else None,
             titulo_n,
             html_snapshot or "",
             (obs or "").strip() or None,
@@ -260,9 +284,13 @@ def add_item(
     if not rows:
         raise RuntimeError("Falha ao gravar item.")
     item = _row_to_item(rows[0])
-    item["providencias"] = lab_prov.seed_for_item(
-        int(item["id"]), item.get("htmlSnapshot") or ""
-    )
+    if providencias is not None:
+        lab_prov.replace_for_item(int(item["id"]), providencias)
+        item = get_item(int(item["id"])) or item
+    else:
+        item["providencias"] = lab_prov.seed_for_item(
+            int(item["id"]), item.get("htmlSnapshot") or ""
+        )
     item["resolucaoObrigatoria"] = lab_prov.sync_resolucao_obrigatoria(int(item["id"]))
     return item
 
@@ -389,6 +417,7 @@ def build_replica_payload(
         "paginas": item.get("paginas"),
         "versao_label": (versao_label or "").strip()[:128],
         "id_problema_padrao": item.get("idProblemaPadrao"),
+        "id_problema_lab": item.get("idProblemaLab"),
         "obs": item.get("obs"),
         "resolucao_obrigatoria": bool(item.get("resolucaoObrigatoria")),
     }
@@ -535,20 +564,18 @@ def register_from_library(
     if not session:
         raise ValueError("Sessão não encontrada.")
 
-    rows = db.execute_query(
-        """
-        SELECT ID, TituloPT, ProbTecHTML, Categoria
-        FROM tabProblemasPadrao
-        WHERE ID = %(id)s
-        LIMIT 1
-        """,
-        {"id": int(id_problema)},
-    )
-    if not rows:
-        raise ValueError("Problema padrão não encontrado.")
-    padrao = rows[0]
+    from services.analise_lab_biblioteca_service import get_problema
+
+    padrao = get_problema(int(id_problema))
+    if not padrao:
+        raise ValueError("Problema da biblioteca não encontrado.")
     titulo = (padrao.get("TituloPT") or "").strip() or "Problema técnico"
     html = padrao.get("ProbTecHTML") or ""
+    lib_kwargs = {
+        "id_problema_padrao": padrao.get("origemProblemaPadraoId"),
+        "id_problema_lab": int(padrao["ID"]),
+        "providencias": providencias_da_biblioteca(padrao),
+    }
 
     esc, pagina_n, paginas_n = _normalize_scope(
         escopo=escopo, pagina=pagina, paginas=paginas
@@ -591,7 +618,7 @@ def register_from_library(
                 pagina=0,
                 paginas=None,
                 versao_label=versao_label or session.get("versaoLabel") or "",
-                id_problema_padrao=int(id_problema),
+                **lib_kwargs,
                 ponto=ponto,
             )
         elif esc == "arquivo":
@@ -604,7 +631,7 @@ def register_from_library(
                 pagina=0,
                 paginas=None,
                 versao_label=versao_label or session.get("versaoLabel") or "",
-                id_problema_padrao=int(id_problema),
+                **lib_kwargs,
                 ponto=ponto,
             )
         elif len(plist) == 1:
@@ -617,7 +644,7 @@ def register_from_library(
                 pagina=plist[0],
                 paginas=None,
                 versao_label=versao_label or session.get("versaoLabel") or "",
-                id_problema_padrao=int(id_problema),
+                **lib_kwargs,
                 ponto=ponto,
             )
         else:
@@ -630,7 +657,7 @@ def register_from_library(
                 pagina=plist[0],
                 paginas=format_page_spec(plist),
                 versao_label=versao_label or session.get("versaoLabel") or "",
-                id_problema_padrao=int(id_problema),
+                **lib_kwargs,
                 ponto=ponto,
             )
         created.append(item)

@@ -9,6 +9,7 @@ import type {
   UpdateAnaliseLabItemPayload,
   UpdateAnaliseLabMarkPayload,
 } from "@/api/analiseLab";
+import { ANALISE_LAB_PROBLEMA_TIPOS } from "@/api/analiseLab";
 import { AnaliseHtmlEditor } from "@/features/analise/components/AnaliseHtmlEditor";
 import { AnaliseLabMarkCompactEditor } from "./AnaliseLabMarkCompactEditor";
 import {
@@ -46,6 +47,8 @@ export interface AnaliseLabItemPanelModel {
   corrigidoSefoc?: boolean;
   obsCorrecaoSefoc?: string | null;
   idProblemaPadrao?: number | null;
+  idProblemaLab?: number | null;
+  notaInterna?: string | null;
   providencias?: AnaliseLabItemProvidencia[];
 }
 
@@ -216,7 +219,7 @@ export function AnaliseLabItemPanel({
     skipBaselineOnceRef.current = true;
     userEditedRef.current = false;
     htmlInteractiveRef.current = false;
-  }, [item.id, item.idProblemaPadrao]);
+  }, [item.id, item.idProblemaLab]);
 
   const currentSnapshot = useMemo(
     () =>
@@ -514,6 +517,13 @@ export function AnaliseLabItemPanel({
         />
       </label>
 
+      {item.notaInterna ? (
+        <div className="rounded border border-sagra-danger/40 bg-red-50 px-2 py-1.5 text-xs text-sagra-danger">
+          <p className="font-semibold">Nota interna (SEFOC) — não vai ao cliente</p>
+          <p className="whitespace-pre-wrap">{item.notaInterna}</p>
+        </div>
+      ) : null}
+
       <div className="space-y-2 rounded border border-sagra-border bg-neutral-50 p-2 text-xs">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs font-semibold uppercase text-neutral-600">
@@ -557,6 +567,12 @@ export function AnaliseLabItemPanel({
                     );
                   }}
                 />
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                {tipoLabel(row.tipo) ? (
+                  <span className="text-[10px] font-medium uppercase text-neutral-500">
+                    {tipoLabel(row.tipo)}
+                  </span>
+                ) : null}
                 <textarea
                   value={row.texto}
                   disabled={busy}
@@ -575,6 +591,7 @@ export function AnaliseLabItemPanel({
                     );
                   }}
                 />
+                </div>
                 <button
                   type="button"
                   className="inline-flex size-6 shrink-0 items-center justify-center rounded text-sagra-danger hover:bg-red-50 disabled:opacity-50"
@@ -748,6 +765,10 @@ export function AnaliseLabItemPanel({
   );
 }
 
+function tipoLabel(tipo: string | undefined): string | undefined {
+  return ANALISE_LAB_PROBLEMA_TIPOS.find((t) => t.value === tipo)?.label;
+}
+
 export function toPanelModel(item: AnaliseLabItem): AnaliseLabItemPanelModel {
   return {
     id: item.id,
@@ -762,6 +783,8 @@ export function toPanelModel(item: AnaliseLabItem): AnaliseLabItemPanelModel {
     corrigidoSefoc: item.corrigidoSefoc,
     obsCorrecaoSefoc: item.obsCorrecaoSefoc,
     idProblemaPadrao: item.idProblemaPadrao,
+    idProblemaLab: item.idProblemaLab,
+    notaInterna: item.notaInterna,
     providencias: item.providencias,
   };
 }

@@ -82,6 +82,31 @@ export function coverSpreadTargetMm(opts: {
   };
 }
 
+/**
+ * Alvo da capa aberta que cabe no MediaBox. O formato da OS chega às vezes
+ * invertido (largura × altura lido como altura × largura); se a face na
+ * orientação informada não couber, tenta a face girada. Sem MediaBox ou se
+ * nada couber, devolve o alvo na orientação informada.
+ */
+export function fitCoverSpreadTargetMm(
+  opts: Parameters<typeof coverSpreadTargetMm>[0],
+  mediaW: number,
+  mediaH: number,
+): { w: number; h: number } {
+  const asGiven = coverSpreadTargetMm(opts);
+  if (mediaW <= 0 || mediaH <= 0) return asGiven;
+  const rotated = coverSpreadTargetMm({
+    ...opts,
+    faceWidthMm: opts.faceHeightMm,
+    faceHeightMm: opts.faceWidthMm,
+  });
+  const fits = (t: { w: number; h: number }) =>
+    t.w <= mediaW + 0.05 && t.h <= mediaH + 0.05;
+  if (fits(asGiven)) return asGiven;
+  if (fits(rotated)) return rotated;
+  return asGiven;
+}
+
 export function formatOsLabel(
   formato: string | null | undefined,
   larguraMm: number | null | undefined,

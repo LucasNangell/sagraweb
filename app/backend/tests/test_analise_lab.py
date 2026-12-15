@@ -268,6 +268,8 @@ def test_register_problem_and_providencias_uses_same_transaction(monkeypatch: py
                 return {"ordem": 0}
             if "HtmlSnapshot" in calls[-1]:
                 return {"HtmlSnapshot": "<p>Descrição</p>"}
+            if "FROM tabAnaliseLabProblema " in calls[-1]:
+                return {"OrigemProblemaPadraoID": 7}
             return {"ID": 1}
     monkeypatch.setattr(routes.lab_items.db, "execute_transaction", lambda operations: [op(Cursor()) for op in operations])
     monkeypatch.setattr(routes.lab_items, "get_item", lambda item_id: {"id": item_id})
@@ -407,7 +409,7 @@ def test_register_split_requires_confirmation_and_writes_both(monkeypatch: pytes
             self.sql = sql
             if sql.startswith("INSERT INTO tabAnaliseLabItem "):
                 self.lastrowid += 1
-                inserted.append(params[5])
+                inserted.append(params[6])
         def fetchone(self):
             if "tabAnaliseLabSessao" in self.sql:
                 return {"ID": 1, "VersaoLabel": "v1", "Modo": "capa_miolo"}

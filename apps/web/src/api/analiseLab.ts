@@ -120,6 +120,10 @@ export interface AnaliseLabItem {
   id: number;
   sessaoId: number;
   idProblemaPadrao?: number | null;
+  /** Problema da biblioteca própria do Lab (tabAnaliseLabProblema). */
+  idProblemaLab?: number | null;
+  /** Nota interna da SEFOC no problema da biblioteca; nunca vai ao cliente. */
+  notaInterna?: string | null;
   titulo: string;
   htmlSnapshot: string;
   obs?: string | null;
@@ -631,3 +635,80 @@ export async function concluirAnaliseLab(
 }
 
 export type AnaliseLabModo = Extract<ProvaWebModo, "unico" | "capa_miolo">;
+
+/* ---------- Biblioteca própria do Lab (independente da Análise) ---------- */
+
+export type AnaliseLabProblemaTipo =
+  | "cliente_corrige"
+  | "grafica_ajusta"
+  | "imprimir_como_esta";
+
+export const ANALISE_LAB_PROBLEMA_TIPOS: { value: AnaliseLabProblemaTipo; label: string }[] = [
+  { value: "cliente_corrige", label: "Cliente corrige" },
+  { value: "grafica_ajusta", label: "Gráfica ajusta (com autorização)" },
+  { value: "imprimir_como_esta", label: "Imprimir como está" },
+];
+
+export interface AnaliseLabBibliotecaProvidencia {
+  id?: number;
+  texto: string;
+  tipo: AnaliseLabProblemaTipo | string;
+  ordem: number;
+  selecionadaPadrao: boolean;
+}
+
+export interface AnaliseLabProblema {
+  ID: number;
+  TituloPT: string;
+  /** HTML projetado (descrição + providências + observações), sem nota interna. */
+  ProbTecHTML: string;
+  Categoria: string;
+  categoriaId: number | null;
+  categoriaOrdem: number;
+  descricao: string;
+  observacoes: string;
+  notaInterna: string;
+  ativo: boolean;
+  origemProblemaPadraoId: number | null;
+  providencias: AnaliseLabBibliotecaProvidencia[];
+}
+
+export interface AnaliseLabCategoria {
+  id: number;
+  nome: string;
+  ordem: number;
+}
+
+export interface AnaliseLabProblemaPayload {
+  titulo: string;
+  categoria_id: number | null;
+  descricao: string;
+  observacoes: string;
+  nota_interna: string;
+  providencias: { texto: string; tipo: string; selecionada_padrao: boolean }[];
+}
+
+export function fetchAnaliseLabBiblioteca(): Promise<{
+  problemas: AnaliseLabProblema[];
+  categorias: AnaliseLabCategoria[];
+}> {
+  return apiFetch("/analise-lab/biblioteca");
+}
+
+export function saveAnaliseLabProblema(
+  id: number | null,
+  payload: AnaliseLabProblemaPayload,
+): Promise<{ ok: boolean; problema: AnaliseLabProblema }> {
+  return apiFetch(
+    id == null ? "/analise-lab/biblioteca" : `/analise-lab/biblioteca/${id}/atualizar`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function deactivateAnaliseLabProblema(id: number): Promise<{ ok: boolean }> {
+  return apiFetch(`/analise-lab/biblioteca/${id}/excluir`, { method: "POST" });
+}

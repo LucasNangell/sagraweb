@@ -2,14 +2,19 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Library } from "lucide-react";
 
-import { fetchProblemasPadrao } from "@/api/analise";
-import type { ProblemaPadrao } from "@/features/analise/types";
+import { fetchAnaliseLabBiblioteca, type AnaliseLabProblema } from "@/api/analiseLab";
+
+import {
+  ANALISE_LAB_BIBLIOTECA_QUERY_KEY,
+  filterProblemas,
+  groupByCategoria,
+} from "./analiseLabBiblioteca";
 
 import { AnaliseLabLibraryManageModal } from "./AnaliseLabLibraryManageModal";
 
 interface AnaliseLabLibraryProps {
   busy?: boolean;
-  onRegister: (problema: ProblemaPadrao) => void;
+  onRegister: (problema: AnaliseLabProblema) => void;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
   headerAction?: ReactNode;
@@ -25,22 +30,15 @@ export function AnaliseLabLibrary({
   const [search, setSearch] = useState("");
   const [manageOpen, setManageOpen] = useState(false);
   const libraryQuery = useQuery({
-    queryKey: ["problemas-padrao"],
-    queryFn: fetchProblemasPadrao,
+    queryKey: ANALISE_LAB_BIBLIOTECA_QUERY_KEY,
+    queryFn: fetchAnaliseLabBiblioteca,
     staleTime: 60_000,
   });
 
-  const filtered = useMemo(() => {
-    const list = libraryQuery.data ?? [];
-    const term = search.trim().toLowerCase();
-    const sorted = [...list].sort((a, b) =>
-      (a.TituloPT || "").localeCompare(b.TituloPT || "", "pt-BR"),
-    );
-    if (!term) return sorted;
-    return sorted.filter((item) =>
-      (item.TituloPT || "").toLowerCase().includes(term),
-    );
-  }, [libraryQuery.data, search]);
+  const grupos = useMemo(
+    () => groupByCategoria(filterProblemas(libraryQuery.data?.problemas ?? [], search)),
+    [libraryQuery.data, search],
+  );
 
   return (
     <div className={collapsed ? "flex flex-col" : "flex min-h-0 flex-1 flex-col gap-1.5"}>
@@ -86,20 +84,29 @@ export function AnaliseLabLibrary({
         </button>
       </div>
       <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
-        {filtered.map((p) => (
-          <li key={p.ID}>
-            <button
-              type="button"
-              disabled={busy}
-              title={p.TituloPT}
-              onClick={() => onRegister(p)}
-              className="w-full truncate rounded px-1.5 py-1 text-left text-xs text-neutral-700 hover:bg-primary-green/10 disabled:opacity-50"
-            >
-              {p.TituloPT}
-            </button>
+        {grupos.map(([categoria, problemas]) => (
+          <li key={categoria}>
+            <p className="sticky top-0 bg-white px-1.5 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase text-neutral-500">
+              {categoria}
+            </p>
+            <ul className="space-y-0.5">
+              {problemas.map((p) => (
+                <li key={p.ID}>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    title={p.TituloPT}
+                    onClick={() => onRegister(p)}
+                    className="w-full truncate rounded px-1.5 py-1 text-left text-xs text-neutral-700 hover:bg-primary-green/10 disabled:opacity-50"
+                  >
+                    {p.TituloPT}
+                  </button>
+                </li>
+              ))}
+            </ul>
           </li>
         ))}
-        {!filtered.length && !libraryQuery.isLoading ? (
+        {!grupos.length && !libraryQuery.isLoading ? (
           <li className="px-1 text-xs text-neutral-400">Nenhum resultado.</li>
         ) : null}
       </ul>
@@ -112,3 +119,4 @@ export function AnaliseLabLibrary({
     </div>
   );
 }
+

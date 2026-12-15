@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   AUTORIZAR_IMPRESSAO_TEXTO,
   dedupeAutorizarDraft,
+  draftsToProvidenciasPayload,
   parseProvidenciasFromHtml,
   PROVIDENCIA_TIPO_AUTORIZAR,
   PROVIDENCIA_TIPO_LIVRE,
@@ -91,5 +92,17 @@ describe("stripAutorizarDraft", () => {
         },
       ]),
     ).toEqual([]);
+  });
+});
+
+describe("draftsToProvidenciasPayload — tipos da biblioteca do Lab", () => {
+  it("mantém o tipo e converte o legado autorizar_impressao em livre", () => {
+    const base = { ordem: 0, selecionada: true, origem: "biblioteca" };
+    const out = draftsToProvidenciasPayload([
+      { ...base, key: "a", texto: "Enviar PDF", tipo: "cliente_corrige" },
+      { ...base, key: "b", texto: "Autorizar ajuste pela Gráfica", tipo: "grafica_ajusta" },
+      { ...base, key: "c", texto: "Sem tipo", tipo: "" },
+    ]);
+    expect(out.map((p) => p.tipo)).toEqual(["cliente_corrige", "grafica_ajusta", "livre"]);
   });
 });

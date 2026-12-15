@@ -1,0 +1,2047 @@
+[
+  {
+    "id": 1,
+    "titulo": "Acabamento - Correção de Creep impedida",
+    "categoria_atual": "Acabamento",
+    "categoria": "Acabamento",
+    "usos": 2,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">O trabalho com acabamento grampo canoa exige correção de Creep, mas não atende os requisitos:</p><p class=\"description\">Espelhamento de imagens ou textos próximo ao centro do miolo: Páginas {{paginas}}</p><p class=\"description\">Margem interna das páginas menor que 12mm (Ajuste consome cerca de 5mm): Páginas {{paginas_2}}</p><p class=\"description\">A correção desloca o conteúdo das páginas para a margem interna à medida que chega ao centro do Miolo, para evitar a apara indevida do conteúdo das margens externas</p><p class=\"tips-title\">Dicas</p><p class=\"description\">Creep acontece devido o acabamento em grampo canoa, o conteúdo no centro do livreto ficará mais próximo da borda externa das páginas do que aqueles no início ou no fim. O mesmo vale para elementos repetidos como números de página, abas, bordas e muito mais. Isso pode causar bordas desalinhadas e outros problemas que fazem o livreto parecer desarticulado e mal impresso. Em casos de deslizamento severo de grampeamento, por causa da grande quantidade de páginas, há uma possibilidade de que o conteúdo possa realmente ser aparado.</p>",
+    "observacoes": "",
+    "nota_interna": "Critério para uso do Creeping: Livretos grampo canoa com Miolo AP 75g de 40 a 88 páginas",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf reposicionando a imagem espelhada para as páginas {{paginas_3}}, distante da parte central do Miolo\nEncaminhar novo arquivo .pdf aumentando a margem interna das páginas para 12mm",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema, ciente de que a margem interna ficará mais estreita devido o ajuste. Espelhamento e conteúdo das margens internas ficarão comprometidos",
+        "tipo": "imprimir_como_esta"
+      },
+      {
+        "texto": "Autorizar a impressão dispensando a correção de Creep. A numeração ficará desalinhada e o conteúdo das margens externas poderá ser aparado no refile final",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [
+      "paginas",
+      "paginas_2",
+      "paginas_3"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 2,
+    "titulo": "Acabamento - Dobras com medidas inadequadas",
+    "categoria_atual": "Acabamento",
+    "categoria": "Acabamento",
+    "usos": 51,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Foi utilizada medida inadequada no espaço entre as dobras, o que irá impedir o fechamento correto do folder durante a etapa de acabamento</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf, reposicionando as dobras para que as páginas encaixem corretamente ao serem dobradas\nSugerimos as seguintes medidas:\nFrente: 97 / 100 / 100mm\nVerso: 100 / 100 / 97mm\nCaso necessário, ajustar a arte às novas medidas\nAplicar sangria de 5mm e devidas marcas de corte e dobra\nNo formato A3 paisagem, as medidas entre as dobras deverão ser as seguintes:\nFrente: 137 / 141,5 / 141,5mm\nVerso: 141,5 / 141,5 / 137mm\nCaso necessário, ajustar a arte às novas medidas\nAplicar sangria de 5mm e devidas marcas de corte e dobra",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 3,
+    "titulo": "Acabamento - Falta de orientações para dobra",
+    "categoria_atual": "Acabamento",
+    "categoria": "Acabamento",
+    "usos": 5,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo não apresenta marcas de dobra, que indicam a posição das dobras</p><p class=\"description\">Trabalho terá acabamento com dobras diferenciadas, mas não foi encaminhado modelo impresso das dobras</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf com as devidas marcas de dobra\nEncaminhar modelo de dobra impresso",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 4,
+    "titulo": "Acabamento - Furos muito próximos da área de corte",
+    "categoria_atual": "Acabamento",
+    "categoria": "Acabamento",
+    "usos": 9,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">A posição dos furos está muito próxima da borda</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf com furos a 10mm do corte final",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 5,
+    "titulo": "Acabamento - Furos sem modelo indicando a posição",
+    "categoria_atual": "Acabamento",
+    "categoria": "Acabamento",
+    "usos": 7,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">A indicação das posições dos furos não consta do arquivo encaminhado, ou em qualquer modelo impresso</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar arquivo .pdf incluindo a indicação da posição dos furos",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Encaminhar modelo impresso demonstrando a posição",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 6,
+    "titulo": "Acabamento - marcas de corte duplicadas",
+    "categoria_atual": "Acabamento",
+    "categoria": "Acabamento",
+    "usos": 3,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo apresenta marcas de corte duplicadas, sobrepostas</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Enviar novo arquivo .pdf corrigido, mantendo apenas as marcas de corte que indicam o formato final do trabalho",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 7,
+    "titulo": "Acabamento - marcas de corte invadindo a arte",
+    "categoria_atual": "Acabamento",
+    "categoria": "Acabamento",
+    "usos": 30,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">O arquivo .pdf contém marcas de corte que ficarão aparentes na versão impressa, pois estão invadindo a mancha gráfica</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf com marcas de corte distantes pelo ao menos 3,5mm da arte\nUsar as marcas de corte geradas pelo software de edição",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 8,
+    "titulo": "Acabamento - Marcas de corte",
+    "categoria_atual": "Acabamento",
+    "categoria": "Acabamento",
+    "usos": 7,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Duplicadas, invadindo a arte ou ausentes.</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Enviar novo arquivo .pdf corrigido, mantendo apenas as marcas de corte que indicam o formato final do trabalho, distantes pelo menos 3mm da arte.",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 9,
+    "titulo": "Acabamento - Montagem inadequada para a dobra",
+    "categoria_atual": "Acabamento",
+    "categoria": "Acabamento",
+    "usos": 6,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Disposição das páginas não está de acordo com o modelo de dobra produzida pela Gráfica. A sequência de leitura das páginas ficará incorreta após as dobras</p><p class=\"description\">A Gráfica não oferece o serviço de dobras indicadas pela disposição de páginas no arquivo</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf com a disposição correta das páginas, de acordo com o modelo a seguir:",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 10,
+    "titulo": "Acabamento - páginas em excesso para grampo canoa",
+    "categoria_atual": "Acabamento",
+    "categoria": "Acabamento",
+    "usos": 1,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo supera o limite de 60 a 80 páginas ou a espessura de 5mm para a encadernação do tipo Grampo Canoa</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Autorizar a substituição do papel para {{valor}}g, de forma que a espessura da publicação seja reduzida para {{medida_mm}}mm",
+        "tipo": "grafica_ajusta"
+      },
+      {
+        "texto": "Alterar a encadernação para Espiral, neste caso fornecendo o espiral e as capas PVC na mesma quantidade da tiragem solicitada ou Grampo Lateral",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Alterar a encadernação para Lombada e encaminhar arquivo de arte da Capa aberta, incluindo lombada de {{medida_mm_2}}mm",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a produção da publicação desconsiderando o problema, caso em que poderá haver a perda de informações na extremidade das páginas internas além da tendência das páginas ficarem se abrindo",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [
+      "valor",
+      "medida_mm",
+      "medida_mm_2"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 11,
+    "titulo": "Acabamento com Verniz - arquivo montado fora do padrão pra verniz",
+    "categoria_atual": "Acabamento",
+    "categoria": "Acabamento",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo montado fora dos padrões sugeridos pela Gráfica, trazendo dúvidas quanto à aplicação do verniz</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar arquivo PDF seguindo as orientações da Gráfica, conforme segue:",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema, correndo o risco da Gráfica aplicar o verniz em local indevido",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 12,
+    "titulo": "Acabamento com Verniz - desalinhado em relação à arte",
+    "categoria_atual": "Acabamento",
+    "categoria": "Acabamento",
+    "usos": 2,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">1ª Capa: Verniz está desalinhado em relação à arte impressa</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar arquivo indicando a posição do verniz, ajustado para o encaixe adequado com a arte que será impressa",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 13,
+    "titulo": "Arquivo .pdf com falha no carregamento",
+    "categoria_atual": "Geral",
+    "categoria": "Arquivo",
+    "usos": 7,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Ao abrir arquivo, o mesmo apresenta uma grande demora na exibição das páginas, dificultando a continuidade do processo de produção</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf procurando antes fazer uma revisão no arquivo aberto em busca de elementos muito complexos como lente, sombreamentos, degradê, elementos vetoriais com excesso de pontos, etc",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 14,
+    "titulo": "Arquivo com Capa e Miolo juntos",
+    "categoria_atual": "Geral",
+    "categoria": "Arquivo",
+    "usos": 46,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Capas e Miolo montados num mesmo arquivo</p>",
+    "observacoes": "<p class=\"description obs\">Observação:</p><p class=\"description\">Por padrão as Capas não recebem numeração de página</p>",
+    "nota_interna": "Se a encadernação for do tipo SEM Lombada fazer a separação dos arquivos",
+    "providencias": [
+      {
+        "texto": "Encaminhar Capas e Miolo em arquivos .pdf separados, sendo o arquivo da Capa composto por quatro páginas na sequência: 1ª, 2ª, 3ª e 4ª Capa",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 15,
+    "titulo": "Arquivo desmembrado",
+    "categoria_atual": "Geral",
+    "categoria": "Arquivo",
+    "usos": 10,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">As páginas da publicação foram encaminhadas em múltiplos arquivos ao invés de um arquivo único com todas as páginas na sequência</p><p class=\"description\">Nomes dos arquivos não permitem identificar a sequência que as páginas devem ser montadas</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar arquivo .pdf único, com todas as páginas na sequência de leitura desejada\nHavendo necessidade de envio de arquivo desmembrado, deverão ser encaminhados arquivos com nomes que permitam identificar a sequência das páginas ou Capas",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 16,
+    "titulo": "Arquivo em formato .pdf pendente de ajustes pela Gráfica",
+    "categoria_atual": "Geral",
+    "categoria": "Arquivo",
+    "usos": 1,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">O arquivo .pdf possui problemas que serão resolvidos pela Pré-Impressão, difíceis de serem feitos no arquivo fechado</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar arquivo aberto para facilitar os ajustes que serão feitos pela Gráfica",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 17,
+    "titulo": "Arquivo em formato aberto, mas não empacotado",
+    "categoria_atual": "Geral",
+    "categoria": "Arquivo",
+    "usos": 2,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Foi encaminhado arquivo digital aberto, mas sem o devido empacotamento com a inclusão das fontes, imagens linkadas, etc</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar arquivo fechado em formato .pdf",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Encaminhar arquivo empacotado, utilizando o recurso de empacotamento nativo do aplicativo utilizado para a construção do arquivo",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 18,
+    "titulo": "Arquivo em formato inadequado",
+    "categoria_atual": "Geral",
+    "categoria": "Arquivo",
+    "usos": 13,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo encaminhado em formato .doc (Word), .xls (Excel) , .ppt (Power Point)</p><p class=\"description\">Arquivo em formato .pdf bloqueado e protegido contra edição, impedindo a continuidade do processo de produção</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar arquivo convertido para .pdf, utilizando, por exemplo, uma impressora virtual\nEncaminhar arquivo .pdf com todas as permissões de edição",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 19,
+    "titulo": "Arte da lombada posicionada de forma inadequada",
+    "categoria_atual": "Geral",
+    "categoria": "Lombada",
+    "usos": 9,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Texto da Lombada não está centralizado na espessura:</p><p class=\"description\">Texto deslocado para a direta / esquerda</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf de capa, ajustando a posição do texto da Lombada",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 20,
+    "titulo": "Cores - Arquivo em RGB",
+    "categoria_atual": "Cores",
+    "categoria": "Cores",
+    "usos": 90,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">O arquivo está no padrão de cor RGB, não usado para impressão Offset</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Enviar novo arquivo .pdf convertido para o padrão de cor CMYK, configurando todos os textos e elementos gráficos de cor preta para que sejam impressos apenas em preto K 100% (C 0% - M 0% - Y 0% - K 100%)",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a conversão automática pela Gráfica, aceitando o risco de alteração significativa nas cores esperadas",
+        "tipo": "grafica_ajusta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 21,
+    "titulo": "Cores - Cobertura de tinta",
+    "categoria_atual": "Cores",
+    "categoria": "Cores",
+    "usos": 12,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">A mistura de cores da imagem de fundo ultrapassa o limite de cobertura de tinta imposta pelos equipamentos de impressão da Gráfica, comprometendo a impressão e o resultado final:</p><p class=\"description\">Páginas {{paginas}}:</p><p class=\"description\">Os tons mais escuros nas imagens do deputado ficarão comprometidos</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Enviar novo arquivo .pdf ajustando a porcentagem das cores CMYK que compõe a cor do fundo, respeitando o limite 280% de cobertura total de tinta",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [
+      "paginas"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 22,
+    "titulo": "Cores - elemento com Overprint sobre fundo escuro",
+    "categoria_atual": "Cores",
+    "categoria": "Cores",
+    "usos": 2,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Overprint aplicado em elemento gráfico sobreposto a fundo escuro, na prática isso faz com que o elemento de cima se misture com o debaixo e desapareça</p><p class=\"tips-title\">Dicas</p><p class=\"description\">Overprint impede que seja criada a reserva de cor no elemento que está abaixo, ou seja, o elemento de cima não recorta o elemento de baixo.</p><p class=\"description\">Quando se aplica Overprint no elemento que está acima, ocorre a mistura de cores do elemento de cima com o que está embaixo.</p><p class=\"description\">Quando se remove o Overprint, o elemento de baixo é recortado obedecendo o formato do que está em cima, fazendo com que a cor de cima fique completamente visível.</p><p class=\"description\">Uso comum do Overprint</p><p class=\"description\">Em textos pretos sobre fundos coloridos, pra evitar que a reserva de cor abaixo do texto não crie filetes brancos no caso de problema de registro (encaixe das cores)</p><p class=\"description\">Em elementos coloridos sobre fundos coloridos claros, para criar um efeito de mistura dando a impressão de existir uma terceira na junção dos elementos</p><p class=\"description\">Quando não usar Overprint</p><p class=\"description\">Em elementos brancos, sobre fundos de cor inclusive branco, pois elemento irá desaparecer</p><p class=\"description\">Em elementos coloridos sobre fundos escuros, pois o elemento de cima irá desaparecer</p><p class=\"description\">Quando se deseja que o elemento de cima seja impresso na sua cor pura</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "No software de diagramação usado pra criar o arquivo, retirar o Overprint do elemento apontado e gerar novo arquivo .pdf",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 23,
+    "titulo": "Cores - Elementos gráficos em RGB",
+    "categoria_atual": "Cores",
+    "categoria": "Cores",
+    "usos": 48,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo apresenta elementos gráficos no padrão de cor RGB, não usado para impressão Offset:</p><p class=\"description\">Página {{paginas}}:</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Enviar novo arquivo .pdf. convertendo os elementos apontados para o padrão de cor CMYK, configurando todos os textos e elementos gráficos de cor preta para que sejam impressos apenas em preto K 100% (C 0% - M 0% - Y 0% - K 100%)",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a conversão automática pela Gráfica, aceitando o risco de alteração significativa nas cores esperadas",
+        "tipo": "grafica_ajusta"
+      }
+    ],
+    "placeholders": [
+      "paginas"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 24,
+    "titulo": "Cores - espaço de cor incorreto",
+    "categoria_atual": "Cores",
+    "categoria": "Cores",
+    "usos": 1,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">PDF apresenta imagens e ilustrações em espaços de cor inadequados ou inconsistentes.</p>",
+    "observacoes": "",
+    "nota_interna": "caso necessário fazer a conversão usando os recursos do Acrobat ou do Check.",
+    "providencias": [
+      {
+        "texto": "Encaminhar",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": [
+      "providência curta/incompleta: 'Encaminhar'"
+    ]
+  },
+  {
+    "id": 25,
+    "titulo": "Cores - Imagens PB configurados em quatro cores",
+    "categoria_atual": "Cores",
+    "categoria": "Cores",
+    "usos": 137,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo apresenta imagens Preto e Branco configuradas indevidamente em quatro cores (CMYK), ao invés de Tons de cinza, o que irá gerar excesso de tinta dificultando a secagem além de comprometer o resultado final:</p><p class=\"description\">Página {{paginas}}:</p>",
+    "observacoes": "",
+    "nota_interna": "Para converter para Tons de cinza eventuais imagens configuradas em 4 cores, fazer 2 checagens do arquivo, uma em PB e outra em policromia. Substituir no arquivo final as imagens convertidas para Tons de cinza",
+    "providencias": [
+      {
+        "texto": "Enviar novo arquivo .pdf corrigido, convertendo as imagens CMYK para Tons de cinza (K)",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a conversão automática pela Gráfica, aceitando o risco de alteração significativa nas cores esperadas",
+        "tipo": "grafica_ajusta"
+      }
+    ],
+    "placeholders": [
+      "paginas"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 26,
+    "titulo": "Cores - Overprint não aplicado",
+    "categoria_atual": "Cores",
+    "categoria": "Cores",
+    "usos": 4,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo apresenta elementos gráficos sobre fundo colorido sem aplicação de Overprint. No material impresso existe a possibilidade do papel branco ficar aparente entre os elementos gráficos e o fundo colorido:</p><p class=\"description\">- Página 01: Moldura (Linhas e elementos em preto)</p><p class=\"tips-title\">Dicas</p><p class=\"description\">Overprint impede que seja criada a reserva de cor no elemento que está abaixo, ou seja, o elemento de cima não recorta o elemento de baixo.</p><p class=\"description\">Quando se aplica Overprint no elemento que está acima, ocorre a mistura de cores do elemento de cima com o que está embaixo.</p><p class=\"description\">Quando se remove o Overprint, o elemento de baixo é recortado obedecendo o formato do que está em cima, fazendo com que a cor de cima fique completamente visível.</p><p class=\"description\">Uso comum do Overprint</p><p class=\"description\">Em textos pretos sobre fundos coloridos, pra evitar que a reserva de cor abaixo do texto não crie filetes brancos no caso de problema de registro (encaixe das cores)</p><p class=\"description\">Em elementos coloridos sobre fundos coloridos claros, para criar um efeito de mistura dando a impressão de existir uma terceira na junção dos elementos</p><p class=\"description\">Quando não usar Overprint</p><p class=\"description\">Em elementos brancos, sobre fundos de cor inclusive branco, pois elemento irá desaparecer</p><p class=\"description\">Em elementos coloridos sobre fundos escuros, pois o elemento de cima irá desaparecer</p><p class=\"description\">Quando se deseja que o elemento de cima seja impresso na sua cor pura</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "No software de diagramação, aplicar Overprint nos elementos apontados e gerar novo arquivo .pdf",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 27,
+    "titulo": "Cores - Textos e elementos gráficos pretos configurados em quatro cores",
+    "categoria_atual": "Cores",
+    "categoria": "Cores",
+    "usos": 173,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo contém textos e elementos gráficos na cor preta, mas configurados indevidamente em quatro cores (CMYK), o que pode gerar problemas de registro na impressão causando o efeito \"fantasma\":</p><p class=\"description\">Páginas {{paginas}}: QR Code</p><p class=\"description\">Página {{paginas_2}}: Texto no topo</p><p class=\"description\">Veja demonstração do problema que pode surgir na impressão:</p>",
+    "observacoes": "",
+    "nota_interna": "Para textos e elementos em vetor, o ajuste poderá ser feito usando o PitStop\nO ajuste automático pelo pre-flight transforma num tom de preto a partir da média das quatro cores utilizadas, o que pode deixar o texto cinza ao invés de K 100%",
+    "providencias": [
+      {
+        "texto": "Enviar novo arquivo .pdf corrigido, configurando todos os textos e elementos gráficos em preto para que sejam impressos apenas em preto K 100% (C 0% - M 0% - Y 0% - K 100%)",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [
+      "paginas",
+      "paginas_2"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 28,
+    "titulo": "Cores - Textos pretos configurados em quatro cores",
+    "categoria_atual": "Cores",
+    "categoria": "Cores",
+    "usos": 185,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo contém textos na cor preta, mas configurados indevidamente em quatro cores (CMYK)</p>",
+    "observacoes": "",
+    "nota_interna": "Para textos em vetor o ajuste será feito usando o PitStop",
+    "providencias": [
+      {
+        "texto": "Enviar novo arquivo .pdf corrigido, configurando todos os textos em preto para que sejam impressos apenas em preto K 100% (C 0% - M 0% - Y 0% - K 100%)",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 29,
+    "titulo": "Divergências na OS - ajustes de CotaTiragem",
+    "categoria_atual": "Geral",
+    "categoria": "Divergências na OS",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Quando houver alteração de OS com impacto na Cota/Tiragem, usar o texto a seguir</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Neste caso será feita alteração na Tiragem para manter a cota original do pedido, exceto se houver manifestação diferente pelo solicitante do trabalho\nNeste caso informar qual deverá ser a nova Cota e a nova Tiragem, considerando as seguintes opções:\nOpções após ajuste para 28 páginas Cor e 44 Pb\nOpções após ajuste para 72 páginas Cor\nNeste caso informar qual deverá ser a nova Cota e a nova Tiragem, considerando as seguintes opções:\nValor originais\ncusto unitário de 56\nTiragem: 209 exemplares\nCota: 11.704\nOpções de TIRAGEM e COTA após ajustes na OP com o novo unitário de 64\n1ª opção: mantendo TIRAGEM original\nTiragem: 209 Cota: 13.376\n2ª opção: mantendo COTA (próxima à) original\nTiragem: 182 Cota: 11.648\n3a opção: informar outros valores de TIRAGEM e COTA com o apoio da Seção de Controle de Cotas Gráficas (ramal 6-2715)",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": [
+      "título do HTML difere: 'Divergências na OS - ajustes de Cota/Tiragem'"
+    ]
+  },
+  {
+    "id": 30,
+    "titulo": "Divergências na OS - Formato Final",
+    "categoria_atual": "Geral",
+    "categoria": "Divergências na OS",
+    "usos": 369,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">OS: A4 (297 x 210mm)</p><p class=\"description\">OS: A5 (148,5 x 210mm</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf no formato final indicado na OS, com sangria de 5mm e devidas marcas de corte, Conforme as medidas a seguir:Largura (considerando o formato final desejado): 5mm (sangria) + 148,5 mm (arte da 4ª capa) + {{medida_mm}}mm (lombada) + 148,5mm (arte da 1ª capa) + 5mm (sangria) = {{medida_mm_2}}mm Altura (considerando o formato final desejado): 5mm (sangria na parte superior) + 210mm (arte) + 5mm (sangria na parte inferior) = 220mm",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar o ajuste do arquivo pela Gráfica para se adequar a OS, com a consequente redução ou ampliação no tamanho das letras e imagens de todas as páginas, a depender do ajuste necessário",
+        "tipo": "grafica_ajusta"
+      }
+    ],
+    "placeholders": [
+      "medida_mm",
+      "medida_mm_2"
+    ],
+    "avisos": [
+      "título do HTML difere: 'Divergências na OS'"
+    ]
+  },
+  {
+    "id": 31,
+    "titulo": "Editoração - data desatualizada",
+    "categoria_atual": "Geral",
+    "categoria": "Editoração",
+    "usos": 6,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo apresenta o ano de {{valor}}{{valor_2}} / a data de {{valor_3}}{{valor_4}}, época em que foi feita a impressão anterior</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf com a data atualizada",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [
+      "valor",
+      "valor_2",
+      "valor_3",
+      "valor_4"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 32,
+    "titulo": "Editoração - Publicação oficial das Edições Câmara",
+    "categoria_atual": "Geral",
+    "categoria": "Editoração",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo encaminhado pra produção foi elaborado pelas Edições Câmara, possui direitos autorias e sua utilização é vedado ao Deputados na cota parlamentar, exceto no caso de haver autorização expressa do CEDI</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf com arte própria do gabinete",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Encaminhar o arquivo .pdf com a autorização expressa para uso do arquivo pelo gabinete",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 33,
+    "titulo": "Editoração - Sumário ausente",
+    "categoria_atual": "Geral",
+    "categoria": "Editoração",
+    "usos": 6,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">A publicação possui muitas páginas e não contém Sumário para auxiliar o leitor na busca pelo conteúdo</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf, incluindo Sumário no início do Miolo / depois da página de Apresentação",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 34,
+    "titulo": "Editoração - Sumário inconsistente ou ausente",
+    "categoria_atual": "Geral",
+    "categoria": "Editoração",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Sumário com indicação de páginas que não têm correspondência no miolo ou ausência total de sumário em publicações extensas.</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf, corrigindo a relação entre os tópicos do sumário e o conteúdo do miolo",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Encaminhar novo arquivo .pdf, incluindo Sumário no início do Miolo.",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 35,
+    "titulo": "Editoração - Sumário inconsistente",
+    "categoria_atual": "Geral",
+    "categoria": "Editoração",
+    "usos": 42,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Sumário com indicação de páginas que não têm correspondência no miolo</p><p class=\"description\">Sumário mostra o conteúdo, mas não contem a indicação das páginas correspondentes no miolo</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf, corrigindo a relação entre os tópicos do sumário e o conteúdo do miolo",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Encaminhar novo arquivo .pdf, incluindo a indicação das páginas",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 36,
+    "titulo": "Editoração - Índice usado como Sumário",
+    "categoria_atual": "Geral",
+    "categoria": "Editoração",
+    "usos": 14,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo apresenta uma página de ÍNDICE que por padrão recebe o título de SUMÁRIO</p>",
+    "observacoes": "<p class=\"tips-title\">Dicas</p><p class=\"description\">Função do Sumário</p><p class=\"description\">Enumeração das principais divisões (capítulo, seções, artigos, etc.) de um documento, na mesma ordem em que a matéria nele se sucede; visa facilitar uma melhor visão do conjunto da obra e a localização de suas partes, para tanto, deve aparecer no início da publicação e indicar, para cada parte, a paginação (conforme as normas técnicas brasileiras).</p><p class=\"description\">Função do Índice</p><p class=\"description\">Segundo a norma ABNT - Associação Brasileira de Normas Técnicas, NBR 6034:2004:</p><p class=\"description\">Relação de palavras ou frases, ordenadas segundo determinado critério, que localiza e remete para as informações contidas num texto. Não confundir índice com sumário e lista. O índice deve ser impresso no final do documento, com paginação consecutiva ou em volume separado.</p>",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf, substituindo o termo ÍNIDICE por SUMÁRIO",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 37,
+    "titulo": "Editoração com problemas",
+    "categoria_atual": "Geral",
+    "categoria": "Editoração",
+    "usos": 335,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Imagem sobreposta:</p><p class=\"description\">Texto oculto:</p><p class=\"description\">Crédito da foto oculto:</p><p class=\"description\">Texto truncado:</p><p class=\"description\">Texto encavalado:</p><p class=\"description\">Linhas órfãs:</p><p class=\"description\">Títulos órfãos:</p><p class=\"description\">Rodapé/Cabeçalho fora de padrão:</p><p class=\"description\">Erros gramaticais/ortográficos:</p><p class=\"description\">Falhas na justificação:</p><p class=\"description\">Manchas indevidas:</p><p class=\"description\">Elemento estranho disposto na arte:</p><p class=\"description\">Página {{paginas}}: Fio branco...</p><p class=\"description obs\">Observação:</p><p class=\"description\">Os erros foram detectados por acaso, visto que a Gráfica não oferece serviços de análise de conteúdo ou de revisão de texto</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf, revisando o trabalho e corrigindo o conteúdo incorreto",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [
+      "paginas"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 38,
+    "titulo": "Editoração fora do padrão - ausência de apresentação do parlamentar",
+    "categoria_atual": "Geral",
+    "categoria": "Editoração",
+    "usos": 1,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">-- Verificar com SECOG se ainda vale --</p><p class=\"description\">A publicação deve incluir texto que vincule a atuação do parlamentar ao tema da norma, conforme interpretação da Assessoria Técnica e Jurídica da Câmara – ASTEC/DILEG no Processo 108110/2018</p><p class=\"description\">“não há vedação a que os parlamentares solicitem impressão de textos legais já editados oficialmente pela Câmara dos Deputados, contudo, não poderá ser considerada publicação oficial da câmara dos Deputados, ou seja, não deve conter elementos bibliográficos oficiais da Câmara, conforme Art. 3º, parágrafo 2º do Ato da Mesa 74/2016; também não pode haver a inserção da imagem fotográfica do parlamentar para evitar a configuração de promoção pessoal, e deve ser acrescido de conteúdo vinculado à divulgação da atuação parlamentar diferenciada da promoção pessoal ou propaganda eleitoral velada.”</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [],
+    "placeholders": [],
+    "avisos": [
+      "sem providências"
+    ]
+  },
+  {
+    "id": 39,
+    "titulo": "Editoração fora do padrão - elementos oficiais",
+    "categoria_atual": "Geral",
+    "categoria": "Editoração",
+    "usos": 19,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Brasão em versão desatualizada e com falhas de construção</p><p class=\"description\">Logomarca descaracterizadas ou em desuso</p><p class=\"description\">A logomarca da Comissão foge ao padrão estabelecido pelo Manual de Identidade Visual da Câmara</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Substituir a logomarca pela versão atualizada, enviada em anexo",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Substituir o Brasão pela versão atualizada",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 40,
+    "titulo": "Editoração fora do padrão - Nome do parlamentar não informado",
+    "categoria_atual": "Geral",
+    "categoria": "Editoração",
+    "usos": 2,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">No trabalho não consta o nome do parlamentar, requisito para utilização da cota de impressão de produtos, conforme regulamenta o Ato da Mesa n. 74/2016</p><p class=\"description obs\">Observação</p><p class=\"description\">O nome do parlamentar pode também constar em algum outro lugar na publicação, como Folha de Rosto ou Colofão (página com informações técnicas geralmente no final da publicação)</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf constando a identificação do parlamentar",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 41,
+    "titulo": "Editoração fora do padrão - propaganda eleitoral 2",
+    "categoria_atual": "Geral",
+    "categoria": "Editoração",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Em obediência ao Ato que regulamenta o uso da cota parlamentar é vedado qualquer elemento que sugira propaganda eleitoral. Exemplo:</p><p class=\"description\">Promoção direta de empresas ou políticos aliados;</p><p class=\"description\">Indicação do número do partido de forma explícita, exceto em endereços eletrônicos;</p><p class=\"description\">Apologia e promoção direta do partido;</p><p class=\"description\">Comentários agressivos a terceiros ou adversários políticos;</p><p class=\"description\">Foto em correspondências.</p><p class=\"description\">Norma:</p><p class=\"description\">Ato da Mesa 74, de 2016. Art. 10. O conteúdo e a utilização do material impresso no âmbito do gabinete parlamentar, das Lideranças e representações partidárias, bem como dos produtos confeccionados por meio do uso da cota de que tratam o inciso I do art. 2º e o art. 4º, são de responsabilidade exclusiva, respectivamente, do Deputado, da Liderança e da representação partidária, observadas especialmente:</p><p class=\"description\">I - a legislação referente a direitos autorais e ao uso de imagem, em caso de acréscimo de fotos, ilustrações, artigos e estudos de terceiros relacionados à sua atuação parlamentar;</p><p class=\"description\">II - a legislação eleitoral, para que não haja nos textos mensagem que possa ser caracterizada como propaganda eleitoral;</p><p class=\"description\">III - a vedação de promoção pessoal de autoridades ou servidores públicos.</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf alterando ou eliminando o conteúdo inadequado mencionado",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 42,
+    "titulo": "Editoração fora do padrão - propaganda eleitoral",
+    "categoria_atual": "Geral",
+    "categoria": "Editoração",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">É vedada a inclusão de quaisquer conjuntos de elementos formais que representem, gráfica ou visualmente e de forma sistematizada o nome do parlamentar tais como:</p><p class=\"description\">Logotipos, símbolos visuais ou padrões de cores ou slogans</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Enviar novo arquivo .pdf, excluindo os elementos gráficos apontados",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 43,
+    "titulo": "Editoração fora do padrão - Uso de elementos exclusivos",
+    "categoria_atual": "Geral",
+    "categoria": "Editoração",
+    "usos": 2,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">O arquivo contém elementos gráficos de uso exclusivo em publicações oficiais da Editora da Câmara (COEDI):</p><p class=\"description\">Brasão</p><p class=\"description\">Timbre da Câmara</p><p class=\"description\">Crédito para a Coordenação de Edições Câmara</p><p class=\"description\">Folha técnica contendo legislatura, numero de série, etc</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf excluindo tais elementos",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a Gráfica a fazer a exclusão",
+        "tipo": "grafica_ajusta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 44,
+    "titulo": "Elementos gráficos - Calço inadequado de ciano em objetos pretos",
+    "categoria_atual": "Geral",
+    "categoria": "Cores",
+    "usos": 2,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Um caso conhecido</p><p class=\"description\">O brasão filetado nas capas do CEDI é calçado pelo Check, pois os fios do brasão foram construídos como objetos preenchidos ao invés de outline.</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "SEFOC substituir o brasão e encaminhar o brasão correto para o CEDI.",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 45,
+    "titulo": "Elementos gráficos - chancela dos Correios (carimbo)",
+    "categoria_atual": "Geral",
+    "categoria": "Elementos oficiais",
+    "usos": 1,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo apresenta carimbo fora da posição exigida pelos Correios, sob o risco da postagem não ser aceita</p><p class=\"description\">Arquivo apresenta carimbo ilegível</p><p class=\"description\">Arquivo apresenta carimbo desatualizado</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Posicionar o Carimbo dos Correios no lado direito\nAumentar o carimbo para as dimensões mínimas de #x#mm\nSubstituir o carimbo pela versão atualizada, que segue anexa",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 46,
+    "titulo": "Elementos gráficos - chancela dos Correios",
+    "categoria_atual": "Geral",
+    "categoria": "Elementos oficiais",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Carimbo fora da posição exigida, ilegível ou desatualizado.</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Posicionar o Carimbo dos Correios no lado direito.\nAumentar o carimbo para as dimensões mínimas ou substituir pela versão atualizada.",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 47,
+    "titulo": "Espelhamento entre páginas",
+    "categoria_atual": "Geral",
+    "categoria": "Paginação e montagem",
+    "usos": 34,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Imagens entre as páginas # e # estão desencontradas, não se encaixarão corretamente quando as páginas se juntarem no produto final. As duas imagens não formarão uma imagem contínua</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Enviar novo arquivo .pdf corrigindo o espelhamento das imagens, de maneira que se encaixem corretamente",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 48,
+    "titulo": "Fonte textual com restrições de uso",
+    "categoria_atual": "Geral",
+    "categoria": "Fontes",
+    "usos": 1,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Os softwares de produção acusam que a fonte FuturaLtCn-Italic é uma versão de demonstração e portanto tem restrições de uso, o que impede o prosseguimento da produção</p>",
+    "observacoes": "<p class=\"description obs\">Observação:</p><p class=\"description\">É aconselhado a conferência do .pdf após a correção do arquivo</p>",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf substituindo a fonte original restrita por uma sem impedimentos de uso",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Encaminhar novo arquivo .pdf convertendo as fontes para curva",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 49,
+    "titulo": "Fontes em contraste inadequado para leitura",
+    "categoria_atual": "Geral",
+    "categoria": "Fontes",
+    "usos": 30,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">No arquivo há textos BRANCOS sobre fundo claro, prejudicando o contraste e a leitura</p><p class=\"description\">No arquivo há textos PRETOS sobre fundo escuro, prejudicando o contraste e a leitura</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf, alterando as cores de texto ou de fundo nestes pontos para melhorar a legibilidade",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 50,
+    "titulo": "Fontes rasterizadas (Como imagem)",
+    "categoria_atual": "Geral",
+    "categoria": "Fontes",
+    "usos": 85,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">No arquivo há textos em formato RASTER ao invés de FONTE DE TEXTO e ainda em resolução insuficiente para a impressão com boa definição</p><p class=\"description\">No resultado final é alta a probabilidade de ficarem perceptíveis a falta de definição nas letras e as bordas serrilhadas nestes textos</p>",
+    "observacoes": "<p class=\"tips-title\">Dicas</p><p class=\"description\">Caso o arquivo tenha sido criado em software de edição de imagens (ex.: Photoshop) ao invés de software vetorial (ex.: InDesign, Corel, Illustrator) é possível, ao fechar o .pdf, marcar a opção Preservar Recursos de Edição do Photoshop.</p>",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf preservando os elementos gráficos vetoriais como VETOR e preservando os textos como FONTE DE TEXTO",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema, com alta probabilidade de textos e traços serem impressos serrilhados e sem definição",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 51,
+    "titulo": "Fontes textuais ausentes ou rasterizadas",
+    "categoria_atual": "Geral",
+    "categoria": "Fontes",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Softwares acusam ausência de fonte ou textos estão como imagem (raster) com baixa resolução.</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Enviar novo arquivo .pdf, convertendo todos os textos em curva ou incorporando a fonte durante o fechamento do arquivo.\nEncaminhar novo arquivo .pdf preservando os elementos gráficos vetoriais como VETOR.",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 52,
+    "titulo": "Fontes textuais ausentes",
+    "categoria_atual": "Geral",
+    "categoria": "Fontes",
+    "usos": 2,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Os softwares de produção acusam ausência da fonte FuturaLtCn-Italic. Não é possível confirmar onde a fonte está sendo utilizada mas o prosseguimento do trabalho sem a correção do erro mencionado traz o risco de ocorrer algum problema de texto no resultado final</p><p class=\"description\">Os softwares de produção acusam ausência da fonte FuturaLtCn-Italic e exibem em seu lugar uma fonte substituta</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Enviar novo arquivo .pdf, convertendo todos os textos em curva ou incorporando a fonte durante o fechamento do arquivo",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 53,
+    "titulo": "Formato Final fora do padrão para o produto",
+    "categoria_atual": "Geral",
+    "categoria": "Formato final",
+    "usos": 2,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Formato final das páginas está fora do padrão do produto oferecido pela Gráfica</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf em um dos formatos pré-definidos (A5, A4, A3)",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar o ajuste do arquivo pela Gráfica para o formato adequado, com a consequente alteração das margens brancas do Miolo",
+        "tipo": "grafica_ajusta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 54,
+    "titulo": "Formato Final fora dos limites de acabamento",
+    "categoria_atual": "Geral",
+    "categoria": "Formato final",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">O formato final do arquivo excede os limites de produção impostos pelos equipamentos de acabamento da Gráfica</p><p class=\"description\">A seguir as medidas máximas possíveis</p><p class=\"description\">Largura: 560mm, considerando a capa aberta e já incluídas a lombada e a área de sangria;</p><p class=\"description\">Altura: 540mm</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Manter o formato e alterar a encadernação de lombada / grampo canoa para espiral",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Reduzir o formato final da publicação (capa e miolo) para, no máximo, 560mm de largura (formato aberto), já incluídas a lombada e a área de sangria",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 55,
+    "titulo": "Formato final fora dos limites de impressão",
+    "categoria_atual": "Geral",
+    "categoria": "Formato final",
+    "usos": 2,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Formato final excede limites suportados pelos equipamentos de impressão da Gráfica</p><p class=\"description\">Digital:</p><p class=\"description\">SIELT: 660 x 300mm</p><p class=\"description\">SEFOC - Plotter: 960 x 660mm. Formato maior?</p><p class=\"description\">Offset:</p><p class=\"description\">KOMORI:</p><p class=\"description\">Formato mínimo: 200 (compr) x 280mm (largura)</p><p class=\"description\">Formato máximo: 540 (compr) x 750mm (largura)</p><p class=\"description\">Mancha Gráfica máxima: 520 x 740mm (só frente)</p><p class=\"description\">SM 74:</p><p class=\"description\">Formato mínimo: 280 (compr) 220mm (largura)</p><p class=\"description\">Formato máximo: 740 (compr) 530mm (largura)</p><p class=\"description\">Mancha Gráfica máxima: 510 x 730mm (Reversão)</p><p class=\"description\">PM 52:</p><p class=\"description\">Formato mínimo: 150 (compr) x 120mm (largura)</p><p class=\"description\">Formato máximo: 520 (compr) x 370mm (largura)</p><p class=\"description\">Mancha Gráfica máxima: 510 x 350mm (só frente)</p><p class=\"description\">CATU:</p><p class=\"description\">Formato mínimo: 300 (compr) 300mm (largura)</p><p class=\"description\">Formato máximo: 656 (compr) 470mm (largura)</p><p class=\"description\">Mancha Gráfica máxima: 646 x 450mm (Reversão)</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf com formato final alterado para o formato máximo: {{valor}} x {{medida_mm}}mm",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [
+      "valor",
+      "medida_mm"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 56,
+    "titulo": "Formato Final fora dos limites",
+    "categoria_atual": "Geral",
+    "categoria": "Formato final",
+    "usos": 1,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">O formato final excede limites suportados pelos equipamentos de impressão da Gráfica.</p><table> <tr> <th>Equipamento</th> <th>Formato Mínimo</th> <th>Formato Máximo</th> </tr> <tr> <td>Offset KOMORI</td> <td>200 x 280mm</td> <td>540 x 750mm</td> </tr> <tr> <td>Offset SM 74</td> <td>280 x 220mm</td> <td>740 x 530mm</td> </tr> <tr> <td>Digital SIELT</td> <td>-</td> <td>660 x 300mm</td> </tr> </table>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf com formato final alterado para o formato máximo suportado.",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 57,
+    "titulo": "Imagens e ilustrações pendentes de tratamento",
+    "categoria_atual": "Geral",
+    "categoria": "Imagens",
+    "usos": 45,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Imagens apresentam invasão e desequilíbrio de cores, tons muito escuros, baixo contraste e falta de definição, problemas que serão ainda mais evidenciados na impressão Offset</p>",
+    "observacoes": "<p class=\"description obs\">Observação:</p><p class=\"description\">Lembramos que a Gráfica não dispõe de estrutura que permita a ela manipular os arquivos digitais encaminhados por seus clientes e que é deles a responsabilidade pelo envio dos arquivos digitais em boas condições de reprodução</p>",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Corrigir o arquivo por meio de software de tratamento de imagens, visando aumentar o contraste entre as cores e suavizar a saturação excessiva de cores das imagens",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 58,
+    "titulo": "Imagens e Ilustrações sem qualidade de impressão",
+    "categoria_atual": "Geral",
+    "categoria": "Imagens",
+    "usos": 266,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Imagens sem qualidade de impressão:</p><p class=\"description\">1ª Capa: Imagem principal serrilhada</p><p class=\"description\">Páginas #: Imagens em baixa resolução</p><p class=\"description\">Imagens distorcidas:</p><p class=\"description\">1ª Capa: Imagem achatada na largura ou na altura</p><p class=\"description\">Páginas #:</p><p class=\"description\">Logomarcas em formato Raster ao invés de Vetor, com impacto direto na definição e qualidade destes elementos no resultado final:</p><p class=\"description\">Páginas #:</p>",
+    "observacoes": "",
+    "nota_interna": "Zoom de 150% para checar qualidade",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf usando imagens com qualidade de impressão (evitar imagens distorcidas ou serrilhadas)",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Encaminhar novo arquivo .pdf corrigindo a proporção das imagens",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Substituir os elementos mencionados por formato vetorial",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Encaminhar assinatura de próprio punho do parlamentar, para digitalização pela Gráfica",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 59,
+    "titulo": "Imagens e Ilustrações sem qualidade",
+    "categoria_atual": "Geral",
+    "categoria": "Imagens",
+    "usos": 1,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Imagens em baixa resolução (serrilhadas), distorcidas ou logomarcas em raster.</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf usando imagens com alta resolução e vetores para logos.",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 60,
+    "titulo": "Lombada ausente ou inadequada",
+    "categoria_atual": "Geral",
+    "categoria": "Lombada",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arte da Capa foi montada sem a Lombada necessária ou com lombada quando será grampo canoa.</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar arquivo .pdf com a Capa aberta, incluindo lombada, sangria e marcas de corte.\nCálculo de largura: 5mm (sangria) + 4ª capa + Lombada + 1ª capa + 5mm (sangria).",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": [
+      "imagem descartada (não há arquivo de imagem no modelo)",
+      "texto fora de bloco conhecido: '[IMAGEM: Diagrama de Montagem Capa Aberta]'"
+    ]
+  },
+  {
+    "id": 61,
+    "titulo": "Lombada ausente",
+    "categoria_atual": "Geral",
+    "categoria": "Lombada",
+    "usos": 33,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arte da Capa foi montada sem a Lombada</p><p class=\"description\">Considerando que a publicação vai ultrapassar o limite para encadernação tipo Grampo Canoa, será necessária a inclusão da lombada com a espessura indicada pela Gráfica</p>",
+    "observacoes": "<p class=\"tips-title\">Dicas</p><p class=\"description\">Lombada</p><p class=\"description\">Montagem do arquivo de capa com a Lombada:</p><p class=\"description obs\">Observação:</p><p class=\"description\">Não é necessário páginas de arquivo para 2ª e 3ª Capa caso estejam em branco</p>",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar arquivo .pdf com a Capa aberta, incluindo lombada, área de sangria e marcas de corte, conforme medidas a seguir:\nLargura (considerando o formato final desejado):\n5mm (sangria) + 148,5 mm (arte da 4ª capa) + {{medida_mm}}mm (lombada) + 148,5mm (arte da 1ª capa) + 5mm (sangria) = {{medida_mm_2}}mm\nAltura (considerando o formato final desejado):\n5mm (sangria na parte superior) + 210mm (arte) + 5mm (sangria na parte inferior) = 220mm",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema, caso em que o trabalho será impresso com uma Lombada branca criada pela própria Gráfica",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [
+      "medida_mm",
+      "medida_mm_2"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 62,
+    "titulo": "Lombada desrespeitada",
+    "categoria_atual": "Geral",
+    "categoria": "Lombada",
+    "usos": 8,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Elementos gráficos da 1ª e 4ª Capa estão invadindo a área de lombada</p><p class=\"description\">Textos da 1ª e 4ª Capa estão invadindo a área de lombada</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf com os elementos gráficos / textos reposicionados fora da lombada",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 63,
+    "titulo": "Lombada inadequada - ajustar medida",
+    "categoria_atual": "Geral",
+    "categoria": "Lombada",
+    "usos": 134,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo da capa foi montado com lombada de {{medida_mm}}mm. No entanto, considerando as características do trabalho, será necessária lombada de {{medida_mm_2}}mm</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf da capa com a lombada ajustada para {{medida_mm_3}}mm",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [
+      "medida_mm",
+      "medida_mm_2",
+      "medida_mm_3"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 64,
+    "titulo": "Lombada inadequada - retirar",
+    "categoria_atual": "Geral",
+    "categoria": "Lombada",
+    "usos": 7,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo da capa foi montado com lombada, no entanto, a publicação será feita com acabamento Grampo Canoa</p>",
+    "observacoes": "",
+    "nota_interna": "Eventualmente a SEFOC poderá fazer a remoção da lombada",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf com arte da Capa sem lombada, conforme as medidas a seguir:\nLargura (considerando o formato final desejado):\n5mm (sangria) + 148,5 mm (arte da 4ª capa) + 148,5mm (arte da 1ª capa) + 5mm (sangria) = 307mm\nAltura (considerando o formato final desejado):\n5mm (sangria na parte superior) + 210mm (arte) + 5mm (sangria na parte inferior) = 220mm",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema, prejudicando assim o planejamento estético da Capa",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 65,
+    "titulo": "Mancha gráfica com margem abaixo de 7mm",
+    "categoria_atual": "Geral",
+    "categoria": "Margens",
+    "usos": 247,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Foram constatados elementos gráficos muito próximos das bordas de página, não respeitando a margem de segurança para refile:</p><p class=\"description\">Elementos do rodapé estão a menos de 2mm da borda inferior</p><p class=\"description\">Página {{paginas}}:</p>",
+    "observacoes": "<p class=\"description\">Para AEROGRAMAS/MALAS diretas que exigirem cola/picote, é necessário deixar uma margem mínima de 15mm</p><p class=\"description\">Margem de segurança para impressão digital sem refile: 7mm</p>",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Enviar novo arquivo .pdf, deixando uma distância de pelo menos 7mm entre elementos gráficos e as marcas de corte. A margem de segurança mínima para refile é de 5mm",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [
+      "paginas"
+    ],
+    "avisos": [
+      "alerta SEFOC vazio"
+    ]
+  },
+  {
+    "id": 66,
+    "titulo": "Mancha gráfica muito próxima da lombada",
+    "categoria_atual": "Geral",
+    "categoria": "Margens",
+    "usos": 13,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Elementos gráficos da capa estão muito próximos da borda interna, serão prejudicados pela dobra do “bigode”</p>",
+    "observacoes": "<p class=\"tips-title\">Dicas</p><p class=\"description\">No processo de acabamento tipo lombada, a parte interna da primeira e última página do miolo é colada na capa para dar sustentação à colagem das páginas na lombada. Essa pequena parte das páginas coladas à capa é chamada de “bigode”, a tendência é que ao abrir o livro surja a dobra do bigode na 1ª e 4ª capa.</p>",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf de capa, deixando um espaço mínimo de 12mm entre os elementos gráficos e a dobra da lombada (7mm da dobra do bigode + 4mm de margem)",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 67,
+    "titulo": "Margens do Miolo inconsistentes",
+    "categoria_atual": "Geral",
+    "categoria": "Margens",
+    "usos": 20,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Margens das páginas pares e das ímpares apresentam medidas inconsistentes</p><p class=\"description\">Margens com medidas diferentes em determinadas páginas do arquivo</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf, igualando as margens nas páginas pares e ímpares, de preferência mantendo as margens internas maiores que as externas",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Encaminhar novo arquivo .pdf, deixando as margens esquerda e direita de todas as páginas com a mesma medida",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 68,
+    "titulo": "Múltiplo de 4 não atendido",
+    "categoria_atual": "Geral",
+    "categoria": "Paginação e montagem",
+    "usos": 13,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo contém {{valor}} páginas, não atendendo a quantidade múltipla de 4 necessária para a continuidade do trabalho</p>",
+    "observacoes": "<p class=\"description obs\">Observação:</p><p class=\"description\">Com a alteração na quantidade de páginas será feito o consequente ajuste de Tiragem/Cota, neste caso será feita alteração na Tiragem para manter a Cota original do pedido, exceto se houver manifestação diferente pelo solicitante do trabalho</p>",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf com a quantidade de páginas necessária, para atender o múltiplo de 4 devem ser removidas {{valor_2}} ou incluídas {{valor_3}} páginas",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Informar onde deverão ser inseridas as páginas brancas adicionais necessárias ou quais páginas deverão ser excluídas",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [
+      "valor",
+      "valor_2",
+      "valor_3"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 69,
+    "titulo": "Numeração de páginas - alinhamento inconsistente",
+    "categoria_atual": "Numeração de páginas",
+    "categoria": "Numeração de páginas",
+    "usos": 197,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Numeração de páginas desalinhada no sentido vertical</p><p class=\"description\">Numeração de páginas desalinhada no sentido horizontal. Esta falha fica perceptível para o leitor à medida que ele folheia as páginas da publicação</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf do miolo padronizando a posição dos números em relação às margens em todas as páginas da publicação",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 70,
+    "titulo": "Numeração de páginas - posicionamento inadequado",
+    "categoria_atual": "Numeração de páginas",
+    "categoria": "Numeração de páginas",
+    "usos": 52,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Numeração de páginas alinhada para um só lado em todas as páginas</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf corrigido, posicionando toda a numeração para o centro das páginas ou à esquerda nas páginas pares e à direita nas ímpares",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 71,
+    "titulo": "Numeração de páginas - posição invertida",
+    "categoria_atual": "Numeração de páginas",
+    "categoria": "Numeração de páginas",
+    "usos": 24,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">A numeração de páginas do miolo está invertida: Páginas pares estão com número posicionado à direita e as ímpares à esquerda</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar arquivo .pdf corrigido, posicionando os números das páginas ímpares à direita e das pares à esquerda",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Reposicionar a numeração no centro",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 72,
+    "titulo": "Numeração de páginas - sequência inadequada",
+    "categoria_atual": "Numeração de páginas",
+    "categoria": "Numeração de páginas",
+    "usos": 87,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Por padrão as capas não são contadas nem numeradas e não devem ser consideradas na numeração do Miolo</p><p class=\"description\">A sequência da numeração está incorreta:</p><p class=\"description\">Página {{paginas}} numerada como {{valor}}, a numeração segue incorreta daí em diante</p><p class=\"description obs\">Observação:</p><p class=\"description\">Todas as páginas do miolo devem ser consideradas para a contagem (iniciando-se pela Folha de Rosto), mas a numeração normalmente só é exibida a partir da primeira página ímpar após o Sumário</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf do miolo com a numeração de páginas correta. Ajustar o Sumário caso necessário",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [
+      "paginas",
+      "valor"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 73,
+    "titulo": "Numeração de páginas ausente",
+    "categoria_atual": "Numeração de páginas",
+    "categoria": "Numeração de páginas",
+    "usos": 97,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo foi encaminhado com as páginas sem numeração sequencial</p><p class=\"description\">A falta da numeração favorece a ocorrência de erros no posicionamento das páginas durante a etapa de encadernação</p>",
+    "observacoes": "",
+    "nota_interna": "o cliente só poderá optar pela impressão sem a numeração nas páginas caso as páginas tenham diferenças facilmente identificáveis entre sim, como no caso de Catálogos de Arte, por exemplo",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf do miolo, com as páginas numeradas. Os números devem estar centralizados ou posicionados nas extremidades",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 74,
+    "titulo": "Numeração de páginas excessiva",
+    "categoria_atual": "Numeração de páginas",
+    "categoria": "Numeração de páginas",
+    "usos": 95,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Por padrão páginas pré-textuais, em branco ou de separação de Capítulo não recebem numeração impressa:</p><p class=\"description\">Páginas {{paginas}} estão numeradas</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf corrigido, excluindo a numeração dessas páginas",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [
+      "paginas"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 75,
+    "titulo": "Numeração de páginas",
+    "categoria_atual": "Numeração de páginas",
+    "categoria": "Numeração de páginas",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Problemas: Ausente, excessiva (em páginas em branco), desalinhada ou invertida (par/ímpar).</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf do miolo com a numeração correta e posicionada adequadamente (centro ou espelhada).",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 76,
+    "titulo": "Padrão de Cartão de Visita não atendido",
+    "categoria_atual": "Geral",
+    "categoria": "Formato final",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">A arte encaminhada não segue os padrões de Cartão de Visita estabelecidos pela CGraf</p><p class=\"description\">Opção 1:</p><p class=\"description\">SEFOC elaborar arte seguindo os padrões e aguardar concordância do cliente</p><p class=\"description\">Opção 2:</p><p class=\"description\">SEFOC Preparar arte fora do padrão CGraf, seguindo original encaminhado</p><p class=\"description\">Opção 3:</p><p class=\"description\">Manter arte do Cartão fora do padrão da CGraf</p><p class=\"description\">No e-mail de prova orientar o cliente que se quiser o cartão conforme modelo encaminhado, deverá encaminhar arquivo digital finalizado em PDF.</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [],
+    "placeholders": [],
+    "avisos": [
+      "sem providências"
+    ]
+  },
+  {
+    "id": 77,
+    "titulo": "Páginas no arquivo - distribuição e montagem inadequadas",
+    "categoria_atual": "Geral",
+    "categoria": "Paginação e montagem",
+    "usos": 23,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">O arquivo contém páginas imposicionadas lado a lado, o que dificulta o processo de produção</p><p class=\"description\">Providencias:</p><p class=\"description\">Encaminhar novo arquivo .pdf com as páginas individualizadas e na sequência de leitura desejada</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [],
+    "placeholders": [],
+    "avisos": [
+      "sem providências"
+    ]
+  },
+  {
+    "id": 78,
+    "titulo": "Páginas no arquivo - distribuição inadequadamente pela área de impressão",
+    "categoria_atual": "Geral",
+    "categoria": "Paginação e montagem",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">O arquivo foi montado já com a distribuição da página por toda a área de impressão, o que dificulta o processo de produção</p><p class=\"description\">Providencias:</p><p class=\"description\">Encaminhar novo arquivo .pdf com as páginas individualizadas e na sequência de leitura desejada</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [],
+    "placeholders": [],
+    "avisos": [
+      "sem providências"
+    ]
+  },
+  {
+    "id": 79,
+    "titulo": "Restrições editoriais - Logomarca da Câmara dos Deputados",
+    "categoria_atual": "Geral",
+    "categoria": "Editoração",
+    "usos": 1,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">A logomarca da Câmara dos Deputados utilizada no arquivo é restrita a \"ações, programas ou eventos institucionais promovidos pelos órgãos político-legislativos e técnico-administrativos devidamente autorizados.\", conforme consta no Manual de Identidade Visual da Câmara dos Deputados, redigido pela Secretaria de Comunicação Social da Câmara - SECOM</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf sem a logomarca da Câmara dos Deputados (Para maiores esclarecimentos sugerimos procurar a SECOM da Câmara dos Deputados)",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 80,
+    "titulo": "Sangria ausente",
+    "categoria_atual": "Geral",
+    "categoria": "Sangria",
+    "usos": 523,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Ausência de sangria para a correta impressão dos elementos gráficos que devem ser impressos até a borda das páginas:</p><p class=\"description\">1ª Capa: box vermelho</p><p class=\"description\">Páginas {{paginas}}:</p><p class=\"description\">Sangria mínima sugerida: 5mm</p><p class=\"description\">Sangria mínima aceita: 3mm</p>",
+    "observacoes": "<p class=\"tips-title\">Dicas</p><p class=\"description\">Sangria e Marcas de Corte</p><p class=\"description\">As marcas de corte indicam o local do refile, ou corte das páginas que determina o formato final da publicação.</p><p class=\"description\">No exemplo é possível observar que na parte superior da figura não há sangria, pois a imagem não vai até a linha de corte horizontal onde será a borda do papel após o acabamento. A sangria nesse caso não é necessária caso o designer queira manter a margem branca acima da imagem.</p><p class=\"description\">Já na parte lateral esquerda, a figura vai além da marca de corte vertical (parte mais esbranquiçada com a seta em cima)</p><p class=\"description\">Essa área extra que vai além da marcar de corte lateral esquerda é a Sangria.</p><p class=\"description\">A Sangria é necessária quando se deseja que a imagem seja impressa até a borda do papel, para evitar que no resultado final haja um filete branco entre a borda do papel e a imagem, no caso do corte sofrer alguma variação durante a produção.</p>",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf incluindo sangria de 5mm e as devidas marcas de corte\nApós a criação da área de sangria o arquivo deverá ter ao final as seguintes medidas:\nLargura (considerando o formato final desejado):\n5mm (sangria) + 148,5 mm (arte da 4ª capa) + {{medida_mm}}mm (lombada) + 148,5mm (arte da 1ª capa) + 5mm (sangria) = {{medida_mm_2}}mm\nAltura (considerando o formato final desejado):\n5mm (sangria na parte superior) + 210mm (arte) + 5mm (sangria na parte inferior) = 220mm",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Corrigir o arquivo criando margem interna branca de 10mm, dessa forma descartando a necessidade de criação da sangria",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar o ajuste do arquivo pela Gráfica, com o consequente surgimento de margens brancas e redução no tamanho das letras e imagens de todas as páginas",
+        "tipo": "grafica_ajusta"
+      }
+    ],
+    "placeholders": [
+      "paginas",
+      "medida_mm",
+      "medida_mm_2"
+    ],
+    "avisos": []
+  },
+  {
+    "id": 81,
+    "titulo": "Sangria com elementos gráficos excessivos",
+    "categoria_atual": "Geral",
+    "categoria": "Sangria",
+    "usos": 129,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Arquivo apresenta Área de Sangria (espaço além das marcas de corte) com elementos em excesso, que dificultam o processo de produção</p>",
+    "observacoes": "<p class=\"tips-title\">Dicas</p>",
+    "nota_interna": "Encaminhar como Problema apenas se não for possível a retirada pela Gráfica, no caso de publicações com muitas páginas ou se a retirada prejudicar a arte",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo mantendo apenas as marcas de corte e a sangria, retirando as Barras de Calibragem de cor, marcas de registro, etc",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 82,
+    "titulo": "Sequência de capas incorreta",
+    "categoria_atual": "Geral",
+    "categoria": "Paginação e montagem",
+    "usos": 14,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">A sequência das capas parece estar incorreta</p><p class=\"description\">A sequência das capas está invertida, 4ª Capa na posição da 1ª Capa e vice-versa</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf, garantindo que as capas estejam na sequência de leitura desejada\nEncaminhar novo arquivo .pdf, trocando a posição da 1ª e 4ª Capa",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 83,
+    "titulo": "Sequência de páginas fora do padrão",
+    "categoria_atual": "Geral",
+    "categoria": "Paginação e montagem",
+    "usos": 58,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">O arquivo foi montado com posicionamento e distribuição de páginas fora do padrão, como segue:</p><p class=\"description\">Sumário/ Folha de rosto</p><p class=\"description\">Página em branco/ Agradecimentos</p><p class=\"description\">Início do conteúdo (Pág. 07)</p>",
+    "observacoes": "<p class=\"description obs\">Observação:</p><p class=\"description\">Manter a quantidade total de páginas como múltiplo de quatro</p><p class=\"description\">Após o reposicionamento das páginas, verificar a necessidade de renumeração das páginas do miolo e a correção dos números no Sumário</p><p class=\"description\">Reposicionar as páginas adequadamente, incluindo páginas em branco onde for necessário</p><p class=\"description\">Com a alteração na quantidade de páginas será feito o consequente ajuste de Tiragem/Cota, neste caso será feita alteração na Tiragem para manter a Cota original do pedido, exceto se houver manifestação diferente pelo solicitante do trabalho</p>",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Enviar novo arquivo .pdf, invertendo a ordem das páginas 01 e 02\nEnviar novo arquivo .pdf. reposicionando as páginas mencionadas conforme padrão a seguir:\nFolha de Rosto/ Página em branco\nAgradecimentos/ Página em branco\nSumário/ Página em branco\nApresentação/ Página em branco\nInício do conteúdo (Pág. 09)",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a impressão desconsiderando o problema",
+        "tipo": "imprimir_como_esta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 84,
+    "titulo": "Sequência de páginas incorreta",
+    "categoria_atual": "Geral",
+    "categoria": "Paginação e montagem",
+    "usos": 9,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">A sequência de páginas do Miolo está incorreta</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf, garantindo que as páginas estejam na sequência de leitura desejada",
+        "tipo": "cliente_corrige"
+      }
+    ],
+    "placeholders": [],
+    "avisos": []
+  },
+  {
+    "id": 86,
+    "titulo": "Divergências na OS - Quantidade de páginas",
+    "categoria_atual": "Geral",
+    "categoria": "Divergências na OS",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Formato Final</p><p class=\"description\">OS: A4 (297 x 210mm)</p><p class=\"description\">OS: A5 (148,5 x 210mm)</p><p class=\"description\">Arquivo PDF:</p><p class=\"description\">Quantidade de páginas</p><p class=\"description\">OS: {{valor}} páginas (4 págs. de Capa + {{valor_2}} págs. de Miolo)</p><p class=\"description\">Arquivo: {{valor_3}} páginas de Miolo</p><p class=\"description\">Cores</p><p class=\"description\">OS: miolo PB</p><p class=\"description\">Arquivo: textos coloridos nas páginas ...</p><p class=\"description\">Tiragem:</p><p class=\"description\">Orçamento: 550 exemplares</p><p class=\"description\">OS: 550 exemplares</p>",
+    "observacoes": "",
+    "nota_interna": "Confirmar as especificações da OS",
+    "providencias": [
+      {
+        "texto": "Formato Final\nEncaminhar novo arquivo .pdf no formato final indicado na OS, com sangria de 5mm e devidas marcas de corte, Conforme as medidas a seguir:\nLargura (considerando o formato final desejado):\n5mm (sangria) + 148,5 mm (arte da 4ª capa) + {{medida_mm}}mm (lombada) + 148,5mm (arte da 1ª capa) + 5mm (sangria) = {{medida_mm_2}}mm\nAltura (considerando o formato final desejado):\n5mm (sangria na parte superior) + 210mm (arte) + 5mm (sangria na parte inferior) = 220mm",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar o ajuste do arquivo pela Gráfica para se adequar a OS, com a consequente redução ou ampliação no tamanho das letras e imagens de todas as páginas, a depender do ajuste necessário\nPáginas\nEncaminhar novo arquivo .pdf com a quantidade de páginas correta",
+        "tipo": "grafica_ajusta"
+      },
+      {
+        "texto": "Autorizar o ajuste na OS, com o consequente ajuste de Tiragem/Cota. Neste caso será feita alteração na Tiragem para manter a Cota original do pedido, exceto se houver manifestação diferente pelo solicitante do trabalho\nCores\nEncaminhar novo arquivo .pdf, convertendo as páginas para a especificação de cores da OS",
+        "tipo": "grafica_ajusta"
+      },
+      {
+        "texto": "Autorizar a alteração da OS para se adequar ao arquivo, com o consequente ajuste de Tiragem/Cota, neste caso será feita alteração na Tiragem para manter a Cota original do pedido, exceto se houver manifestação diferente pelo solicitante do trabalho",
+        "tipo": "grafica_ajusta"
+      }
+    ],
+    "placeholders": [
+      "valor",
+      "valor_2",
+      "valor_3",
+      "medida_mm",
+      "medida_mm_2"
+    ],
+    "avisos": [
+      "título do HTML difere: 'Divergências na OS'"
+    ]
+  },
+  {
+    "id": 87,
+    "titulo": "Divergências na OS - Cores",
+    "categoria_atual": "Geral",
+    "categoria": "Divergências na OS",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">OS: miolo PB</p><p class=\"description\">Arquivo: textos coloridos nas páginas ...</p>",
+    "observacoes": "",
+    "nota_interna": "",
+    "providencias": [
+      {
+        "texto": "Encaminhar novo arquivo .pdf, convertendo as páginas para a especificação de cores da OS",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar a alteração da OS para se adequar ao arquivo, com o consequente ajuste de Tiragem/Cota, neste caso será feita alteração na Tiragem para manter a Cota original do pedido, exceto se houver manifestação diferente pelo solicitante do trabalho",
+        "tipo": "grafica_ajusta"
+      }
+    ],
+    "placeholders": [],
+    "avisos": [
+      "título do HTML difere: 'Divergências na OS'"
+    ]
+  },
+  {
+    "id": 88,
+    "titulo": "Divergências na OS - Tiragem",
+    "categoria_atual": "Geral",
+    "categoria": "Divergências na OS",
+    "usos": 0,
+    "ativo": true,
+    "substituido_por": null,
+    "descricao": "<p class=\"description\">Formato Final</p><p class=\"description\">OS: A4 (297 x 210mm)</p><p class=\"description\">OS: A5 (148,5 x 210mm)</p><p class=\"description\">Arquivo PDF:</p><p class=\"description\">Quantidade de páginas</p><p class=\"description\">OS: {{valor}} páginas (4 págs. de Capa + {{valor_2}} págs. de Miolo)</p><p class=\"description\">Arquivo: {{valor_3}} páginas de Miolo</p><p class=\"description\">Cores</p><p class=\"description\">OS: miolo PB</p><p class=\"description\">Arquivo: textos coloridos nas páginas ...</p><p class=\"description\">Tiragem:</p><p class=\"description\">Orçamento: 550 exemplares</p><p class=\"description\">OS: 550 exemplares</p>",
+    "observacoes": "",
+    "nota_interna": "Confirmar as especificações da OS",
+    "providencias": [
+      {
+        "texto": "Formato Final\nEncaminhar novo arquivo .pdf no formato final indicado na OS, com sangria de 5mm e devidas marcas de corte, Conforme as medidas a seguir:\nLargura (considerando o formato final desejado):\n5mm (sangria) + 148,5 mm (arte da 4ª capa) + {{medida_mm}}mm (lombada) + 148,5mm (arte da 1ª capa) + 5mm (sangria) = {{medida_mm_2}}mm\nAltura (considerando o formato final desejado):\n5mm (sangria na parte superior) + 210mm (arte) + 5mm (sangria na parte inferior) = 220mm",
+        "tipo": "cliente_corrige"
+      },
+      {
+        "texto": "Autorizar o ajuste do arquivo pela Gráfica para se adequar a OS, com a consequente redução ou ampliação no tamanho das letras e imagens de todas as páginas, a depender do ajuste necessário\nPáginas\nEncaminhar novo arquivo .pdf com a quantidade de páginas correta",
+        "tipo": "grafica_ajusta"
+      },
+      {
+        "texto": "Autorizar o ajuste na OS, com o consequente ajuste de Tiragem/Cota. Neste caso será feita alteração na Tiragem para manter a Cota original do pedido, exceto se houver manifestação diferente pelo solicitante do trabalho\nCores\nEncaminhar novo arquivo .pdf, convertendo as páginas para a especificação de cores da OS",
+        "tipo": "grafica_ajusta"
+      },
+      {
+        "texto": "Autorizar a alteração da OS para se adequar ao arquivo, com o consequente ajuste de Tiragem/Cota, neste caso será feita alteração na Tiragem para manter a Cota original do pedido, exceto se houver manifestação diferente pelo solicitante do trabalho",
+        "tipo": "grafica_ajusta"
+      }
+    ],
+    "placeholders": [
+      "valor",
+      "valor_2",
+      "valor_3",
+      "medida_mm",
+      "medida_mm_2"
+    ],
+    "avisos": [
+      "título do HTML difere: 'Divergências na OS'"
+    ]
+  }
+]

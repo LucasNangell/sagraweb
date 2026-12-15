@@ -12,6 +12,7 @@ import {
 import { FOLD_LINE_COLORS } from "./provaWebFoldPresets";
 import {
   centeredCropMm,
+  fitCoverSpreadTargetMm,
   formatOsLabel,
   remainsMatchTarget,
   resolveSeedCrop,
@@ -199,8 +200,25 @@ export function ProvaWebCropPanel({
     void metaQuery.refetch();
   };
 
-  const targetW = seedTargetWidthMm ?? formatoLarguraMm;
-  const targetH = seedTargetHeightMm ?? formatoAlturaMm;
+  const seedTarget =
+    seedTargetWidthMm != null && seedTargetHeightMm != null && coverGuides
+      ? fitCoverSpreadTargetMm(
+          {
+            faceWidthMm:
+              (seedTargetWidthMm -
+                coverGuides.lombadaMm -
+                coverGuides.orelhaEsquerdaMm -
+                coverGuides.orelhaDireitaMm) /
+              2,
+            faceHeightMm: seedTargetHeightMm,
+            ...coverGuides,
+          },
+          widthMm,
+          heightMm,
+        )
+      : null;
+  const targetW = seedTarget?.w ?? seedTargetWidthMm ?? formatoLarguraMm;
+  const targetH = seedTarget?.h ?? seedTargetHeightMm ?? formatoAlturaMm;
   const centeredPreview =
     widthMm > 0 && heightMm > 0 && targetW && targetH
       ? centeredCropMm(widthMm, heightMm, targetW, targetH, "formato")

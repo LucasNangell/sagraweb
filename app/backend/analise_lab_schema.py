@@ -109,6 +109,55 @@ CREATE TABLE IF NOT EXISTS tabAnaliseLabItemProvidencia (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 """
 
+# Biblioteca própria do Lab (independente de tabProblemasPadrao, usada pela Análise).
+# Importada uma vez por scripts/migrar_problemas_padrao.py; OrigemProblemaPadraoID guarda
+# o ID da Análise para o espelho em tabAnaliseItens.
+_CREATE_TAB_PROBLEMA_CATEGORIA_SQL = """
+CREATE TABLE IF NOT EXISTS tabAnaliseLabProblemaCategoria (
+    ID INT AUTO_INCREMENT PRIMARY KEY,
+    Nome VARCHAR(100) NOT NULL,
+    Ordem INT NOT NULL DEFAULT 0,
+    Ativo TINYINT(1) NOT NULL DEFAULT 1,
+    UNIQUE KEY uq_lab_problema_categoria_nome (Nome)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
+_CREATE_TAB_PROBLEMA_SQL = """
+CREATE TABLE IF NOT EXISTS tabAnaliseLabProblema (
+    ID INT AUTO_INCREMENT PRIMARY KEY,
+    Titulo VARCHAR(255) NOT NULL,
+    CategoriaID INT NULL,
+    Descricao TEXT NULL,
+    Observacoes TEXT NULL,
+    NotaInterna TEXT NULL,
+    Ativo TINYINT(1) NOT NULL DEFAULT 1,
+    SubstituidoPorID INT NULL,
+    Ordem INT NOT NULL DEFAULT 0,
+    OrigemProblemaPadraoID INT NULL,
+    DataRegistro DATETIME DEFAULT CURRENT_TIMESTAMP,
+    DataAtualizacao DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_lab_problema_origem (OrigemProblemaPadraoID),
+    KEY idx_lab_problema_categoria (CategoriaID, Ativo, Ordem),
+    CONSTRAINT fk_lab_problema_categoria FOREIGN KEY (CategoriaID)
+        REFERENCES tabAnaliseLabProblemaCategoria(ID)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
+# Uma linha por opção («ou» entre linhas); sub-passos da mesma opção no mesmo Texto.
+_CREATE_TAB_PROBLEMA_PROVIDENCIA_SQL = """
+CREATE TABLE IF NOT EXISTS tabAnaliseLabProblemaProvidencia (
+    ID INT AUTO_INCREMENT PRIMARY KEY,
+    ProblemaID INT NOT NULL,
+    Ordem INT NOT NULL DEFAULT 0,
+    Texto TEXT NOT NULL,
+    Tipo VARCHAR(32) NOT NULL DEFAULT 'cliente_corrige',
+    SelecionadaPadrao TINYINT(1) NOT NULL DEFAULT 1,
+    KEY idx_lab_problema_prov (ProblemaID, Ordem),
+    CONSTRAINT fk_lab_problema_prov FOREIGN KEY (ProblemaID)
+        REFERENCES tabAnaliseLabProblema(ID) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
 _CREATE_TAB_ITEM_EXCLUIDO_SQL = """
 CREATE TABLE IF NOT EXISTS tabAnaliseLabItemExcluido (
     SessaoID INT NOT NULL,
@@ -203,6 +252,9 @@ def ensure_analise_lab_schema() -> None:
             cursor.execute(_CREATE_TAB_MARCA_SQL)
             cursor.execute(_CREATE_TAB_ITEM_SQL)
             cursor.execute(_CREATE_TAB_PROVIDENCIA_SQL)
+            cursor.execute(_CREATE_TAB_PROBLEMA_CATEGORIA_SQL)
+            cursor.execute(_CREATE_TAB_PROBLEMA_SQL)
+            cursor.execute(_CREATE_TAB_PROBLEMA_PROVIDENCIA_SQL)
             cursor.execute(_CREATE_TAB_ITEM_EXCLUIDO_SQL)
             cursor.execute(_CREATE_TAB_REGISTRO_OPERACAO_SQL)
             cursor.execute(_CREATE_TAB_CROP_HISTORICO_SQL)
@@ -268,6 +320,8 @@ def ensure_analise_lab_schema() -> None:
                 "ObsCorrecaoSefoc TEXT NULL",
             )
             _ensure_column(cursor, "tabAnaliseLabItem", "EdicaoVersao", "EdicaoVersao BIGINT NOT NULL DEFAULT 1")
+            # Problema da biblioteca do Lab; ID_ProblemaPadrao segue com o ID da Análise (espelho).
+            _ensure_column(cursor, "tabAnaliseLabItem", "ID_ProblemaLab", "ID_ProblemaLab INT NULL")
             _ensure_unique_index(
                 cursor,
                 "tabAnaliseLabItem",

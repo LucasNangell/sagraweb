@@ -43,4 +43,20 @@ describe("assistente de crop", () => {
     fireEvent.click(screen.getByRole("button", { name: "Gerar Prova WEB" }));
     expect(onConfirm).toHaveBeenCalledWith({ miolo: crop, capa });
   });
+
+  it("arquivo de capa com 1 página e sem cortes salvos vira capa aberta", () => {
+    const crop = { top: 17.7, right: 17.7, bottom: 17.7, left: 17.7, source: "manual" };
+    const onConfirm = vi.fn();
+    render(
+      <ProvaWebCropAssistant
+        ano={2026} osId={1976} modo="capa_miolo"
+        arquivoUnico={null} arquivoCapa="capa.pdf" arquivoMiolo="miolo.pdf"
+        formatoLarguraMm={150} formatoAlturaMm={210}
+        initialCropJson={{ miolo: crop, capa: defaultCapaCrop("pages") }}
+        onBack={() => {}} onConfirm={onConfirm}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Gerar Prova WEB" }));
+    expect(onConfirm.mock.lastCall?.[0].capa.layout).toBe("spread");
+  });
 });

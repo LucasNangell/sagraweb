@@ -842,3 +842,90 @@ describe("PapelariaPdfLivePreview — alterações do cliente", () => {
     expect(screen.queryByTestId("papelaria-balao-alterado-cliente")).not.toBeInTheDocument();
   });
 });
+
+describe("PapelariaPdfLivePreview — teclado e alinhamento", () => {
+  const extra = (id: string, area: [number, number, number, number], texto: string) => ({
+    chave: `extra:${id}`,
+    modelo_id: 7,
+    pagina: 1,
+    pagina_saida: 0,
+    marcador: `__extra:${id}`,
+    area,
+    texto,
+    negrito: [] as Array<[number, number]>,
+    template: "",
+    valores: {},
+    editado: true,
+    tipo: "campo_extra" as const,
+    extra_id: id,
+    page_w: 100,
+    page_h: 100,
+    tamanho_pt: 12,
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.previaPdfAoVivo.mockReset();
+    api.previaPdfAoVivo.mockResolvedValue({
+      paginas: ["data:image/png;base64,AAA"],
+      ms: 5,
+      regioes: [extra("a", [0.1, 0.2, 0.4, 0.3], "Cargo"), extra("b", [0.3, 0.5, 0.5, 0.6], "Fone")],
+    });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  function montar() {
+    const onMover = vi.fn();
+    const historico = { podeDesfazer: true, podeRefazer: false, desfazer: vi.fn(), refazer: vi.fn() };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <input aria-label="campo do formulário" />
+        <PapelariaPdfLivePreview
+          modeloId={7}
+          values={{}}
+          onEditarTexto={vi.fn()}
+          onAdicionarCampoExtra={vi.fn()}
+          onMoverCampoExtra={onMover}
+          historico={historico}
+        />
+      </QueryClientProvider>,
+    );
+    return { onMover, historico };
+  }
+
+  it("seta move o selecionado uma vez por rajada (0,5 mm por toque)", async () => {
+    const { onMover } = montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Editar texto: Cargo" }), { ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    expect(onMover).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(onMover).toHaveBeenCalledTimes(1);
+    const { extraId, x_pt, y_pt } = onMover.mock.calls[0]![0];
+    expect(extraId).toBe("a");
+    expect(x_pt).toBeCloseTo(10 + 2 * 0.5 * (72 / 25.4), 3);
+    expect(y_pt).toBeCloseTo(20, 3);
+  });
+
+  it("Ctrl+Z desfaz fora dos campos e não age com foco num input", async () => {
+    const { historico } = montar();
+    await screen.findByRole("button", { name: "Editar texto: Cargo" });
+    fireEvent.keyDown(screen.getByLabelText("campo do formulário"), { key: "z", ctrlKey: true });
+    expect(historico.desfazer).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    expect(historico.desfazer).toHaveBeenCalledTimes(1);
+  });
+
+  it("alinha à esquerda os selecionados num passo", async () => {
+    const { onMover } = montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Editar texto: Cargo" }), { ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Editar texto: Fone" }), { ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Alinhar à esquerda" }));
+    expect(onMover).toHaveBeenCalledTimes(1);
+    expect(onMover.mock.calls[0]![0]).toMatchObject({ extraId: "b" });
+    expect(onMover.mock.calls[0]![0].x_pt).toBeCloseTo(10, 3);
+  });
+});

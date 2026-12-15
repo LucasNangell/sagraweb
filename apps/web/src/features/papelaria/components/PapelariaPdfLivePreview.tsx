@@ -2,11 +2,23 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { cn } from "@sagra/ui";
 import {
   AlertTriangle,
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalDistributeCenter,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalDistributeCenter,
+  Frame,
   Loader2,
   Maximize2,
   Pencil,
+  Redo2,
+  Undo2,
   ZoomIn,
   ZoomOut,
+  type LucideIcon,
 } from "lucide-react";
 import {
   useCallback,
@@ -62,6 +74,13 @@ import {
   type AlteracoesClientePrevia,
 } from "@/features/papelaria/papelariaTextosEditados";
 
+import {
+  alinharAreas,
+  deslocarArea,
+  distribuirAreas,
+  type ModoAlinhar,
+} from "@/features/papelaria/papelariaAlinhamento";
+import type { ControleHistorico } from "@/features/papelaria/papelariaHistorico";
 import { PapelariaEstiloToolbar } from "./PapelariaEstiloToolbar";
 import {
   PapelariaPartidoLogoEditor,
@@ -111,6 +130,33 @@ export type MoverCampoModeloPayload = {
 
 const DRAG_THRESHOLD_PX = 4;
 const GUIDE_TOLERANCE_PX = 3;
+
+/** Setas movem 0,5 mm; com Shift, 5 mm. */
+const PASSO_SETA_MM = 0.5;
+const PASSO_SETA_SHIFT_MM = 5;
+/** Espera depois da última seta antes de pedir a prévia (uma por rajada). */
+const ESPERA_SETAS_MS = 350;
+/** Margem de segurança mostrada sobre a prévia (não vai para a prova). */
+export const MARGEM_SEGURANCA_MM = 3;
+
+const BOTOES_ALINHAR: Array<{ modo: ModoAlinhar; rotulo: string; Icone: LucideIcon }> = [
+  { modo: "esquerda", rotulo: "Alinhar à esquerda", Icone: AlignStartVertical },
+  { modo: "centro", rotulo: "Centralizar na horizontal", Icone: AlignCenterVertical },
+  { modo: "direita", rotulo: "Alinhar à direita", Icone: AlignEndVertical },
+  { modo: "topo", rotulo: "Alinhar ao topo", Icone: AlignStartHorizontal },
+  { modo: "meio", rotulo: "Centralizar na vertical", Icone: AlignCenterHorizontal },
+  { modo: "base", rotulo: "Alinhar à base", Icone: AlignEndHorizontal },
+];
+
+/** Foco em campo de texto, diálogo ou menu: o teclado é deles. */
+function focoEmCampo(alvo: EventTarget | null): boolean {
+  const el = alvo as HTMLElement | null;
+  return Boolean(
+    el?.closest?.(
+      "input, textarea, select, [contenteditable=''], [contenteditable='true'], [role=dialog], [role=menu]",
+    ),
+  );
+}
 
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 3;
@@ -282,6 +328,7 @@ export function PapelariaPdfLivePreview({
   alteracoesCliente = null,
   partido = null,
   temLogoPartido = false,
+  historico = null,
 }: {
   modeloId: number;
   values: Record<string, string>;
@@ -327,6 +374,8 @@ export function PapelariaPdfLivePreview({
   partido?: PartidoPrevia | null;
   /** A prova já tem a logo do partido (só pode haver uma: o menu a reposiciona). */
   temLogoPartido?: boolean;
+  /** Desfazer/refazer (Ctrl+Z / Ctrl+Y); null = sem histórico. */
+  historico?: ControleHistorico | null;
 }) {
   const chave = useMemo(() => chaveValores(values), [values]);
   const chaveDebounced = useDebouncedChave(chave);
@@ -429,6 +478,7 @@ export function PapelariaPdfLivePreview({
     setPartidoDialog(null);
     setDrag(null);
     setConteudosOtimistas({});
+    setAreasLocais({});
   }, [modeloId]);
 
   // Mantém posição otimista até a prévia confirmar (evita snap-back).
@@ -489,6 +539,176 @@ export function PapelariaPdfLivePreview({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [menuExtrasAtivo, editando, algumDialogo, regioesSelecionadas.length, apagarSelecionadas]);
+
+  // ── Mover pelo teclado, alinhar e distribuir ─────────────────────────────
+  // Mesmas regras do arraste: extra do operador ou campo do modelo fora de grupo.
+  const regiaoMovivel = useCallback(
+    (r: ProvaPdfRegiao) => {
+      if (r.bloquear_edicao) return false;
+      const isExtra =
+        r.tipo === "campo_extra" || r.tipo === "rede_extra" || r.tipo === "partido_extra";
+      if (isExtra) {
+        const extraId = r.extra_id ?? (r.chave.startsWith("extra:") ? r.chave.slice(6) : null);
+        return menuExtrasAtivo && Boolean(extraId) && Boolean(onMoverCampoExtra);
+      }
+      return r.tipo !== "rede" && editavel && Boolean(onMoverCampoModelo) && !r.grupo;
+    },
+    [menuExtrasAtivo, onMoverCampoExtra, editavel, onMoverCampoModelo],
+  );
+  const moveisSelecionadas = useMemo(
+    () => regioesExibidas.filter((r) => selecionadas.includes(r.chave) && regiaoMovivel(r)),
+    [regioesExibidas, selecionadas, regiaoMovivel],
+  );
+  const mesmaPagina =
+    moveisSelecionadas.length > 0 &&
+    moveisSelecionadas.every((r) => r.pagina_saida === moveisSelecionadas[0]!.pagina_saida);
+
+  /** Posição local (setas/alinhar) até a prévia nova chegar. */
+  const [areasLocais, setAreasLocais] = useState<Record<string, AreaFrac>>({});
+  const areasLocaisRef = useRef(areasLocais);
+  areasLocaisRef.current = areasLocais;
+  const regioesRef = useRef(regioesExibidas);
+  regioesRef.current = regioesExibidas;
+  const setasPendentes = useRef<{ timer: number | null; chaves: Set<string> }>({
+    timer: null,
+    chaves: new Set(),
+  });
+
+  const confirmarArea = useCallback(
+    (r: ProvaPdfRegiao, area: AreaFrac) => {
+      const extraId = r.extra_id ?? (r.chave.startsWith("extra:") ? r.chave.slice(6) : null);
+      const meta = (extraId ? extrasMeta?.[extraId] : undefined) ?? extrasMeta?.[r.chave];
+      const ancora = ancoraPtDeAreaFrac(
+        area,
+        r.page_w || 595,
+        r.page_h || 842,
+        meta?.align_h ?? r.align_h ?? "esquerda",
+        meta?.align_v ?? r.align_v ?? "topo",
+      );
+      const isExtra =
+        r.tipo === "campo_extra" || r.tipo === "rede_extra" || r.tipo === "partido_extra";
+      if (isExtra && extraId) onMoverCampoExtra?.({ extraId, ...ancora });
+      else if (!isExtra) onMoverCampoModelo?.({ chave: r.chave, ...ancora });
+    },
+    [extrasMeta, onMoverCampoExtra, onMoverCampoModelo],
+  );
+
+  const confirmarSetas = useCallback(() => {
+    const pend = setasPendentes.current;
+    pend.timer = null;
+    const chaves = [...pend.chaves];
+    pend.chaves.clear();
+    for (const chave of chaves) {
+      const r = regioesRef.current.find((x) => x.chave === chave);
+      const area = areasLocaisRef.current[chave];
+      if (r && area) confirmarArea(r, area);
+    }
+  }, [confirmarArea]);
+
+  const moverSelecionadas = useCallback(
+    (dxMm: number, dyMm: number) => {
+      if (!moveisSelecionadas.length) return;
+      setAreasLocais((prev) => {
+        const next = { ...prev };
+        for (const r of moveisSelecionadas) {
+          next[r.chave] = deslocarArea(
+            prev[r.chave] ?? (r.area as AreaFrac),
+            mmParaPt(dxMm),
+            mmParaPt(dyMm),
+            r.page_w || 595,
+            r.page_h || 842,
+          );
+        }
+        return next;
+      });
+      const pend = setasPendentes.current;
+      for (const r of moveisSelecionadas) pend.chaves.add(r.chave);
+      if (pend.timer !== null) window.clearTimeout(pend.timer);
+      pend.timer = window.setTimeout(confirmarSetas, ESPERA_SETAS_MS);
+    },
+    [moveisSelecionadas, confirmarSetas],
+  );
+
+  const aplicarAreas = useCallback(
+    (fn: (areas: AreaFrac[]) => AreaFrac[]) => {
+      if (moveisSelecionadas.length < 2 || !mesmaPagina) return;
+      const atuais = moveisSelecionadas.map(
+        (r) => areasLocaisRef.current[r.chave] ?? (r.area as AreaFrac),
+      );
+      const novas = fn(atuais);
+      const mudou: Record<string, AreaFrac> = {};
+      moveisSelecionadas.forEach((r, i) => {
+        const nova = novas[i]!;
+        if (nova.some((v, k) => Math.abs(v - atuais[i]![k]!) > 1e-6)) mudou[r.chave] = nova;
+      });
+      if (!Object.keys(mudou).length) return;
+      setAreasLocais((prev) => ({ ...prev, ...mudou }));
+      // Mesmo tique: o histórico guarda tudo num passo só.
+      for (const r of moveisSelecionadas) if (mudou[r.chave]) confirmarArea(r, mudou[r.chave]!);
+    },
+    [moveisSelecionadas, mesmaPagina, confirmarArea],
+  );
+
+  useEffect(() => {
+    if (!atualizando && setasPendentes.current.timer === null) setAreasLocais({});
+  }, [atualizando]);
+  useEffect(
+    () => () => {
+      const t = setasPendentes.current.timer;
+      if (t !== null) window.clearTimeout(t);
+    },
+    [],
+  );
+
+  const articleRef = useRef<HTMLElement>(null);
+  const [margemVisivel, setMargemVisivel] = useState(true);
+
+  useEffect(() => {
+    if (!editavel || editando !== null || algumDialogo) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (focoEmCampo(e.target)) return;
+      // Só com o foco na prévia (ou em lugar nenhum): não mexe na lista de SPs.
+      const alvo = e.target instanceof Node ? e.target : null;
+      if (!alvo || (alvo !== document.body && !articleRef.current?.contains(alvo))) return;
+      const ctrl = e.ctrlKey || e.metaKey;
+      const tecla = e.key.toLowerCase();
+      if (ctrl && historico && (tecla === "z" || tecla === "y")) {
+        const refazer = tecla === "y" || e.shiftKey;
+        if (refazer ? !historico.podeRefazer : !historico.podeDesfazer) return;
+        e.preventDefault();
+        if (refazer) historico.refazer();
+        else historico.desfazer();
+        return;
+      }
+      if (ctrl) return;
+      if (e.key === "Escape" && selecionadas.length) {
+        e.preventDefault();
+        setSelecionadas([]);
+        return;
+      }
+      const passo = e.shiftKey ? PASSO_SETA_SHIFT_MM : PASSO_SETA_MM;
+      const delta: Record<string, [number, number]> = {
+        ArrowLeft: [-passo, 0],
+        ArrowRight: [passo, 0],
+        ArrowUp: [0, -passo],
+        ArrowDown: [0, passo],
+      };
+      const d = delta[e.key];
+      if (!d || !moveisSelecionadas.length) return;
+      e.preventDefault();
+      moverSelecionadas(d[0], d[1]);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [
+    editavel,
+    editando,
+    algumDialogo,
+    historico,
+    selecionadas.length,
+    moveisSelecionadas.length,
+    moverSelecionadas,
+  ]);
 
   /** Limpa só o conteúdo digitável; a tipografia vem da âncora. */
   const limparConteudoCriacao = useCallback(() => {
@@ -820,6 +1040,7 @@ export function PapelariaPdfLivePreview({
 
   return (
     <article
+      ref={articleRef}
       className={cn(
         "flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden rounded-lg border border-sagra-border bg-white shadow-sm",
         className,
@@ -835,14 +1056,98 @@ export function PapelariaPdfLivePreview({
             {todasRegioes.length ? (
               <span className="inline-flex items-center gap-1">
                 <Pencil className="size-2.5" aria-hidden />
-                Clique num texto da prévia para editá-lo. Ctrl+scroll para zoom.
+                Clique num texto para editá-lo · Ctrl+clique seleciona vários · setas movem
+                (Shift = {PASSO_SETA_SHIFT_MM} mm) · Ctrl+Z desfaz · Ctrl+scroll dá zoom.
               </span>
             ) : (
               "Gerada a partir do PDF do modelo — igual à prova final. Ctrl+scroll para zoom."
             )}
           </p>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {moveisSelecionadas.length >= 2 && mesmaPagina ? (
+            <div
+              className="inline-flex items-center gap-0.5 rounded border border-sagra-border bg-neutral-50 p-0.5"
+              role="toolbar"
+              aria-label={`Alinhar ${moveisSelecionadas.length} itens selecionados`}
+              data-testid="papelaria-previa-alinhar"
+            >
+              {BOTOES_ALINHAR.map(({ modo, rotulo, Icone }) => (
+                <button
+                  key={modo}
+                  type="button"
+                  className="rounded p-1 text-neutral-600 hover:bg-white hover:text-secondary-blue"
+                  aria-label={rotulo}
+                  title={rotulo}
+                  onClick={() => aplicarAreas((a) => alinharAreas(a, modo))}
+                >
+                  <Icone className="size-3.5" aria-hidden />
+                </button>
+              ))}
+              <span className="mx-0.5 h-4 w-px bg-sagra-border" aria-hidden />
+              {(
+                [
+                  ["h", "Distribuir na horizontal", AlignHorizontalDistributeCenter],
+                  ["v", "Distribuir na vertical", AlignVerticalDistributeCenter],
+                ] as const
+              ).map(([eixo, rotulo, Icone]) => (
+                <button
+                  key={eixo}
+                  type="button"
+                  className="rounded p-1 text-neutral-600 hover:bg-white hover:text-secondary-blue disabled:opacity-40"
+                  aria-label={rotulo}
+                  title={
+                    moveisSelecionadas.length < 3 ? `${rotulo} (selecione 3 ou mais)` : rotulo
+                  }
+                  disabled={moveisSelecionadas.length < 3}
+                  onClick={() => aplicarAreas((a) => distribuirAreas(a, eixo))}
+                >
+                  <Icone className="size-3.5" aria-hidden />
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {historico ? (
+            <div className="inline-flex items-center gap-0.5 rounded border border-sagra-border bg-neutral-50 p-0.5">
+              <button
+                type="button"
+                className="rounded p-1 text-neutral-600 hover:bg-white hover:text-secondary-blue disabled:opacity-40"
+                aria-label="Desfazer"
+                title="Desfazer (Ctrl+Z)"
+                disabled={!historico.podeDesfazer}
+                onClick={historico.desfazer}
+              >
+                <Undo2 className="size-3.5" aria-hidden />
+              </button>
+              <button
+                type="button"
+                className="rounded p-1 text-neutral-600 hover:bg-white hover:text-secondary-blue disabled:opacity-40"
+                aria-label="Refazer"
+                title="Refazer (Ctrl+Y)"
+                disabled={!historico.podeRefazer}
+                onClick={historico.refazer}
+              >
+                <Redo2 className="size-3.5" aria-hidden />
+              </button>
+            </div>
+          ) : null}
+          {editavel ? (
+            <button
+              type="button"
+              className={cn(
+                "inline-flex items-center gap-1 rounded border px-1.5 py-1 text-xs font-medium",
+                margemVisivel
+                  ? "border-rose-300 bg-rose-50 text-rose-700"
+                  : "border-sagra-border bg-neutral-50 text-neutral-600 hover:text-secondary-blue",
+              )}
+              aria-pressed={margemVisivel}
+              title={`Mostra a margem de segurança de ${MARGEM_SEGURANCA_MM} mm: textos fora dela correm risco no corte. Só na tela.`}
+              onClick={() => setMargemVisivel((v) => !v)}
+            >
+              <Frame className="size-3" aria-hidden />
+              Margem {MARGEM_SEGURANCA_MM} mm
+            </button>
+          ) : null}
           <div
             className="inline-flex items-center gap-0.5 rounded border border-sagra-border bg-neutral-50 p-0.5"
             data-testid="papelaria-previa-zoom"
@@ -955,6 +1260,21 @@ export function PapelariaPdfLivePreview({
                         atualizando && "opacity-80",
                       )}
                     />
+                    {(() => {
+                      if (!margemVisivel || !editavel || !caixa.width) return null;
+                      const ref = todasRegioes.find((r) => r.pagina_saida === i && r.page_w && r.page_h);
+                      if (!ref) return null;
+                      const mx = mmParaPt(MARGEM_SEGURANCA_MM) / ref.page_w!;
+                      const my = mmParaPt(MARGEM_SEGURANCA_MM) / ref.page_h!;
+                      return (
+                        <div
+                          aria-hidden
+                          data-testid="papelaria-previa-margem"
+                          className="pointer-events-none absolute border border-dashed border-rose-400/70"
+                          style={estiloAreaFrac([mx, my, 1 - mx, 1 - my], caixa)}
+                        />
+                      );
+                    })()}
                     {drag && drag.pagina === i && !drag.committed
                       ? [
                           ...guides.v.map((xf, gi) => (
@@ -1005,7 +1325,9 @@ export function PapelariaPdfLivePreview({
                       const extraId =
                         r.extra_id ?? (r.chave.startsWith("extra:") ? r.chave.slice(6) : null);
                       const area =
-                        drag && drag.chave === r.chave ? drag.cur : r.area;
+                        drag && drag.chave === r.chave
+                          ? drag.cur
+                          : (areasLocais[r.chave] ?? r.area);
                       const bloqueada = Boolean(r.bloquear_edicao);
                       const ativa = !bloqueada && r.chave === editando;
                       const selecionada = menuExtrasAtivo && selecionadas.includes(r.chave);

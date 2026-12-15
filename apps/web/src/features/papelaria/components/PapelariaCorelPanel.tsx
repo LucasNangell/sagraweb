@@ -136,6 +136,7 @@ import {
   isWaitingImposicaoApogee,
 } from "../papelariaImposicaoStatus";
 import { compararDadosCorel } from "../papelariaCorelDados";
+import { usePapelariaHistorico } from "../papelariaHistorico";
 import {
   CAMPOS_PRODUTO_DADOS_KEY,
   camposModeloComProduto,
@@ -939,6 +940,7 @@ export function PapelariaCorelPanel({
       setTextosEditados({});
       setCamposExtras([]);
       setCamposEstilo({});
+      limparHistorico();
       clearExtrasDraft(anoNum, nroNum);
       setUsarRepeticao(true);
       repeticaoComposicaoAplicada.current = false;
@@ -1014,6 +1016,7 @@ export function PapelariaCorelPanel({
       }
       appliedAlteracaoRef.current = alteracaoKey;
       prefillApplied.current = true;
+      limparHistorico();
       return;
     }
 
@@ -1021,6 +1024,7 @@ export function PapelariaCorelPanel({
     // como saíram na última prova (até um espaço editado).
     if (!alteracaoKey && !ultimaProvaAplicadaRef.current && ctx.ultima_prova?.internos) {
       ultimaProvaAplicadaRef.current = true;
+      limparHistorico();
       const internos = internosCliente(ctx.ultima_prova.internos);
       if (internos.textos) setTextosEditados(internos.textos);
       if (internos.redes) {
@@ -1082,6 +1086,7 @@ export function PapelariaCorelPanel({
     if (fonte) {
       if (fonte.extras.length) setCamposExtras(fonte.extras);
       if (Object.keys(fonte.estilos).length) setCamposEstilo(fonte.estilos);
+      limparHistorico();
     }
     extrasHydratedRef.current = true;
     extrasDraftReadyRef.current = true;
@@ -1293,6 +1298,28 @@ export function PapelariaCorelPanel({
     redesEstiloEscolhidoRef.current = estilo;
     setRedesEstilo(estilo);
   }, []);
+  // Desfazer/refazer (Ctrl+Z/Y): só as ações do operador entram; carregar a SP limpa.
+  const historicoEditor = usePapelariaHistorico({
+    estado: { textos: textosEditados, extras: camposExtras, estilo: camposEstilo, redes: redesEscolha },
+    valores: fieldValues,
+    aplicar: (e, campos) => {
+      setTextosEditados(e.textos);
+      setCamposExtras(e.extras);
+      setCamposEstilo(e.estilo);
+      setRedesEscolha(e.redes);
+      if (campos) setFieldValues((prev) => ({ ...prev, ...campos }));
+    },
+    chave: `${anoNum}/${nroNum}/${selectedModelId ?? ""}/${usarRepeticao ? "r" : ""}`,
+    ativo: hasOs && contextReady && !bloqueado && !provaTravada,
+  });
+  const { registrar: registrarHistorico, limpar: limparHistorico } = historicoEditor;
+  const escolherRedes = useCallback(
+    (redes: RedeEscolha[]) => {
+      registrarHistorico([], "redes");
+      setRedesEscolha(redes);
+    },
+    [registrarHistorico],
+  );
   const camposFormulario = useMemo(() => {
     if (!modelDetailQuery.data) return undefined;
     const base = camposVisiveis(
@@ -1506,6 +1533,7 @@ export function PapelariaCorelPanel({
    */
   const handleEditarTextoPrevia = useCallback(
     (regiao: ProvaPdfRegiao, texto: string, meta?: ExtraEditorMeta) => {
+      registrarHistorico();
       if (
         regiao.tipo === "campo_extra" ||
         regiao.tipo === "rede_extra" ||
@@ -1587,6 +1615,7 @@ export function PapelariaCorelPanel({
       if (edicao.tipo !== "texto" && !(meta?.negrito?.length)) {
         removerTextoEditado(regiao.chave);
         const novos = edicao.tipo === "variavel" ? { [edicao.chave]: edicao.valor } : edicao.valores;
+        registrarHistorico(Object.keys(novos));
         if (Object.keys(novos).length) setFieldValues((prev) => ({ ...prev, ...novos }));
         return;
       }
@@ -1595,7 +1624,7 @@ export function PapelariaCorelPanel({
         [regiao.chave]: edicao.tipo === "texto" ? edicao.texto : textoFinal,
       }));
     },
-    [camposEditaveisPrevia, removerTextoEditado],
+    [camposEditaveisPrevia, removerTextoEditado, registrarHistorico],
   );
 
   // Agrupar/Delete gravam direto em `__textos` (sem passar por variável do formulário).
@@ -1603,6 +1632,7 @@ export function PapelariaCorelPanel({
     (regioes: ProvaPdfRegiao[]) => {
       const textos = agruparCampos(regioes, textosEditados);
       if (!textos) return;
+      registrarHistorico();
       setTextosEditados(textos);
       // Cada campo segue com a sua fonte; o grupo os empilha (servidor).
       const grupo = `g${Date.now().toString(36)}`;
@@ -1612,7 +1642,7 @@ export function PapelariaCorelPanel({
         return next;
       });
     },
-    [textosEditados],
+    [textosEditados, registrarHistorico],
   );
 
   const handleEditarGrupoPrevia = useCallback(
@@ -1622,6 +1652,7 @@ export function PapelariaCorelPanel({
       negrito: Array<[number, number]>,
       alinhamento: { align_h?: CampoEstilo["align_h"]; align_v?: CampoEstilo["align_v"] },
     ) => {
+      registrarHistorico();
       setTextosEditados((prev) => ({ ...prev, ...distribuirGrupo(regioes, texto, negrito) }));
       // Alinhamento é do grupo: vai igual em todos os campos (tamanho de cada um fica).
       setCamposEstilo((prev) => {
@@ -1636,18 +1667,20 @@ export function PapelariaCorelPanel({
         return next;
       });
     },
-    [],
+    [registrarHistorico],
   );
 
   const handleApagarTextosPrevia = useCallback((regioes: ProvaPdfRegiao[]) => {
+    registrarHistorico();
     setTextosEditados((prev) => ({
       ...prev,
       ...Object.fromEntries(regioes.map((r) => [r.chave, ""])),
     }));
-  }, []);
+  }, [registrarHistorico]);
 
   const handleRestaurarTextoPrevia = useCallback(
     (regiao: ProvaPdfRegiao) => {
+      registrarHistorico();
       if (
         regiao.tipo === "campo_extra" ||
         regiao.tipo === "rede_extra" ||
@@ -1671,10 +1704,11 @@ export function PapelariaCorelPanel({
         return resto;
       });
     },
-    [removerTextoEditado],
+    [removerTextoEditado, registrarHistorico],
   );
 
   const handleAdicionarCampoExtra = useCallback((payload: AdicionarCampoExtraPayload) => {
+    registrarHistorico();
     if (payload.tipo === "partido") {
       // Só uma logo de partido por prova: se já existe, é reposicionada.
       setCamposExtras((prev) => {
@@ -1742,13 +1776,15 @@ export function PapelariaCorelPanel({
         negrito: payload.negrito ?? [],
       },
     ]);
-  }, []);
+  }, [registrarHistorico]);
 
   const handleRemoverCampoExtra = useCallback((extraId: string) => {
+    registrarHistorico();
     setCamposExtras((prev) => prev.filter((e) => e.id !== extraId));
-  }, []);
+  }, [registrarHistorico]);
 
   const handleMoverCampoExtra = useCallback((payload: MoverCampoExtraPayload) => {
+    registrarHistorico();
     setCamposExtras((prev) =>
       prev.map((e) =>
         e.id === payload.extraId
@@ -1756,9 +1792,10 @@ export function PapelariaCorelPanel({
           : e,
       ),
     );
-  }, []);
+  }, [registrarHistorico]);
 
   const handleMoverCampoModelo = useCallback((payload: MoverCampoModeloPayload) => {
+    registrarHistorico();
     setCamposEstilo((prev) => ({
       ...prev,
       [payload.chave]: {
@@ -1767,7 +1804,7 @@ export function PapelariaCorelPanel({
         y_pt: payload.y_pt,
       },
     }));
-  }, []);
+  }, [registrarHistorico]);
 
   const runGerarArquivo = (lancarAndamento: boolean) => {
     if (!selectedModelId) return;
@@ -2582,7 +2619,7 @@ export function PapelariaCorelPanel({
                         ) : null}
                         {resumoAlteracaoCliente}
                         {redesBloco && !provaTravada ? (
-                          <PapelariaRedesPicker bloco={redesBloco} value={redesEscolha} onChange={setRedesEscolha} estilo={redesEstilo} onEstiloChange={escolherEstiloRedes} />
+                          <PapelariaRedesPicker bloco={redesBloco} value={redesEscolha} onChange={escolherRedes} estilo={redesEstilo} onEstiloChange={escolherEstiloRedes} />
                         ) : null}
                         <PapelariaCamposCliente
                           fields={camposFormulario}
@@ -2641,7 +2678,7 @@ export function PapelariaCorelPanel({
                   ) : null}
                   {resumoAlteracaoCliente}
                   {redesBloco && !provaTravada ? (
-                    <PapelariaRedesPicker bloco={redesBloco} value={redesEscolha} onChange={setRedesEscolha} estilo={redesEstilo} onEstiloChange={escolherEstiloRedes} />
+                    <PapelariaRedesPicker bloco={redesBloco} value={redesEscolha} onChange={escolherRedes} estilo={redesEstilo} onEstiloChange={escolherEstiloRedes} />
                   ) : null}
                   <PapelariaCamposCliente
                     fields={camposFormulario}
@@ -2746,6 +2783,7 @@ export function PapelariaCorelPanel({
             onRemoverCampoExtra={handleRemoverCampoExtra}
             onMoverCampoExtra={handleMoverCampoExtra}
             onMoverCampoModelo={handleMoverCampoModelo}
+            historico={historicoEditor.controle}
             extrasMeta={extrasMeta}
             partidoExtras={partidoPrevia}
             temLogoPartido={temLogoPartido}
@@ -2836,6 +2874,7 @@ export function PapelariaCorelPanel({
                               setTextosEditados({});
                               setCamposExtras([]);
                               setCamposEstilo({});
+                              limparHistorico();
                               clearExtrasDraft(anoNum, nroNum);
                             },
                           }

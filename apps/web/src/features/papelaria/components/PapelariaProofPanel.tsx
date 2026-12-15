@@ -1,3 +1,4 @@
+import type { ControleHistorico } from "@/features/papelaria/papelariaHistorico";
 import {
   Check,
   ExternalLink,
@@ -136,6 +137,8 @@ type Props = {
   onRemoverCampoExtra?: (extraId: string) => void;
   onMoverCampoExtra?: (payload: MoverCampoExtraPayload) => void;
   onMoverCampoModelo?: (payload: MoverCampoModeloPayload) => void;
+  /** Desfazer/refazer da edição na prévia (null = sem histórico). */
+  historico?: ControleHistorico | null;
   extrasMeta?: Record<string, ExtraEditorMeta>;
   /** Partido do solicitante (logo do partido na prévia). */
   partidoExtras?: PartidoPrevia | null;
@@ -226,6 +229,7 @@ export function PapelariaProofPanel({
   onRemoverCampoExtra,
   onMoverCampoExtra,
   onMoverCampoModelo,
+  historico = null,
   extrasMeta,
   partidoExtras = null,
   temLogoPartido = false,
@@ -1036,6 +1040,7 @@ export function PapelariaProofPanel({
               onRemoverCampoExtra={onRemoverCampoExtra}
               onMoverCampoExtra={onMoverCampoExtra}
               onMoverCampoModelo={onMoverCampoModelo}
+              historico={historico}
               extrasMeta={extrasMeta}
               partido={partidoExtras}
               temLogoPartido={temLogoPartido}

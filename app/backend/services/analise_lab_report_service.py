@@ -318,6 +318,28 @@ def mirror_items_to_analise(
     return id_analise
 
 
+def _review_current_files(sessao, version_label, items):
+    """Uma conclusão só revisa os PDFs entregues na pasta atual."""
+    from services.analise_file_reviews import AnaliseFileReview, ReviewedFile
+    from services.analise_lab_sources_service import fontes_from_session
+
+    if sessao.get("modo") != "capa_miolo":
+        return None
+    folder = version_label.partition("(")[2].removesuffix(")").strip()
+    if not folder:
+        return None
+    problems = {i.get("componente") for i in items if not i.get("corrigidoSefoc")}
+    common = bool(problems - {"Capa", "Miolo"})
+    reviewed = []
+    for source in fontes_from_session(sessao):
+        parts = source["path"].replace("\\", "/").split("/")
+        component = source["componente"]
+        if parts[0].casefold() == folder.casefold() and component in {"Capa", "Miolo"}:
+            reviewed.append(ReviewedFile(nome=parts[-1], componente=component,
+                                         semProblemas=not common and component not in problems))
+    return AnaliseFileReview(pasta=folder, arquivos=reviewed) if reviewed else None
+
+
 def conclude(
     ano: int,
     os_id: int,
@@ -351,9 +373,14 @@ def conclude(
         else:
             raise
 
-    from routers.analise_routes import _issue_client_pt_link
+    from routers.analise_routes import _filter_items_for_analise_version, _issue_client_pt_link, _resolve_version_display_label
 
-    token = _issue_client_pt_link(os_id, ano, id_analise, versao_label, html_final)
+    current = _filter_items_for_analise_version(
+        items_svc.list_items(int(sessao["id"])), versao_label, ano, os_id,
+        versao_field="versaoLabel", include_unversioned=True,
+    )
+    review = _review_current_files(sessao, _resolve_version_display_label(ano, os_id, versao_label), current)
+    token = _issue_client_pt_link(os_id, ano, id_analise, versao_label, html_final, file_review=review)
 
     from services.activation_email_service import resolve_link_web_base
 

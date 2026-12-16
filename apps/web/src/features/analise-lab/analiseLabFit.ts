@@ -76,6 +76,7 @@ export function fitZoom(
 export function buildSpreadRows<T>(
   pages: T[],
   modo: InspectorViewMode,
+  componentOf?: (page: T) => string,
 ): T[][] {
   if (!pages.length) return [];
   if (modo === "simples") {
@@ -84,7 +85,12 @@ export function buildSpreadRows<T>(
   const rows: T[][] = [pages.slice(0, 1)];
   for (let i = 1; i < pages.length; i += 2) {
     const pair = pages.slice(i, i + 2);
-    rows.push(pair);
+    // Separa capa e miolo sem deslocar a paridade das duplas seguintes.
+    if (componentOf && pair.length === 2 && componentOf(pair[0]!) !== componentOf(pair[1]!)) {
+      rows.push([pair[0]!], [pair[1]!]);
+    } else {
+      rows.push(pair);
+    }
   }
   return rows;
 }

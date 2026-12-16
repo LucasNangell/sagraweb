@@ -15,6 +15,7 @@ import type {
 } from "@/api/analiseLab";
 import type { ProvaWebCropJson, ProvaWebPageMeta } from "@/api/provaWeb";
 
+import { roleToComponente } from "./analiseLabComponente";
 import { AnaliseLabInspectorPage } from "./AnaliseLabInspectorPage";
 import type { AnaliseLabTool } from "./AnaliseLabMarkTools";
 import {
@@ -55,6 +56,8 @@ import {
 interface AnaliseLabInspectorProps {
   pages: ProvaWebPageMeta[];
   inspection?: { settings: ProvaWebCropJson | null };
+  modo?: string;
+  watermarks?: ReadonlyMap<string, string>;
   componentTitles: ReadonlyMap<number, string>;
   pageTarget?: { page: number; nonce: number } | null;
   onPageChange: (page: number) => void;
@@ -137,6 +140,8 @@ export function AnaliseLabInspector({
   pages,
   inspection,
   componentTitles,
+  modo = "unico",
+  watermarks,
   pageTarget,
   onPageChange,
   resolveUrl,
@@ -235,8 +240,8 @@ export function AnaliseLabInspector({
   }, [prefs.guidesX, prefs.guidesY]);
 
   const rows = useMemo(
-    () => buildSpreadRows(pages, viewMode),
-    [pages, viewMode],
+    () => buildSpreadRows(pages, viewMode, (p) => p.componente || roleToComponente(p.role, modo)),
+    [pages, viewMode, modo],
   );
 
   const displayMeta = useCallback((p: ProvaWebPageMeta) =>
@@ -894,6 +899,7 @@ export function AnaliseLabInspector({
                     )}
                     <AnaliseLabInspectorPage
                       page={page}
+                      watermark={watermarks?.get(page.sourcePath ?? "")}
                       zoom={fitMode ? rowFits[rowIdx] ?? zoom : zoom}
                       loadSrc={loadedPages.has(page.page)}
                       resolveUrl={resolveUrl}

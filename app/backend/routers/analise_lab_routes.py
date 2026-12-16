@@ -158,6 +158,9 @@ class AnaliseLabFonteIn(BaseModel):
 
 
 class AnaliseLabSave(BaseModel):
+    automatico: bool = False
+    versao_anterior: Optional[str] = None
+    crop_versao_anterior: Optional[int] = None
     versao_label: str = Field(..., min_length=1, max_length=128)
     modo: Literal["unico", "capa_miolo"] = "unico"
     arquivo_unico: Optional[str] = Field(None, max_length=512)
@@ -286,12 +289,15 @@ def get_analise_lab(ano: int, os_id: int, request: Request):
     folder = None if ready_source else _os_folder(ano, os_id)
     marks = lab.list_marks(session["id"]) if session else []
     itens = lab_items.list_items(session["id"]) if session else []
+    from services.analise_file_reviews import load_file_reviews
+    header = lab.db.execute_query("SELECT ID FROM tabAnalises WHERE OS=%s AND Ano=%s LIMIT 1", (os_id, ano))
     return {
         "ano": ano,
         "os": os_id,
         "session": session,
         "marks": marks,
         "itens": itens,
+        "revisoesArquivos": load_file_reviews(header[0]["ID"]) if header else [],
         "osFolderFound": ready_source or bool(folder and os.path.isdir(folder)),
         **_os_info(ano, os_id),
     }
@@ -375,13 +381,15 @@ def list_analise_lab_files(
     os_id: int,
     request: Request,
     versao: str = Query(..., min_length=1, max_length=128),
+    contar_paginas: bool = False,
 ):
     _require_analise(request)
     os_folder = _require_os_folder(ano, os_id)
     original = _resolve_original_folder(ano, os_id, versao)
     files: list[dict[str, Any]] = []
     truncated = False
-    for root, _dirs, names in os.walk(original):
+    for root, dirs, names in os.walk(original):
+        dirs.sort()
         for name in sorted(names):
             if not name.lower().endswith(".pdf"):
                 continue
@@ -389,9 +397,18 @@ def list_analise_lab_files(
             try:
                 rel = _rel_path_under_os(os_folder, full)
                 stat = os.stat(full)
+                pages = None
+                if contar_paginas:
+                    import fitz
+                    try:
+                        with fitz.open(resolve_os_relative_pdf(os_folder, rel)) as pdf:
+                            pages = pdf.page_count if pdf.is_pdf and not pdf.needs_pass else 0
+                    except (OSError, ValueError, RuntimeError):
+                        pages = 0
                 files.append(
                     {
                         "path": rel,
+                        "pages": pages,
                         "name": name,
                         "dir": os.path.dirname(rel).replace("\\", "/"),
                         "size": stat.st_size,
@@ -515,7 +532,7 @@ def save_analise_lab(ano: int, os_id: int, body: AnaliseLabSave, request: Reques
     if crop_json is not None:
         try:
             crop_json = json.loads(json.dumps(crop_json, ensure_ascii=False))
-            for reserved in ("preparedEvent", "preparedKey", "visualCrop"):
+            for reserved in ("preparedEvent", "preparedExtraEvents", "preparedKey", "visualCrop"):
                 crop_json.pop(reserved, None)
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=400, detail="crop_json inválido.") from exc
@@ -523,20 +540,21 @@ def save_analise_lab(ano: int, os_id: int, body: AnaliseLabSave, request: Reques
         crop_json = lab_src.identity_lab_crop_json(body.modo)
 
     existing = lab.get_session(ano, os_id)
+    if body.automatico and (
+        (existing or {}).get("versaoLabel") != body.versao_anterior
+        or (existing or {}).get("cropVersao") != body.crop_versao_anterior
+        or (existing and lab.is_render_in_flight(existing))
+    ):
+        raise HTTPException(status_code=409, detail="A montagem mudou. Atualize a análise antes de continuar.")
     from services.analise_lab_queue import read_catalog
-    from services.analise_lab_visual_crop import assemble_prepared_catalog
+    from services.analise_lab_visual_crop import assemble_prepared_catalog, select_prepared_sources
 
-    for row in read_catalog(ano, os_id):
-        prepared = row["Catalogo"]
-        if row["Estado"] != "ready" or not prepared:
-            continue
-        label = body.versao_label.strip().lower().split(" ", 1)[0]
-        if label not in {str(prepared["revision"]), f"v{prepared['revision']}"}:
-            continue
-        candidate = {**crop_json, "visualCrop": True, "preparedEvent": row["Evento"]}
-        known = {lab_src.normalize_rel_path(source.get("sourcePath") or source["path"]) for source in prepared["files"]}
-        if any(lab_src.normalize_rel_path(source["path"]) not in known for source in fontes):
-            continue
+    selection = select_prepared_sources(read_catalog(ano, os_id), body.versao_label, fontes)
+    if selection:
+        prepared, events = selection
+        candidate = {**crop_json, "visualCrop": True, "preparedEvent": events[0]}
+        if len(events) > 1:
+            candidate["preparedExtraEvents"] = events[1:]
         try:
             assemble_prepared_catalog(prepared, {"modo": body.modo, "fontes": fontes, "cropJson": candidate})
         except ValueError as exc:
@@ -1210,6 +1228,11 @@ def _prepared_manifest(ano: int, os_id: int, session: dict[str, Any]) -> dict[st
     catalog = read_ready_catalog(ano, os_id, event) if event else None
     if not catalog:
         raise HTTPException(status_code=409, detail="A geração vinculada está indisponível ou foi encerrada.")
+    for extra_event in settings.get("preparedExtraEvents", []):
+        extra = read_ready_catalog(ano, os_id, extra_event)
+        if not extra:
+            raise HTTPException(status_code=409, detail="A revisão anterior vinculada está indisponível.")
+        catalog = {**catalog, "files": [*extra["files"], *catalog["files"]]}
     try:
         pages = assemble_prepared_catalog(catalog, session)
     except ValueError as exc:

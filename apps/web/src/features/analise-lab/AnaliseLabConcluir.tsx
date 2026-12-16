@@ -12,6 +12,7 @@ interface AnaliseLabConcluirProps {
   versaoLabel?: string;
   open: boolean;
   onClose: () => void;
+  onConcluded?: () => void;
   hasClassicAnalise?: boolean;
 }
 
@@ -21,6 +22,7 @@ export function AnaliseLabConcluir({
   versaoLabel,
   open,
   onClose,
+  onConcluded,
   hasClassicAnalise = false,
 }: AnaliseLabConcluirProps) {
   const [html, setHtml] = useState("");
@@ -107,7 +109,7 @@ export function AnaliseLabConcluir({
                 setBusy(true);
                 setError(null);
                 void concluirAnaliseLab(ano, osId, { versao: versaoLabel })
-                  .then((r) => setPortalUrl(r.url))
+                  .then((r) => { setPortalUrl(r.url); onConcluded?.(); })
                   .catch((err) =>
                     setError(
                       err instanceof Error ? err.message : "Erro ao concluir.",

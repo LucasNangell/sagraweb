@@ -56,6 +56,12 @@ describe("analiseLabFit", () => {
     ]);
   });
 
+  it("separa a primeira e a última página do miolo das capas sem mudar os pares internos", () => {
+    const rows = buildSpreadRows([1, 2, 3, 4, 5, 6, 7, 8], "dupla",
+      (p) => p <= 2 || p >= 7 ? "Capa" : "Miolo");
+    expect(rows).toEqual([[1], [2], [3], [4, 5], [6], [7], [8]]);
+  });
+
   it("finds row for page", () => {
     const rows = buildSpreadRows(
       [{ page: 1 }, { page: 2 }, { page: 3 }],

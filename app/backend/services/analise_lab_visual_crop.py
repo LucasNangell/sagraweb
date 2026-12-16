@@ -57,6 +57,37 @@ def project_pages(pages: list[dict], settings: dict) -> list[dict]:
     return projected
 
 
+def select_prepared_sources(rows: list[dict], label: str, fontes: list[dict]):
+    """Vincula cada PDF ao evento que o preparou, sem depender da pasta de rede."""
+    revision = label.strip().lower().split(" ", 1)[0].removeprefix("v")
+    if not revision.isdigit():
+        return None
+    pending = {sources.normalize_rel_path(f["path"]) for f in fontes}
+    files, events = [], []
+    seen = set()
+    ready = [r for r in rows if r["Estado"] == "ready" and r["Catalogo"]]
+    for row in sorted(ready, key=lambda r: int(r["Catalogo"]["revision"]), reverse=True):
+        catalog = row["Catalogo"]
+        number = int(catalog["revision"])
+        if number > int(revision) or number in seen:
+            continue
+        seen.add(number)
+        selected = []
+        for file in catalog["files"]:
+            path = sources.normalize_rel_path(file.get("sourcePath") or file["path"])
+            if path in pending:
+                pending.remove(path)
+                selected.append(file)
+        if not events and (number != int(revision) or not selected):
+            return None
+        if selected:
+            files.extend(selected)
+            events.append(row["Evento"])
+        if not pending:
+            return {"files": files}, events
+    return None
+
+
 def assemble_prepared_catalog(catalog: dict, session: dict) -> list[dict]:
     originals = {
         sources.normalize_rel_path(file.get("sourcePath") or file["path"]): file

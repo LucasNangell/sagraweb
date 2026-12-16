@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, FileText, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { relativePath, type LabVersion, type Pdf } from "./analiseLabSelection";
 import { fetchOsVersions } from "@/api/analise";
 import {
   fetchAnaliseLabFiles,
@@ -29,6 +30,8 @@ import {
 interface AnaliseLabSourcePickerProps {
   ano: number;
   osId: number;
+  availableVersions?: LabVersion[];
+  versionFiles?: Record<string, Pdf[]>;
   saving?: boolean;
   initialVersaoLabel?: string | null;
   initialModo?: "unico" | "capa_miolo" | null;
@@ -44,6 +47,8 @@ interface AnaliseLabSourcePickerProps {
 export function AnaliseLabSourcePicker({
   ano,
   osId,
+  availableVersions,
+  versionFiles,
   saving = false,
   initialVersaoLabel = null,
   initialModo = null,
@@ -58,10 +63,11 @@ export function AnaliseLabSourcePicker({
   const versionsQuery = useQuery({
     queryKey: ["analise-lab-versions", ano, osId],
     queryFn: () => fetchOsVersions(ano, osId),
+    enabled: !availableVersions?.length,
     retry: 1,
   });
 
-  const versions = versionsQuery.data?.versions ?? [];
+  const versions = availableVersions?.length ? availableVersions : versionsQuery.data?.versions ?? [];
   const [versaoLabel, setVersaoLabel] = useState(initialVersaoLabel || "");
   const [modo, setModo] = useState<"unico" | "capa_miolo">(
     initialModo === "capa_miolo" ? "capa_miolo" : "unico",
@@ -102,20 +108,30 @@ export function AnaliseLabSourcePicker({
     }
   }, [versions, versaoLabel]);
 
+  const selected = versions.find((v) => v.label === versaoLabel);
+  const known = selected && versionFiles?.[`v${selected.version}`];
   const filesQuery = useQuery({
     queryKey: ["analise-lab-files", ano, osId, versaoLabel],
     queryFn: () => fetchAnaliseLabFiles(ano, osId, versaoLabel),
-    enabled: Boolean(versaoLabel),
+    enabled: Boolean(versaoLabel && !known),
     retry: 1,
   });
 
-  const files = filesQuery.data?.files ?? [];
+  const files = selected && known ? known.map((file) => ({
+    name: file.name, path: relativePath(selected, file),
+  })) : filesQuery.data?.files ?? [];
+  const previous = selected && modo === "capa_miolo" ? versions.flatMap((v) =>
+    v.version >= selected.version ? [] : (versionFiles?.[`v${v.version}`] ?? []).map((file) => ({
+      name: `v${v.version} · ${file.name}`, path: relativePath(v, file),
+    })),
+  ) : [];
+  const available = [...files, ...previous];
 
   useEffect(() => {
     if (!files.length || !versaoLabel) return;
     const key = `${versaoLabel}::${modo}`;
     if (seededFor === key) return;
-    const validPaths = new Set(files.map((f) => f.path));
+    const validPaths = new Set(available.map((f) => f.path));
     const kept = fontes.filter((f) => validPaths.has(f.path));
     if (kept.length) {
       setFontes(kept);
@@ -128,8 +144,9 @@ export function AnaliseLabSourcePicker({
   }, [files, versaoLabel, modo, seededFor]);
 
   const assignedPaths = useMemo(() => new Set(fontes.map((f) => f.path)), [fontes]);
-  const pool = files.filter((f) => !assignedPaths.has(f.path));
-  const canGenerate = canGenerateLabFontes(fontes, modo) && Boolean(versaoLabel);
+  const pool = available.filter((f) => !assignedPaths.has(f.path));
+  const canGenerate = canGenerateLabFontes(fontes, modo) && Boolean(versaoLabel)
+    && files.some((f) => assignedPaths.has(f.path));
 
   const slots: AnaliseLabComponente[] =
     modo === "capa_miolo" ? ["Capa", "Miolo"] : ["Arq. Único"];
@@ -302,7 +319,7 @@ export function AnaliseLabSourcePicker({
                 {slotFiles.map((fonte, index) => (
                   <AssignedRow
                     key={fonte.path}
-                    name={fileName(fonte.path, files)}
+                    name={fileName(fonte.path, available)}
                     path={fonte.path}
                     canUp={index > 0}
                     canDown={index < slotFiles.length - 1}
@@ -332,7 +349,7 @@ export function AnaliseLabSourcePicker({
   );
 }
 
-function fileName(path: string, files: AnaliseLabFileEntry[]): string {
+function fileName(path: string, files: Pick<AnaliseLabFileEntry, "name" | "path">[]): string {
   return files.find((f) => f.path === path)?.name || path.split("/").pop() || path;
 }
 
@@ -367,7 +384,7 @@ function PoolRow({
   modo,
   onAssign,
 }: {
-  file: AnaliseLabFileEntry;
+  file: Pick<AnaliseLabFileEntry, "name" | "path">;
   modo: "unico" | "capa_miolo";
   onAssign: (componente: AnaliseLabComponente) => void;
 }) {

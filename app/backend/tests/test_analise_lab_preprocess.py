@@ -122,6 +122,70 @@ def test_visual_crop_projects_only_the_configured_page():
     assert project_pages(pages, {})[1]["visualCrop"] == [0, 0, 1, 1]
 
 
+def test_book_uses_latest_catalog_for_each_selected_source(monkeypatch):
+    from services.analise_lab_visual_crop import select_prepared_sources, assemble_prepared_catalog
+
+    session = {
+        "modo": "capa_miolo",
+        "fontes": [
+            {"path": "Original/Capa.pdf", "componente": "Capa", "ordem": 0},
+            {"path": "Original V2/Miolo.pdf", "componente": "Miolo", "ordem": 0},
+        ],
+        "cropJson": {"capa": {"layout": "spread"}},
+    }
+    rows = [
+        {"Estado": "ready", "Evento": f"e{i}", "Catalogo": {
+            "revision": i, "files": [{"key": f"k{i}", "path": source["path"],
+                                      "pages": [{"page": 1, "widthPt": 720, "heightPt": 500}]}],
+        }}
+        for i, source in enumerate(session["fontes"], 1)
+    ]
+    catalog, events = select_prepared_sources(rows, "v2 (Original V2)", session["fontes"])
+    assert events == ["e2", "e1"]
+    pages = assemble_prepared_catalog(catalog, session)
+    assert [p["preparedKey"] for p in pages if not p.get("blank")] == ["k1", "k2", "k1"]
+    from types import SimpleNamespace
+    from routers import analise_lab_routes as routes
+    from services import analise_lab_queue as queue
+
+    request = SimpleNamespace(state=SimpleNamespace(sagra_permissions={"sb_analise": True}))
+    monkeypatch.setattr(queue, "read_catalog", lambda *args: rows)
+    monkeypatch.setattr(queue, "read_ready_catalog", lambda ano, os_id, event:
+                        next(row["Catalogo"] for row in rows if row["Evento"] == event))
+    monkeypatch.setattr(routes.lab, "get_session", lambda *args: None)
+    monkeypatch.setattr(routes.lab, "upsert_session", lambda *args, **kw:
+                        {**session, "id": 1, "cropJson": kw["crop_json"]})
+    monkeypatch.setattr(routes.lab_items, "import_classic_items", lambda *args: None)
+    body = routes.AnaliseLabSave(versao_label="v2 (Original V2)", modo="capa_miolo",
+                                 fontes=session["fontes"], crop_json=session["cropJson"], automatico=True)
+    saved = routes.save_analise_lab(2026, 7, body, request)
+    assert saved["needsClientRender"] is False
+    assert routes._prepared_manifest(2026, 7, saved["session"])["pages"] == pages
+    monkeypatch.setattr(routes.lab, "get_session", lambda *args: {"versaoLabel": "v3"})
+    with pytest.raises(routes.HTTPException) as conflict:
+        routes.save_analise_lab(2026, 7, body, request)
+    assert conflict.value.status_code == 409
+    assert select_prepared_sources(rows, "v1", session["fontes"]) is None
+    rows[0]["Estado"] = "error"
+    assert select_prepared_sources(rows, "v2", session["fontes"]) is None
+
+
+def test_conclusion_only_reviews_files_sent_in_current_revision():
+    from services.analise_lab_report_service import _review_current_files
+
+    session = {"modo": "capa_miolo", "fontes": [
+        {"path": "Original/Capa.pdf", "componente": "Capa", "ordem": 0},
+        {"path": "Original V2/Miolo.pdf", "componente": "Miolo", "ordem": 0},
+    ]}
+    problem = {"componente": "Miolo"}
+    review = _review_current_files(session, "v2 (Original V2)", [problem])
+    assert review.model_dump() == {"pasta": "Original V2", "arquivos": [
+        {"nome": "Miolo.pdf", "componente": "Miolo", "semProblemas": False},
+    ]}
+    problem["corrigidoSefoc"] = True
+    assert _review_current_files(session, "v2 (Original V2)", [problem]).arquivos[0].semProblemas
+
+
 def test_prepared_book_reuses_cover_faces_and_body_without_source_files():
     from services.analise_lab_visual_crop import assemble_prepared_catalog
 

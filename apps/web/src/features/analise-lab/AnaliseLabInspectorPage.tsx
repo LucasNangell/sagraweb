@@ -1,3 +1,4 @@
+import { LabWatermark } from "./LabWatermark";
 import { LabCutLines } from "./LabCutLines";
 import { useEffect, useRef, useState } from "react";
 
@@ -67,6 +68,7 @@ interface AnaliseLabInspectorPageProps {
   edge: AnaliseLabEdge;
   cor: AnaliseLabMarkCor;
   espessura: number;
+  watermark?: string;
   showCutLines?: boolean;
   cutSettings?: ProvaWebCropJson | null;
   pageImageMode?: "cropped" | "original";
@@ -148,6 +150,7 @@ export function AnaliseLabInspectorPage({
   edge,
   cor,
   espessura,
+  watermark,
   showCutLines = true,
   cutSettings,
   pageImageMode = "cropped",
@@ -872,6 +875,7 @@ export function AnaliseLabInspectorPage({
         />
       </div>
 
+      <LabWatermark text={watermark} />
       {showCutLines && pageImageMode === "original" && !page.blank && (
         <LabCutLines width={widthMm} height={heightMm} crop={page.crop}
           cover={page.componente === "Capa" || page.role.startsWith("cover") ? cutSettings?.capa : undefined}

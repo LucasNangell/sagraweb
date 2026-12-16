@@ -32,6 +32,7 @@ import {
   deleteAnaliseLabItem,
   deleteAnaliseLabMark,
   fetchLabInspectionMeta,
+  fetchAnaliseLabFiles,
   fetchAnaliseLabInfo,
   fetchAnaliseLabManifest,
   fetchAnaliseLabPreparation,
@@ -62,9 +63,10 @@ import type {
   ProvaWebCapaCrop,
   ProvaWebCropJson,
 } from "@/api/provaWeb";
-import { countPdfPagesInFolder } from "@/features/analise/pdfPageCount";
 import { startAnaliseLabRender } from "./analiseLabLocalRender";
-import { versionNeedsCapaMioloPrompt } from "@/features/analise/versionPdfClassify";
+import { FileReviewAlert } from "../analise/components/FileReviewAlert";
+import { labVersions, labReviewStatus, selectLabSources, type Pdf } from "./analiseLabSelection";
+import { LabWatermark } from "./LabWatermark";
 import { ProvaWebViewerShell } from "@/features/prova-web/ProvaWebViewerShell";
 import logoUrl from "@/logo.png";
 
@@ -189,13 +191,8 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   const [dismissedBalloonIds, setDismissedBalloonIds] = useState<number[]>([]);
   const [occurrenceIndex, setOccurrenceIndex] = useState(0);
   const [replicateVersao, setReplicateVersao] = useState<string | null>(null);
-  const [capaMioloChoiceByVersion, setCapaMioloChoiceByVersion] = useState<
-    Record<string, boolean>
-  >({});
-  const capaMioloPromptCheckedRef = useRef(false);
-  const [capaMioloPending, setCapaMioloPending] = useState<
-    { key: string; label: string; count: number }[]
-  >([]);
+  const autoChecked = useRef("");
+  const [pickerVersion, setPickerVersion] = useState<string>();
   const [dismissedNotice, setDismissedNotice] = useState<string | null>(null);
   // Barra lateral: fixa a partir de 1280 px (recolhível); abaixo disso, faixa de ícones + sobreposição.
   const isXl = useMatchMedia("(min-width: 1280px)");
@@ -223,10 +220,6 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [sidebarOverlayOpen]);
-  const answerCapaMiolo = (key: string, wants: boolean) => {
-    setCapaMioloChoiceByVersion((prev) => ({ ...prev, [key]: wants }));
-    setCapaMioloPending((prev) => prev.filter((p) => p.key !== key));
-  };
   const [draftLibraryItem, setDraftLibraryItem] =
     useState<AnaliseLabItemPanelModel | null>(null);
   const draftPayloadRef = useRef<UpdateAnaliseLabItemPayload | null>(null);
@@ -302,38 +295,51 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     refetchInterval: 15_000,
     retry: false,
   });
-  const mostRecent = preparedQuery.data?.revisoes[0];
-  const readyPreview = mostRecent?.Estado === "ready" ? mostRecent.Catalogo : null;
 
   const versionsQuery = useQuery({
     queryKey: queryKeys.analise.versions(ano, osId),
     queryFn: () => fetchOsVersions(ano, osId),
-    enabled: Boolean(ano && osId && info) && (Boolean(session) || pickerOpen || (!preparedSession && preparedQuery.isFetched && !readyPreview)),
-    staleTime: 60_000,
+    enabled: Boolean(ano && osId && info),
+    refetchOnMount: "always",
+    retry: 1,
   });
-  const osVersions = versionsQuery.data?.versions ?? [];
-
-  const versionPdfPageQueries = useQueries({
+  const osVersions = useMemo(() => labVersions(
+    versionsQuery.data?.versions ?? [], preparedQuery.data?.revisoes ?? [],
+  ), [versionsQuery.data, preparedQuery.data]);
+  const fileQueries = useQueries({
     queries: osVersions.map((version) => ({
-      queryKey: queryKeys.analise.pdfPages(version.path),
-      queryFn: () => countPdfPagesInFolder(version.path),
-      enabled: Boolean(version.path) && versionsQuery.isSuccess && (pickerOpen || (!preparedSession && !readyPreview)),
+      queryKey: ["lab-version-files", ano, osId, version.label],
+      queryFn: async () => {
+        const listing = await fetchAnaliseLabFiles(ano, osId, version.label, true);
+        if (listing.truncated) throw new Error("A lista de arquivos está incompleta.");
+        return listing.files.map(({ name, path, pages }) => ({ name, path, pages: pages ?? 0 }));
+      },
+      enabled: Boolean(version.path && !version.prepared && preparedQuery.isFetched),
+      retry: 1,
       staleTime: 60_000,
     })),
+    combine: (results) => ({
+      files: results.map((q) => q.data),
+      loading: results.some((q, i) => !osVersions[i]?.prepared && (q.isFetching || q.isPending)),
+    }),
   });
-
   const versionPdfPerFile = useMemo(() => {
-    const map: Record<string, { name: string; path: string; pages: number }[]> =
-      {};
-    for (let i = 0; i < osVersions.length; i++) {
-      const version = osVersions[i];
-      const query = versionPdfPageQueries[i];
-      if (version && query?.isSuccess && query.data) {
-        map[`v${version.version}`] = query.data.perFile;
-      }
-    }
-    return map;
-  }, [osVersions, versionPdfPageQueries]);
+    const result: Record<string, Pdf[]> = {};
+    osVersions.forEach((version, i) => {
+      const files = version.prepared ?? fileQueries.files[i];
+      if (files?.every((file) => file.pages > 0)) result[`v${version.version}`] = files;
+    });
+    return result;
+  }, [osVersions, fileQueries.files]);
+  const latest = [...osVersions].reverse().find((v) => versionPdfPerFile[`v${v.version}`]?.length);
+  const currentNumber = Number(session?.versaoLabel.match(/^v?(\d+)\b/i)?.[1]);
+  const newer = latest && latest.version > currentNumber ? latest : undefined;
+  const entryKey = `${ano}/${osId}`;
+  const checkingFiles = !pickerOpen && autoChecked.current !== entryKey && (
+    !preparedQuery.isFetched || !versionsQuery.isFetched || versionsQuery.isFetching ||
+    preparedQuery.isFetching || infoQuery.isFetching ||
+    fileQueries.loading
+  );
 
   const hasSession = Boolean(session);
   const produto = info?.produto ?? "";
@@ -345,6 +351,10 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       ? session?.renderError || "Falha ao gerar as páginas."
       : null;
 
+  const selection = !checkingFiles && info && !pickerOpen && !actionBusy && !renderInFlight
+    && autoChecked.current !== entryKey && !pendingRegister && !panelDirtyRef.current
+    ? selectLabSources(osVersions, versionPdfPerFile, produto, info.revisoesArquivos ?? [], session) : null;
+  const pickerSession = pickerVersion && pickerVersion !== session?.versaoLabel ? null : session;
   const showPicker =
     !optimisticGenerating && (pickerOpen || (Boolean(info) && !hasSession));
 
@@ -387,62 +397,14 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     if (info?.itens) setLocalItens(info.itens);
   }, [info?.itens]);
 
-  useEffect(() => {
-    capaMioloPromptCheckedRef.current = false;
-    setCapaMioloChoiceByVersion({});
-    setCapaMioloPending([]);
-  }, [ano, osId]);
-
-  useEffect(() => {
-    if (!hasSession || showPicker) return;
-    if (capaMioloPromptCheckedRef.current) return;
-    if (!versionsQuery.isSuccess) return;
-    if (osVersions.length === 0) return;
-    const pdfQueriesReady = osVersions.every((v, i) => {
-      if (!v.path) return true;
-      const q = versionPdfPageQueries[i];
-      return q && !q.isLoading && !q.isFetching;
-    });
-    if (!pdfQueriesReady) return;
-
-    const pending = osVersions.filter((v) => {
-      const key = `v${v.version}`;
-      const files = versionPdfPerFile[key];
-      if (!files?.length) return false;
-      return versionNeedsCapaMioloPrompt(files, {
-        produto,
-        versionLabel: v.label,
-        tratarComoCapaMiolo: capaMioloChoiceByVersion[key],
-      });
-    });
-
-    capaMioloPromptCheckedRef.current = true;
-    // Pergunta em faixa na página (não bloqueia); sem resposta, vale o padrão de arquivo único.
-    setCapaMioloPending(
-      pending.map((v) => {
-        const key = `v${v.version}`;
-        return {
-          key,
-          label: v.label,
-          count: versionPdfPerFile[key]?.length ?? 0,
-        };
-      }),
-    );
-  }, [
-    capaMioloChoiceByVersion,
-    hasSession,
-    osVersions,
-    produto,
-    showPicker,
-    versionPdfPageQueries,
-    versionPdfPerFile,
-    versionsQuery.isSuccess,
-  ]);
-
   const marks = localMarks ?? info?.marks ?? [];
   const marksRef = useRef(marks);
   marksRef.current = marks;
   const itens = localItens ?? info?.itens ?? [];
+  const { watermarks, alerts } = useMemo(
+    () => labReviewStatus(osVersions, session, info?.revisoesArquivos ?? [], itens),
+    [osVersions, session, info?.revisoesArquivos, itens],
+  );
   const sessionCropVersao = session?.cropVersao ?? 1;
   const staleMarksCount = marks.filter(
     (m) => typeof m.geometria["originLeftMm"] !== "number" && (m.cropVersao ?? 1) !== sessionCropVersao,
@@ -641,6 +603,23 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       setActionBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (!info || checkingFiles || autoChecked.current === entryKey) return;
+    // Abertura apenas. Atualizações periódicas não podem trocar um trabalho em edição.
+    autoChecked.current = entryKey;
+    if (pickerOpen || actionBusy || renderInFlight || panelDirtyRef.current || pendingRegister) return;
+    if (!selection) {
+      if (newer) {
+        setPickerVersion(newer.label);
+        setPickerOpen(true);
+      }
+      return;
+    }
+    setPickerVersion(selection.versao_label);
+    handleGenerateStarted();
+    void handleGenerate(selection);
+  }, [info, checkingFiles, entryKey, pickerOpen, actionBusy, renderInFlight, selection, pendingRegister, newer]);
 
   const handleApplyCrop = async (payload: {
     crop?: CropSidesMm;
@@ -1363,7 +1342,6 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     versions: osVersions,
     versionPdfPerFile,
     produto,
-    capaMioloChoiceByVersion,
     pages,
     modo: session?.modo || "capa_miolo",
     sessionFontes: session?.fontes ?? null,
@@ -1486,6 +1464,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         className="pointer-events-none absolute"
         style={{ inset: 0 }}
       >
+        <LabWatermark text={watermarks.get(meta?.sourcePath ?? "")} />
         <AnaliseLabMarksLayer
           marks={folhearMarks}
           pageNumber={page.page}
@@ -1730,6 +1709,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
           Problemas registrados
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2">
+          {alerts.map((file) => <FileReviewAlert key={file} fileName={file} />)}
           <AnaliseLabItemList {...itemListProps} />
         </div>
       </div>
@@ -1887,6 +1867,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
               onClick={() => {
                 if (panelDirtyRef.current && !confirmDiscardUnsavedChanges()) return;
                 panelDirtyRef.current = false;
+                setPickerVersion(session?.versaoLabel);
                 setPickerOpen(true);
               }}
               title="Trocar arquivo"
@@ -1902,7 +1883,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       </header>
 
       {cropError ? <p role="status" className="bg-amber-100 p-2 text-sm text-amber-950">{cropError}</p> : null}
-      {/* Área de status única: erro > pergunta de capa/miolo > avisos (dispensáveis). */}
+      {/* Erro de ação tem prioridade sobre os avisos dispensáveis. */}
       {actionError ? (
         <div
           role="alert"
@@ -1918,43 +1899,6 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
           >
             <X className="size-4" aria-hidden />
           </button>
-        </div>
-      ) : !showPicker && capaMioloPending[0] ? (
-        <div
-          role="status"
-          className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1.5 border-b border-sky-200 bg-sky-50 px-4 py-2 text-sm text-sky-950"
-        >
-          <span>
-            {capaMioloPending.length > 1
-              ? `(1 de ${capaMioloPending.length}) `
-              : ""}
-            A pasta «{capaMioloPending[0].label}» tem{" "}
-            {capaMioloPending[0].count} arquivos PDF, mas o produto «
-            {produto || "desta OS"}» é tratado como arquivo único. Considerar
-            capa e miolo separados?
-          </span>
-          <span className="flex gap-1.5">
-            <button
-              type="button"
-              className="sagra-btn sagra-btn--primary sagra-btn--sm"
-              onClick={() => {
-                const pending = capaMioloPending[0];
-                if (pending) answerCapaMiolo(pending.key, true);
-              }}
-            >
-              Sim, capa e miolo
-            </button>
-            <button
-              type="button"
-              className="sagra-btn sagra-btn--outline sagra-btn--sm"
-              onClick={() => {
-                const pending = capaMioloPending[0];
-                if (pending) answerCapaMiolo(pending.key, false);
-              }}
-            >
-              Não, arquivo único
-            </button>
-          </span>
         </div>
       ) : statusNotice && statusNotice !== dismissedNotice ? (
         <div
@@ -1975,11 +1919,14 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       ) : null}
 
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {session && readyPreview && !showPicker && !RegExp(`^v${readyPreview.revision}(?:\\D|$)`, "i").test(session.versaoLabel) ? (
+        {session && newer && !showPicker && !checkingFiles ? (
           <div role="status" className="flex items-center gap-2 border-b bg-white p-2 text-sm">
-            <span>Os arquivos da versão v{readyPreview.revision} estão prontos.</span>
+            <span>Os arquivos da versão v{newer.version} estão prontos.</span>
             <button type="button" className="sagra-btn sagra-btn--outline sagra-btn--sm" onClick={() => {
-              if (!panelDirtyRef.current || confirmDiscardUnsavedChanges()) setPickerOpen(true);
+              if (!panelDirtyRef.current || confirmDiscardUnsavedChanges()) {
+                setPickerVersion(newer.label);
+                setPickerOpen(true);
+              }
             }}>Ver nova versão</button>
           </div>
         ) : null}
@@ -2008,28 +1955,28 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
           </Centered>
         ) : null}
 
-        {info && showPicker ? (
+        {info && showPicker && (checkingFiles || selection) ? (
+          <Centered>Identificando os arquivos da análise…</Centered>
+        ) : info && showPicker ? (
           <div className="min-h-0 flex-1 overflow-auto">
           <AnaliseLabPreparedPreview key={`${ano}:${osId}`} ano={ano} osId={osId} onActivate={!hasSession ? () => {
             setPickerOpen(false);
             invalidate();
           } : undefined} />
-          {readyPreview && !pickerOpen ? (
-            <button type="button" className="sagra-btn sagra-btn--outline m-2" onClick={() => setPickerOpen(true)}>
-              Configurar arquivos da análise
-            </button>
-          ) : preparedQuery.isFetched ? <AnaliseLabSourcePicker
+          {preparedQuery.isFetched ? <AnaliseLabSourcePicker
             ano={ano}
             osId={osId}
             saving={actionBusy}
-            initialVersaoLabel={session?.versaoLabel}
+            availableVersions={osVersions}
+            versionFiles={versionPdfPerFile}
+            initialVersaoLabel={pickerVersion ?? session?.versaoLabel ?? latest?.label}
             initialModo={
               session?.modo === "capa_miolo" ? "capa_miolo" : "unico"
             }
-            initialFontes={session?.fontes ?? null}
-            initialArquivoUnico={session?.arquivoUnico}
-            initialArquivoCapa={session?.arquivoCapa}
-            initialArquivoMiolo={session?.arquivoMiolo}
+            initialFontes={pickerSession?.fontes ?? null}
+            initialArquivoUnico={pickerSession?.arquivoUnico}
+            initialArquivoCapa={pickerSession?.arquivoCapa}
+            initialArquivoMiolo={pickerSession?.arquivoMiolo}
             initialFolhearModo={
               session?.folhearModo === "flipbook" ||
               session?.folhearModo === "folhas"
@@ -2311,6 +2258,8 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                         inspection={inspection}
                         pages={pages}
                         componentTitles={componentTitles}
+                        modo={session?.modo}
+                        watermarks={watermarks}
                         pageTarget={{ page: currentPage, nonce: pageNonce }}
                         onPageChange={(page) => setCurrentPage(page)}
                         resolveUrl={resolveLabPageUrl}
@@ -2472,6 +2421,8 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                         <AnaliseLabInspector
                           pages={pages}
                           componentTitles={componentTitles}
+                          modo={session?.modo}
+                          watermarks={watermarks}
                           pageTarget={{ page: currentPage, nonce: pageNonce }}
                           onPageChange={(page) => setCurrentPage(page)}
                           resolveUrl={resolveLabPageUrl}
@@ -2584,6 +2535,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         versaoLabel={session?.versaoLabel}
         open={concluirOpen}
         onClose={() => setConcluirOpen(false)}
+        onConcluded={invalidate}
         hasClassicAnalise={false}
       />
     </div>

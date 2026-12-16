@@ -188,7 +188,7 @@ function buildOsVersionNode(
     Boolean(sessionFontes?.length) &&
     itemMatchesVersion(currentVersaoLabel, version);
   const classified = useSession
-    ? fontesToVersionFiles(sessionFontes, folderFiles)
+    ? fontesToVersionFiles(sessionFontes, Object.values(versionPdfPerFile ?? {}).flat())
     : classifyVersionPdfFiles(folderFiles, {
         versionLabel: version.label,
         produto,

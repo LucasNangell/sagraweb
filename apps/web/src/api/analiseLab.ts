@@ -141,6 +141,7 @@ export interface AnaliseLabItem {
 }
 
 export interface AnaliseLabInfo {
+  revisoesArquivos?: import("@/features/analise/types").AnaliseFileReview[];
   ano: number;
   os: number;
   session: AnaliseLabSession | null;
@@ -156,6 +157,7 @@ export interface AnaliseLabInfo {
 }
 
 export interface AnaliseLabFileEntry {
+  pages?: number | null;
   path: string;
   name: string;
   dir: string;
@@ -173,6 +175,9 @@ export interface AnaliseLabManifest extends ProvaWebManifestBase {
 }
 
 export interface SaveAnaliseLabPayload {
+  automatico?: boolean;
+  versao_anterior?: string;
+  crop_versao_anterior?: number;
   versao_label: string;
   modo: "unico" | "capa_miolo";
   arquivo_unico?: string | null;
@@ -229,8 +234,10 @@ export async function fetchAnaliseLabFiles(
   ano: number,
   osId: number,
   versao: string,
+  contarPaginas = false,
 ): Promise<{ files: AnaliseLabFileEntry[]; truncated: boolean }> {
   const q = new URLSearchParams({ versao });
+  if (contarPaginas) q.set("contar_paginas", "true");
   return apiFetch(`/os/${ano}/${osId}/analise-lab/files?${q.toString()}`);
 }
 
@@ -454,6 +461,7 @@ export async function listAnaliseLabMarks(
 }
 
 export interface AnaliseLabPreparedSource {
+  sourcePath?: string;
   path: string;
   key: string;
   pages: Array<{ page: number; widthPt: number; heightPt: number }>;

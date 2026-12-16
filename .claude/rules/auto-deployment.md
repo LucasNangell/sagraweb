@@ -1,4 +1,11 @@
 ---
+paths:
+  - "deploy/**"
+  - "*.bat"
+  - "GUIA_DEPLOY_RELEASES_SAGRA.md"
+---
+
+---
 description: Deploy Windows, releases e infraestrutura
 globs:
   - "deploy/**/*"

@@ -1,4 +1,11 @@
 ---
+paths:
+  - "config/**"
+  - "app/backend/**"
+  - "app/services/**"
+---
+
+---
 description: Secrets, config runtime e dados sensíveis
 globs:
   - "config/**/*"

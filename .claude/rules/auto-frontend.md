@@ -1,4 +1,10 @@
 ---
+paths:
+  - "apps/web/**"
+  - "packages/**"
+---
+
+---
 description: SPA React e pacotes workspace @sagra
 globs:
   - "apps/web/**/*"

@@ -16,7 +16,7 @@ Sistema corporativo de Ordens de Serviço (OS) para Câmara/SEFOC. Monorepo híb
 - **API:** `app/backend/` — FastAPI; entry `routers.api:app`.
 - **Serviços auxiliares:** `app/services/` (sync, monitor).
 - **Worker Windows:** `worker/papelaria_worker/` (CorelDRAW COM).
-- **Letreiro independente:** `widget_letreiro/` — WPF .NET 10 e painel React em `admin-web/`, fora do workspace pnpm; ver `auto-letreiro.mdc`.
+- **Letreiro independente:** `widget_letreiro/` — WPF .NET 10 e painel React em `admin-web/`, fora do workspace pnpm; ver `.claude/rules/auto-letreiro.md`.
 - **Build estático:** `apps/web/dist/`; empacotado em `deploy/release/app/frontend/`. Não editar builds manualmente.
 - **Config runtime:** `config/` — `.env`, `config.json` (gitignored; usar templates).
 

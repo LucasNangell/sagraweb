@@ -1,4 +1,9 @@
 ---
+paths:
+  - "widget_letreiro/**"
+---
+
+---
 description: Produto WPF e painel independente de administração e ajustes do letreiro
 globs:
   - "widget_letreiro/admin-web/**/*"

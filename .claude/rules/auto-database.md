@@ -1,4 +1,11 @@
 ---
+paths:
+  - "app/backend/**"
+  - "app/services/**"
+  - "deploy/sql/**"
+---
+
+---
 description: Persistência MySQL e dual-write Access MDB
 globs:
   - "app/backend/database.py"

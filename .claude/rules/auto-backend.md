@@ -1,4 +1,11 @@
 ---
+paths:
+  - "app/backend/**"
+  - "app/services/**"
+  - "worker/**"
+---
+
+---
 description: API FastAPI e serviços Python
 globs:
   - "app/backend/**/*"

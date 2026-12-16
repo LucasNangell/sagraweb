@@ -1,4 +1,13 @@
 ---
+paths:
+  - "app/backend/tests/**"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "pytest.ini"
+  - "apps/web/vitest.config.ts"
+---
+
+---
 description: Testes pytest e Vitest
 globs:
   - "app/backend/tests/**/*"

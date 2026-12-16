@@ -3,7 +3,6 @@ import {
   BetweenHorizontalStart,
   ChevronDown,
   Columns2,
-  Crop,
   Grid3X3,
   Maximize,
   MoveDiagonal,
@@ -19,6 +18,7 @@ import {
 import type { AnaliseLabTool } from "./AnaliseLabMarkTools";
 import type { InspectorViewMode } from "./analiseLabFit";
 import type { InspectMeasureMode } from "./analiseLabInspectMeasure";
+import { PageImageSelector } from "./PageImageSelector";
 import type { InspectorViewPrefs } from "./analiseLabViewPrefs";
 import {
   AnaliseLabMarkCreateOptions,
@@ -327,31 +327,10 @@ export function AnaliseLabToolbar({
               <Square className="size-3.5" aria-hidden />
             )}
           </button>
-          <button
-            type="button"
-            onClick={() =>
-              onPrefsChange({
-                ...prefs,
-                pageImageMode:
-                  prefs.pageImageMode === "original" ? "cropped" : "original",
-              })
-            }
-            className={
-              prefs.pageImageMode === "original" ? btnActive : btnIdle
-            }
-            title={
-              prefs.pageImageMode === "original"
-                ? "Vendo a página original (clique para ver recortada)"
-                : "Vendo a página recortada (clique para ver a original)"
-            }
-            aria-label="Alternar página recortada e original"
-            aria-pressed={prefs.pageImageMode === "original"}
-          >
-            <Crop className="size-3.5" aria-hidden />
-            <span className="ml-1 hidden @[56rem]:inline">
-              {prefs.pageImageMode === "original" ? "Original" : "Recortada"}
-            </span>
-          </button>
+          <PageImageSelector
+            value={prefs.pageImageMode}
+            onChange={(pageImageMode) => onPrefsChange({ ...prefs, pageImageMode })}
+          />
           <span className="tabular-nums text-xs text-neutral-500">
             {Math.round(zoom * 100)}%
           </span>

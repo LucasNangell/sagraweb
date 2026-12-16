@@ -1,3 +1,4 @@
+import { LabCutLines } from "./LabCutLines";
 import { useEffect, useRef, useState } from "react";
 
 import type {
@@ -5,7 +6,7 @@ import type {
   AnaliseLabMark,
   AnaliseLabMarkCor,
 } from "@/api/analiseLab";
-import type { ProvaWebPageMeta } from "@/api/provaWeb";
+import type { ProvaWebCropJson, ProvaWebPageMeta } from "@/api/provaWeb";
 
 import { MARK_HALO, MARK_HALO_FILTER, markCorToHex } from "./analiseLabMarkColor";
 import { AnaliseLabMarksLayer } from "./AnaliseLabMarksLayer";
@@ -65,7 +66,8 @@ interface AnaliseLabInspectorPageProps {
   edge: AnaliseLabEdge;
   cor: AnaliseLabMarkCor;
   espessura: number;
-  /** Mostra mestra (original) com marcas deslocadas pelo crop. */
+  showCutLines?: boolean;
+  cutSettings?: ProvaWebCropJson | null;
   pageImageMode?: "cropped" | "original";
   /** Profundidade da sangria (mm) — usada só com tool=sangria. */
   sangriaMm?: number;
@@ -145,6 +147,8 @@ export function AnaliseLabInspectorPage({
   edge,
   cor,
   espessura,
+  showCutLines = true,
+  cutSettings,
   pageImageMode = "cropped",
   sangriaMm = 5,
   selectedMarkId = null,
@@ -865,6 +869,13 @@ export function AnaliseLabInspectorPage({
           cropFrame={cropFrame}
         />
       </div>
+
+      {showCutLines && pageImageMode === "original" && !page.blank && (
+        <LabCutLines width={widthMm} height={heightMm} crop={page.crop}
+          cover={page.componente === "Capa" || page.role.startsWith("cover") ? cutSettings?.capa : undefined}
+          folds={page.specialTreatment?.foldLines ?? cutSettings?.folheto?.creases}
+        />
+      )}
 
       {grid || showGuidesOverlay ? (
         <svg

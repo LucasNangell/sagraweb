@@ -29,6 +29,7 @@ interface AnaliseLabCropToolPanelProps {
   sequencePage?: number | null;
   componente: AnaliseLabComponente | string;
   isSpreadHalf?: boolean;
+  initialCrop?: CropSidesMm;
   cropJson: ProvaWebCropJson | null;
   modo: "unico" | "capa_miolo" | string;
   capaPath: string | null;
@@ -58,6 +59,7 @@ export function AnaliseLabCropToolPanel({
   componente,
   isSpreadHalf = false,
   cropJson,
+  initialCrop,
   modo,
   capaPath,
   mioloPath,
@@ -81,7 +83,7 @@ export function AnaliseLabCropToolPanel({
   const isMioloContext = String(componente) === "Miolo";
 
   const [crop, setCrop] = useState<CropSidesMm>(() =>
-    resolveLabPageCrop(cropJson, {
+    initialCrop ?? resolveLabPageCrop(cropJson, {
       path: sourcePath,
       sourcePage,
       componente,
@@ -91,14 +93,14 @@ export function AnaliseLabCropToolPanel({
   const [scope, setScope] = useState<AnaliseLabCropScope>("page");
   const [capa, setCapa] = useState<ProvaWebCapaCrop>(() =>
     cropJson?.capa
-      ? { ...defaultCapaCrop("pages"), ...cropJson.capa }
+      ? { ...defaultCapaCrop("pages"), ...cropJson.capa, ...(isCapaContext && initialCrop ? { crop: initialCrop } : {}) }
       : defaultCapaCrop("pages"),
   );
   const [pageIndex, setPageIndex] = useState(Math.max(0, sourcePage - 1));
 
   useEffect(() => {
     setCrop(
-      resolveLabPageCrop(cropJson, {
+      initialCrop ?? resolveLabPageCrop(cropJson, {
         path: sourcePath,
         sourcePage,
         componente,
@@ -108,10 +110,10 @@ export function AnaliseLabCropToolPanel({
     setPageIndex(Math.max(0, sourcePage - 1));
     setCapa(
       cropJson?.capa
-        ? { ...defaultCapaCrop("pages"), ...cropJson.capa }
+        ? { ...defaultCapaCrop("pages"), ...cropJson.capa, ...(isCapaContext && initialCrop ? { crop: initialCrop } : {}) }
         : defaultCapaCrop("pages"),
     );
-  }, [componente, cropJson, sequencePage, sourcePage, sourcePath]);
+  }, [componente, cropJson, sequencePage, sourcePage, sourcePath, initialCrop, isCapaContext]);
 
   useEffect(() => {
     if (scope === "miolo_central" && !isMioloContext) {
@@ -144,8 +146,7 @@ export function AnaliseLabCropToolPanel({
     <div className="max-h-[46vh] overflow-y-auto border-b border-sagra-border bg-white px-3 py-2">
       {isSpreadHalf ? (
         <p className="mb-2 text-[11px] text-amber-800">
-          Esta página é metade de uma folha de capa; o crop da página atual vale
-          para a folha inteira no PDF de origem.
+          O corte desta face vale para a folha inteira da capa no PDF de origem.
         </p>
       ) : null}
       {showMainCropPanel ? (
@@ -153,7 +154,7 @@ export function AnaliseLabCropToolPanel({
           ano={ano}
           osId={osId}
           relativePath={sourcePath}
-          title={`Crop — ${componente}`}
+          title={`Corte — ${componente}`}
           crop={crop}
           onChange={setCrop}
           pageIndex={pageIndex}
@@ -295,7 +296,7 @@ export function AnaliseLabCropToolPanel({
           }}
           className="sagra-btn sagra-btn--secondary sagra-btn--md"
         >
-          {saving ? "Aplicando…" : "Aplicar crop"}
+          {saving ? "Aplicando…" : "Aplicar corte"}
         </button>
       </div>
     </div>

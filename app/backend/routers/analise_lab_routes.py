@@ -447,6 +447,7 @@ def get_analise_lab_crop_meta(
     request: Request,
     path: str = Query(..., min_length=1, max_length=512),
     detect_marks: bool = Query(False),
+    inspection: bool = False,
 ):
     """Metadados de página + sugestão de crop (TrimBox → BleedBox → 0)."""
     _require_analise(request)
@@ -458,6 +459,9 @@ def get_analise_lab_crop_meta(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     try:
+        if inspection:
+            from services.analise_lab_preprocess import inspection_pdf_meta
+            return {"pages": inspection_pdf_meta(full)}
         meta = build_pdf_crop_meta(full, detect_marks=detect_marks)
     except Exception as exc:
         logger.error("Análise Lab crop-meta falhou (%s/%s): %s", os_id, ano, exc)

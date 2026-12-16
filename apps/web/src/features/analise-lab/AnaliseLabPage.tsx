@@ -31,6 +31,7 @@ import {
   createAnaliseLabMark,
   deleteAnaliseLabItem,
   deleteAnaliseLabMark,
+  fetchLabInspectionMeta,
   fetchAnaliseLabInfo,
   fetchAnaliseLabManifest,
   fetchAnaliseLabPreparation,
@@ -70,6 +71,8 @@ import logoUrl from "@/logo.png";
 import { AnaliseLabBalloonLayer } from "./AnaliseLabBalloonLayer";
 import { AnaliseLabClientPortalPanel } from "./AnaliseLabClientPortalPanel";
 import { AnaliseLabConcluir } from "./AnaliseLabConcluir";
+import { LabCoverCut } from "./LabCoverCut";
+import { looksLikeSpread, projectLabPages } from "./analiseLabCut";
 import { AnaliseLabCropToolPanel } from "./AnaliseLabCropToolPanel";
 import { AnaliseLabPreparedPreview } from "./AnaliseLabPreparedPreview";
 import { blankPageDataUrl } from "./analiseLabBlankPage";
@@ -100,7 +103,6 @@ import {
   normalizeFolhearModo,
 } from "./analiseLabFolhearModo";
 import {
-  cropBoxInOriginalPx,
   markCropFrame,
   pageSizeMm,
 } from "./analiseLabGeometry";
@@ -150,6 +152,8 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   const [markSaveState, setMarkSaveState] = useState<MarkSaveState>("idle");
   const [actionError, setActionError] = useState<string | null>(null);
   const [tab, setTab] = useState<LabTab>("inspecao");
+  const [coverOpen, setCoverOpen] = useState(false);
+  const [dismissedCover, setDismissedCover] = useState("");
   const [cropOpen, setCropOpen] = useState(false);
   const [concluirOpen, setConcluirOpen] = useState(false);
 
@@ -478,25 +482,58 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     staleTime: renderInFlight ? 0 : 60_000,
   });
 
-  const pages = manifestQuery.data?.pages ?? [];
+  const cropJson = (session?.cropJson as ProvaWebCropJson | null | undefined) ?? null;
+  const inspection = useMemo(() => ({ settings: cropJson }), [cropJson]);
+  const rawPages = manifestQuery.data?.pages;
+  const paths = useMemo(() => [...new Set((rawPages ?? []).flatMap((page) =>
+    page.sourcePath && !page.preparedKey && !page.blank ? [page.sourcePath] : [],
+  ))], [rawPages]);
+  const pdfMeta = useQueries({
+    queries: paths.map((path) => ({
+      queryKey: ["analise-lab-inspection-meta", ano, osId, path, manifestQuery.data?.cacheKey],
+      queryFn: () => fetchLabInspectionMeta(ano, osId, path),
+      staleTime: 60_000,
+      retry: false,
+    })),
+    combine: (results) => results.map((r) => r.data),
+  });
+  const format = useMemo(() => ({
+    width: info?.formatoLarguraMm ?? 0, height: info?.formatoAlturaMm ?? 0,
+  }), [info?.formatoLarguraMm, info?.formatoAlturaMm]);
+  const pages = useMemo(() => {
+    const files = new Map(paths.map((path, i) => [path, pdfMeta[i]]));
+    const sources = (rawPages ?? []).map((page) => {
+      const meta = files.get(page.sourcePath ?? "")?.pages[(page.sourcePage ?? 1) - 1];
+      return meta ? { ...page, trim: meta.trim, masterWidthPt: page.masterWidthPt || meta.widthPt,
+        masterHeightPt: page.masterHeightPt || meta.heightPt } : page;
+    });
+    return projectLabPages(sources, cropJson, session?.modo ?? "unico", format);
+  }, [rawPages, paths, pdfMeta, cropJson, session?.modo, format]);
+  const bookManifest = useMemo(() => manifestQuery.data && ({ ...manifestQuery.data, pages }), [manifestQuery.data, pages]);
+  const coverPage = session?.modo === "capa_miolo"
+    ? pages.find((p) => !p.blank && p.role === "cover-front" && p.sourcePath) : undefined;
+  const coverKey = JSON.stringify([ano, osId, session?.versaoLabel, coverPage?.sourcePath, coverPage?.preparedKey]);
+  const askCover = coverPage && cropJson?.capa?.layout !== "spread" && dismissedCover !== coverKey
+    && looksLikeSpread(coverPage, format) && !manifestQuery.data?.partial;
+  const showCover = Boolean(coverPage && (coverOpen || askCover));
   const componentTitles = useMemo(
     () => componentPageTitles(pages, session?.modo ?? "", session?.versaoLabel ?? "", osVersions),
     [pages, session?.modo, session?.versaoLabel, osVersions],
   );
   const labWarnings = manifestQuery.data?.labWarnings ?? [];
   const { visualUrl, revision: visualRevision, cropError } = useAnaliseLabVisualCrop();
+  const original = tab === "inspecao";
   const resolveLabPageUrl = useCallback(
     (page: number) => {
       const meta = pages.find((p) => p.page === page);
       if (meta?.blank) return blankPageDataUrl(meta.widthPt, meta.heightPt);
       if (meta?.preparedKey && meta.sourcePage) {
-        const original = viewPrefs.pageImageMode === "original";
         const rect = meta.visualCrop;
         const cropped = rect && (rect[0] !== 0 || rect[1] !== 0 || rect[2] !== 1 || rect[3] !== 1);
         const url = preparedAnaliseLabImage(ano, osId, meta.preparedKey, meta.sourcePage, original || cropped ? "masters" : "previews");
         return !original && cropped ? visualUrl(url, rect) : url;
       }
-      if (meta?.visualCrop && viewPrefs.pageImageMode !== "original") {
+      if (meta?.visualCrop && !original) {
         return visualUrl(analiseLabPageUrl(ano, osId, page, manifestQuery.data?.cacheKey, {
           rev: meta.rev ?? null, view: "original",
         }), meta.visualCrop);
@@ -508,22 +545,14 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         manifestQuery.data?.cacheKey,
         {
           rev: meta?.rev ?? null,
-          view: viewPrefs.pageImageMode,
+          view: original ? "original" : "cropped",
         },
       );
     },
-    [ano, manifestQuery.data?.cacheKey, osId, pages, viewPrefs.pageImageMode, visualUrl, visualRevision],
-  );
-  const browsePrefs = useMemo(
-    () => ({
-      ...BROWSE_VIEW_PREFS,
-      pageImageMode: viewPrefs.pageImageMode,
-    }),
-    [viewPrefs.pageImageMode],
+    [ano, manifestQuery.data?.cacheKey, osId, pages, original, visualUrl, visualRevision],
   );
   const pageIndex = pageNumberToIndex(pages, currentPage);
   const activeInspectPage = pages.find((p) => p.page === currentPage) ?? pages[0];
-  const cropJson = (session?.cropJson as ProvaWebCropJson | null | undefined) ?? null;
   const cropSourcePath =
     activeInspectPage?.sourcePath ||
     (session?.modo === "unico"
@@ -614,8 +643,8 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   };
 
   const handleApplyCrop = async (payload: {
-    crop: CropSidesMm;
-    scope: AnaliseLabCropScope;
+    crop?: CropSidesMm;
+    scope?: AnaliseLabCropScope;
     path: string;
     sourcePage: number;
     sequencePage?: number | null;
@@ -627,7 +656,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     setActionError(null);
     try {
       const updated = await patchAnaliseLabCrop(ano, osId, {
-        crop: payload.remover ? undefined : payload.crop,
+        crop: payload.remover || !payload.crop ? undefined : { ...payload.crop, source: "lab-manual" },
         scope: payload.scope,
         path: payload.path,
         source_page: payload.sourcePage,
@@ -638,6 +667,10 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         remover: payload.remover,
       });
       setCropOpen(false);
+      if (payload.capa) {
+        setCoverOpen(false);
+        setDismissedCover(coverKey);
+      }
       if (updated.needsClientRender === false) {
         invalidate();
         return;
@@ -652,7 +685,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
       await kickoffClientRender();
     } catch (err) {
       setActionError(
-        err instanceof Error ? err.message : "Erro ao aplicar o crop.",
+        err instanceof Error ? err.message : "Erro ao aplicar o corte.",
       );
     } finally {
       setActionBusy(false);
@@ -935,13 +968,12 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         markPagina = 1;
         multi = (seed ? parsePageSpec(seed) : [drawnPage]).length > 1;
       }
-      const origin = markCropFrame(pages.find((page) => page.page === drawnPage));
       const originalFrame = { originLeftMm: 0, originTopMm: 0, originRightMm: 0, originBottomMm: 0 };
       const res = await createAnaliseLabMark(ano, osId, {
         pagina: markPagina,
         paginas: markPaginas,
         tipo: payload.tipo as "offset_corte",
-        geometria: { ...payload.geometria, ...(origin && viewPrefs.pageImageMode === "original" ? originalFrame : origin) },
+        geometria: { ...payload.geometria, ...originalFrame },
         rotulo: rotulo || null,
         cor,
         espelhar: canEspelharTipo(payload.tipo) && espelhar && multi,
@@ -1449,38 +1481,18 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     const { widthMm, heightMm } = pageSizeMm(page.widthPt, page.heightPt);
     const meta = pages.find((entry) => entry.page === page.page);
     const cropFrame = markCropFrame(meta);
-    const original =
-      viewPrefs.pageImageMode === "original" &&
-      Number(meta?.masterWidthPt) > 0 &&
-      Number(meta?.masterHeightPt) > 0;
-    // No modo original a página mostra a mestra inteira: as marcas (coordenadas do
-    // recorte) vão na área do recorte, na escala da mestra.
-    const master = original
-      ? pageSizeMm(Number(meta?.masterWidthPt), Number(meta?.masterHeightPt))
-      : null;
-    const box = master
-      ? cropBoxInOriginalPx({
-          cropWidthMm: widthMm,
-          cropHeightMm: heightMm,
-          originalWidthMm: master.widthMm,
-          originalHeightMm: master.heightMm,
-          displayWidth: size.width,
-          displayHeight: size.height,
-          frame: cropFrame,
-        })
-      : { left: 0, top: 0, width: size.width, height: size.height };
     return (
       <div
         className="pointer-events-none absolute"
-        style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+        style={{ inset: 0 }}
       >
         <AnaliseLabMarksLayer
           marks={folhearMarks}
           pageNumber={page.page}
           pageWidthMm={widthMm}
           pageHeightMm={heightMm}
-          displayWidth={box.width}
-          displayHeight={box.height}
+          displayWidth={size.width}
+          displayHeight={size.height}
           includeMedidas={false}
           selectedMarkId={selectedMarkId}
           bleedMm={maxSangriaMm}
@@ -1844,6 +1856,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                 if (tab !== "folhear") panelDirtyRef.current = false;
                 setPageNonce((n) => n + 1);
                 setCropOpen(false);
+                setCoverOpen(false);
                 setTab("folhear");
               }}
               className={tab === "folhear" ? headerTabActive : headerTabIdle}
@@ -2096,7 +2109,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
               </Centered>
             ) : null}
 
-            {!renderError && manifestQuery.data && pages.length > 0 ? (
+            {!renderError && bookManifest && pages.length > 0 ? (
               <div className="relative flex min-h-0 flex-1 overflow-hidden">
                 {tab === "inspecao" ? (
                   <>
@@ -2279,7 +2292,23 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                     ) : null}
 
                     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                      {showCover && coverPage && (
+                        <LabCoverCut key={coverKey} page={coverPage} format={format}
+                          current={cropJson?.capa} saving={actionBusy} source={resolveLabPageUrl(coverPage.page)}
+                          onCancel={() => { setCoverOpen(false); setDismissedCover(coverKey); }}
+                          onConfirm={(capa) => void handleApplyCrop({
+                            capa, path: coverPage.sourcePath!, sourcePage: coverPage.sourcePage ?? 1, componente: "Capa",
+                          })}
+                        />
+                      )}
+                      {cropOpen && coverPage && !showCover && (
+                        <button type="button" className="bg-white p-2 text-sm font-semibold text-primary-green"
+                          onClick={() => { setCropOpen(false); setCoverOpen(true); }}>
+                          Configurar capa aberta, lombada e orelhas
+                        </button>
+                      )}
                       <AnaliseLabInspector
+                        inspection={inspection}
                         pages={pages}
                         componentTitles={componentTitles}
                         pageTarget={{ page: currentPage, nonce: pageNonce }}
@@ -2297,16 +2326,17 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                         markTools={markToolsProps}
                         hideMarkOptions={problemPanelOpen}
                         cropActive={cropOpen}
-                        cropDisabled={cropDisabled}
+                        cropDisabled={cropDisabled || showCover}
                         onToggleCrop={() => {
                           setCropOpen((open) => !open);
                           setTool("select");
                         }}
                         cropPanel={
-                          cropOpen && cropSourcePath && preparedSession && activeInspectPage ? (
+                          cropOpen && !showCover && cropSourcePath && preparedSession && activeInspectPage ? (
                             <AnaliseLabVisualCropPanel
                               key={`${cropSourcePath}:${cropSourcePage}`}
-                              source={analiseLabPageUrl(ano, osId, activeInspectPage.page, manifestQuery.data?.cacheKey, { view: "original" })}
+                              source={resolveLabPageUrl(activeInspectPage.page)}
+                              cover={cropIsSpreadHalf ? cropJson?.capa : undefined}
                               page={cropSourcePage}
                               widthMm={(activeInspectPage.masterWidthPt ?? activeInspectPage.widthPt) * 25.4 / 72}
                               heightMm={(activeInspectPage.masterHeightPt ?? activeInspectPage.heightPt) * 25.4 / 72}
@@ -2323,7 +2353,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                                 sequencePage: cropSequencePage, componente: cropComponente,
                               })}
                             />
-                          ) : cropOpen && cropSourcePath ? (
+                          ) : cropOpen && !showCover && cropSourcePath ? (
                             <AnaliseLabCropToolPanel
                               ano={ano}
                               osId={osId}
@@ -2333,6 +2363,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                               componente={cropComponente}
                               isSpreadHalf={cropIsSpreadHalf}
                               cropJson={cropJson}
+                              initialCrop={activeInspectPage?.crop as CropSidesMm | undefined}
                               modo={session?.modo || "unico"}
                               capaPath={
                                 session?.fontes?.find((f) => f.componente === "Capa")
@@ -2456,17 +2487,11 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                           markTools={markToolsProps}
                           hideMarkOptions
                           hideViewAids
-                          prefs={browsePrefs}
-                          onPrefsChange={(next) =>
-                            setViewPrefs((prev) => ({
-                              ...prev,
-                              pageImageMode: next.pageImageMode,
-                            }))
-                          }
+                          prefs={BROWSE_VIEW_PREFS}
+                          onPrefsChange={() => undefined}
                           stageGutterRight={balloonGutter}
                           renderStageOverlay={(ctx) => (
                             <AnaliseLabBalloonLayer
-                              pageImageMode={viewPrefs.pageImageMode}
                               items={folhearBalloonItems}
                               marks={folhearMarks}
                               pages={pages}
@@ -2501,14 +2526,13 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                       <ProvaWebViewerShell
                         ano={ano}
                         osId={osId}
-                        manifest={manifestQuery.data}
+                        manifest={bookManifest}
                         buildPageUrl={resolveLabPageUrl}
                         stageGutterRight={balloonGutter}
                         pageBleedFraction={bleedFraction}
                         renderPageOverlay={renderPageOverlay}
                         renderStageOverlay={(ctx) => (
                           <AnaliseLabBalloonLayer
-                            pageImageMode={viewPrefs.pageImageMode}
                             items={folhearBalloonItems}
                             marks={folhearMarks}
                             pages={pages}

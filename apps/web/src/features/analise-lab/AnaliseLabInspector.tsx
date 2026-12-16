@@ -13,7 +13,7 @@ import type {
   AnaliseLabMark,
   AnaliseLabMarkCor,
 } from "@/api/analiseLab";
-import type { ProvaWebPageMeta } from "@/api/provaWeb";
+import type { ProvaWebCropJson, ProvaWebPageMeta } from "@/api/provaWeb";
 
 import { AnaliseLabInspectorPage } from "./AnaliseLabInspectorPage";
 import type { AnaliseLabTool } from "./AnaliseLabMarkTools";
@@ -54,6 +54,7 @@ import {
 
 interface AnaliseLabInspectorProps {
   pages: ProvaWebPageMeta[];
+  inspection?: { settings: ProvaWebCropJson | null };
   componentTitles: ReadonlyMap<number, string>;
   pageTarget?: { page: number; nonce: number } | null;
   onPageChange: (page: number) => void;
@@ -134,6 +135,7 @@ interface AnaliseLabInspectorProps {
 
 export function AnaliseLabInspector({
   pages,
+  inspection,
   componentTitles,
   pageTarget,
   onPageChange,
@@ -175,6 +177,7 @@ export function AnaliseLabInspector({
     loadInspectorViewMode(),
   );
   const [zoom, setZoom] = useState(1);
+  const [showCutLines, setShowCutLines] = useState(true);
   const [fitMode, setFitMode] = useState(true);
   const [avail, setAvail] = useState({ width: 800, height: 1000 });
   const [loadedPages, setLoadedPages] = useState<Set<number>>(() => new Set());
@@ -236,15 +239,19 @@ export function AnaliseLabInspector({
     [pages, viewMode],
   );
 
-  const firstRowPages = rows[0] ?? [];
-  const fitBase = useMemo(() => {
-    const sizes = (firstRowPages.length ? firstRowPages : pages.slice(0, 1)).map(
-      (p) => pageDisplaySize(p, 1),
-    );
-    return fitZoom(sizes, avail, {
+  const displayMeta = useCallback((p: ProvaWebPageMeta) =>
+    inspection && p.masterWidthPt && p.masterHeightPt
+      ? { ...p, widthPt: p.masterWidthPt, heightPt: p.masterHeightPt }
+      : p, [inspection]);
+  const rowFits = useMemo(() => rows.map((row) =>
+    fitZoom(row.map((p) => pageDisplaySize(displayMeta(p), 1)), avail, {
       gutterPx: viewMode === "dupla" ? 0 : undefined,
-    });
-  }, [avail, firstRowPages, pages, viewMode]);
+      rulers: !hideViewAids && prefs.rulers,
+      headingPx: row.some((p) => componentTitles.has(p.page)) ? 48 : 0,
+      min: 0,
+    }),
+  ), [rows, displayMeta, avail, viewMode, hideViewAids, prefs.rulers, componentTitles]);
+  const fitBase = rowFits[findRowIndexForPage(rows, activePage)] ?? 1;
 
   useEffect(() => {
     if (fitMode) setZoom(fitBase);
@@ -596,6 +603,7 @@ export function AnaliseLabInspector({
         event.preventDefault();
         setFitMode(true);
         setZoom(fitBase);
+        requestAnimationFrame(() => scrollToPage(activePageRef.current));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -621,11 +629,12 @@ export function AnaliseLabInspector({
     (id: string, toMm: number) => {
       const isX = prefs.guidesX.some((g) => g.id === id);
       const meta = pages.find((p) => p.page === activePageRef.current) ?? pages[0];
-      const size = pageSizeMm(meta?.widthPt || 0, meta?.heightPt || 0);
+      if (!meta) return;
+      const size = pageSizeMm(displayMeta(meta).widthPt, displayMeta(meta).heightPt);
       const pageLimit = isX ? size.widthMm : size.heightMm;
       onPrefsChange(moveGuideById(prefs, id, toMm, 0.3, pageLimit));
     },
-    [onPrefsChange, pages, prefs],
+    [onPrefsChange, pages, prefs, displayMeta],
   );
 
   const handleSelectedGuidePosMmChange = useCallback(
@@ -774,7 +783,7 @@ export function AnaliseLabInspector({
     );
   }
 
-  const activeMeta = pages.find((p) => p.page === activePage) ?? pages[0];
+  const activeMeta = displayMeta(pages.find((p) => p.page === activePage) ?? pages[0]!);
   const { widthMm, heightMm } = pageSizeMm(
     activeMeta?.widthPt || 0,
     activeMeta?.heightPt || 0,
@@ -787,6 +796,8 @@ export function AnaliseLabInspector({
         mark={markTools}
         hideMarkOptions={hideMarkOptions}
         hideViewAids={hideViewAids}
+        showCutLines={showCutLines}
+        onShowCutLinesChange={setShowCutLines}
         cropActive={cropActive}
         cropDisabled={cropDisabled}
         onToggleCrop={onToggleCrop}
@@ -804,6 +815,7 @@ export function AnaliseLabInspector({
         onFit={() => {
           setFitMode(true);
           setZoom(fitBase);
+          requestAnimationFrame(() => scrollToPage(activePage));
         }}
         onToggleViewMode={() =>
           setViewMode((m) => (m === "simples" ? "dupla" : "simples"))
@@ -848,11 +860,12 @@ export function AnaliseLabInspector({
             : undefined
         }
       >
-        <div ref={stageRef} className="relative mx-auto flex w-full flex-col gap-8">
+        <div ref={stageRef} className="relative mx-auto flex min-w-full w-max flex-col gap-8">
           {rows.map((row, rowIdx) => (
             <div
               key={`row-${rowIdx}-${row.map((p) => p.page).join("-")}`}
               data-row-index={rowIdx}
+              style={{ scrollMarginTop: prefs.rulers && !hideViewAids ? 24 : 4 }}
               ref={(el) => {
                 if (el) rowRefs.current.set(rowIdx, el);
                 else rowRefs.current.delete(rowIdx);
@@ -881,7 +894,7 @@ export function AnaliseLabInspector({
                     )}
                     <AnaliseLabInspectorPage
                       page={page}
-                      zoom={zoom}
+                      zoom={fitMode ? rowFits[rowIdx] ?? zoom : zoom}
                       loadSrc={loadedPages.has(page.page)}
                       resolveUrl={resolveUrl}
                       marks={marks}
@@ -889,7 +902,9 @@ export function AnaliseLabInspector({
                       edge={edge}
                       cor={cor}
                       espessura={espessura}
-                      pageImageMode={prefs.pageImageMode}
+                      pageImageMode={inspection ? "original" : "cropped"}
+                      showCutLines={showCutLines}
+                      cutSettings={inspection?.settings}
                       sangriaMm={sangriaMm}
                       selectedMarkId={selectedMarkId}
                       showLeftRuler={pageInRow === 0}

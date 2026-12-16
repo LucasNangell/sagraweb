@@ -31,6 +31,13 @@ describe("analiseLabFit", () => {
     expect(z).toBeLessThan(1);
   });
 
+  it("reserva o espaço do título e das réguas mesmo abaixo de 25% na vista dupla", () => {
+    const sizes = [{ width: 2000, height: 3000 }, { width: 2000, height: 3000 }];
+    const zoom = fitZoom(sizes, { width: 800, height: 540 }, { min: 0, gutterPx: 0, headingPx: 48 });
+    expect(4000 * zoom + 32 + 48).toBeLessThanOrEqual(800);
+    expect(3000 * zoom + 32 + 48).toBeLessThanOrEqual(540);
+  });
+
   it("builds simple rows one page each", () => {
     const rows = buildSpreadRows([1, 2, 3, 4], "simples");
     expect(rows).toEqual([[1], [2], [3], [4]]);

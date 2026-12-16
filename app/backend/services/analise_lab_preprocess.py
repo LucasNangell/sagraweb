@@ -115,6 +115,28 @@ def _snapshot(source: Path, staging: Path, digest: str):
     return snapshot()
 
 
+def inspection_page_meta(page, number: int) -> dict:
+    from services.prova_web_crop_service import suggested_crop_from_page
+
+    suggestion, source = suggested_crop_from_page(page)
+    turns = page.rotation // 90
+    width, height = page.mediabox.width, page.mediabox.height
+    if turns % 2:
+        width, height = height, width
+    sides = ["top", "right", "bottom", "left"]
+    trim = {side: suggestion[sides[i - turns]] for i, side in enumerate(sides)} if source == "trimbox" else None
+    return {"page": number, "widthPt": width, "heightPt": height, "trim": trim}
+
+
+def inspection_pdf_meta(path: str) -> list[dict]:
+    import fitz
+
+    with fitz.open(path) as pdf:
+        if not pdf.is_pdf or pdf.needs_pass or not 0 < pdf.page_count <= _PAGE_LIMIT:
+            raise ValueError("PDF incompatível com a inspeção.")
+        return [inspection_page_meta(page, i) for i, page in enumerate(pdf, 1)]
+
+
 def prepare_catalog(
     root: Path, ano: int, os_id: int, original: Path, inventory: dict[str, tuple[int, int]],
     *, checkpoint: Callable[[], None] = lambda: None,
@@ -133,7 +155,7 @@ def prepare_catalog(
             raise ValueError("O PDF excede o limite ou mudou durante a preparação.")
         _require_pdf_end(path, signature[0])
         digest = _file_hash(path)
-        profile = f"{fitz.VersionBind}-{_SCALE}-2"
+        profile = f"{fitz.VersionBind}-{_SCALE}-3"
         key = hashlib.sha256(f"{digest}:{profile}".encode()).hexdigest()
         index = os_path(root, ano, os_id, "masters", key, "index.json")
         if index.is_file():
@@ -154,10 +176,7 @@ def prepare_catalog(
             if pdf is not None:
                 if not pdf.is_pdf or pdf.needs_pass or not 0 < pdf.page_count <= _PAGE_LIMIT:
                     raise ValueError("PDF incompatível com a preparação da Análise Lab.")
-                pages = []
-                for number, page in enumerate(pdf, 1):
-                    page.set_cropbox(page.mediabox)
-                    pages.append({"page": number, "widthPt": page.rect.width, "heightPt": page.rect.height})
+                pages = [inspection_page_meta(page, i) for i, page in enumerate(pdf, 1)]
             for page_info in pages:
                 checkpoint()
                 number = page_info["page"]

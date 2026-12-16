@@ -18,7 +18,6 @@ import {
 import type { AnaliseLabTool } from "./AnaliseLabMarkTools";
 import type { InspectorViewMode } from "./analiseLabFit";
 import type { InspectMeasureMode } from "./analiseLabInspectMeasure";
-import { PageImageSelector } from "./PageImageSelector";
 import type { InspectorViewPrefs } from "./analiseLabViewPrefs";
 import {
   AnaliseLabMarkCreateOptions,
@@ -60,6 +59,8 @@ interface AnaliseLabToolbarProps {
   hideMarkOptions?: boolean;
   /** Oculta réguas/grade/guias/offset (modo Folhear browse). */
   hideViewAids?: boolean;
+  showCutLines: boolean;
+  onShowCutLinesChange: (show: boolean) => void;
   cropActive?: boolean;
   cropDisabled?: boolean;
   onToggleCrop?: () => void;
@@ -91,6 +92,8 @@ export function AnaliseLabToolbar({
   onToggleViewMode,
   hideMarkOptions = false,
   hideViewAids = false,
+  showCutLines,
+  onShowCutLinesChange,
   cropActive = false,
   cropDisabled = false,
   onToggleCrop,
@@ -327,10 +330,6 @@ export function AnaliseLabToolbar({
               <Square className="size-3.5" aria-hidden />
             )}
           </button>
-          <PageImageSelector
-            value={prefs.pageImageMode}
-            onChange={(pageImageMode) => onPrefsChange({ ...prefs, pageImageMode })}
-          />
           <span className="tabular-nums text-xs text-neutral-500">
             {Math.round(zoom * 100)}%
           </span>
@@ -449,18 +448,30 @@ export function AnaliseLabToolbar({
 
               <button
                 type="button"
+                role="switch"
+                aria-checked={showCutLines}
+                onClick={() => onShowCutLinesChange(!showCutLines)}
+                className="inline-flex h-7 items-center gap-1.5 rounded px-1 text-xs text-neutral-700 focus-visible:ring-2 focus-visible:ring-primary-green"
+              >
+                <span aria-hidden className={`flex h-4 w-7 items-center rounded-full p-0.5 ${showCutLines ? "bg-primary-green" : "bg-neutral-400"}`}>
+                  <span className={`size-3 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${showCutLines ? "translate-x-3" : ""}`} />
+                </span>
+                Corte e dobras
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   onToggleCrop?.();
                   if (!cropActive) setMeasureMode("off");
                 }}
                 disabled={cropDisabled || !onToggleCrop}
                 className={`${cropActive ? btnActive : btnIdle} disabled:opacity-40`}
-                title="Recortar o PDF de origem"
-                aria-label="Recortar origem"
+                title="Ajustar corte"
+                aria-label="Ajustar corte"
                 aria-pressed={cropActive}
               >
                 <Scissors className="size-3.5" aria-hidden />
-                <span className="ml-1 hidden @[56rem]:inline">Recortar origem</span>
+                <span className="ml-1">Ajustar corte</span>
               </button>
 
             </div>

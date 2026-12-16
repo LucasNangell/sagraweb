@@ -53,21 +53,21 @@ const PADDING_PX = 16;
 export function fitZoom(
   pageOrRow: FitPageSize | FitPageSize[],
   avail: FitAvail,
-  opts?: { max?: number; min?: number; gutterPx?: number },
+  opts?: { max?: number; min?: number; gutterPx?: number; headingPx?: number; rulers?: boolean },
 ): number {
   const max = opts?.max ?? 3;
   const min = opts?.min ?? 0.25;
   const gutter = opts?.gutterPx ?? GUTTER_PX;
   const pages = Array.isArray(pageOrRow) ? pageOrRow : [pageOrRow];
   if (!pages.length) return 1;
-  const contentW =
-    pages.reduce((sum, p) => sum + Math.max(1, p.width), 0) +
-    gutter * Math.max(0, pages.length - 1) +
-    RULER_LEFT_PX;
-  const contentH =
-    Math.max(...pages.map((p) => Math.max(1, p.height))) + RULER_TOP_PX;
-  const availW = Math.max(40, avail.width - PADDING_PX * 2);
-  const availH = Math.max(40, avail.height - PADDING_PX * 2);
+  const rulers = opts?.rulers ?? true;
+  const contentW = pages.reduce((sum, p) => sum + Math.max(1, p.width), 0);
+  const contentH = Math.max(...pages.map((p) => Math.max(1, p.height)));
+  // O título e as réguas têm tamanho fixo, independentemente do zoom.
+  const availW = Math.max(1, avail.width - PADDING_PX * 2 - gutter * (pages.length - 1)
+    - (rulers ? RULER_LEFT_PX * 2 : 0));
+  const availH = Math.max(1, avail.height - PADDING_PX * 2
+    - Math.max(opts?.headingPx ?? 0, rulers ? RULER_TOP_PX : 0));
   const z = Math.min(availW / contentW, availH / contentH);
   return Math.min(max, Math.max(min, z));
 }
@@ -160,7 +160,7 @@ export function saveInspectorViewMode(modo: InspectorViewMode): void {
   }
 }
 
-const ZOOM_MIN = 0.25;
+const ZOOM_MIN = 0.05;
 const ZOOM_MAX = 3;
 
 export function clampZoom(zoom: number): number {

@@ -414,6 +414,9 @@ export interface ProvaWebPageMeta {
   /** Região visível em coordenadas normalizadas da imagem mestra. */
   visualCrop?: [number, number, number, number];
   preparedKey?: string;
+  /** Área de corte do PDF original em milímetros, já orientada para a mestra. */
+  trim?: CropSidesMm | null;
+  spreadSide?: "left" | "right" | null;
 }
 
 /** Manifest de renderização — comum ao visualizador interno e ao portal do cliente. */

@@ -389,6 +389,13 @@ export function analiseLabSourcePdfUrl(
   return apiUrl(`/os/${ano}/${osId}/analise-lab/pdf?${q.toString()}`);
 }
 
+export function fetchLabInspectionMeta(ano: number, osId: number, path: string) {
+  const q = new URLSearchParams({ path, inspection: "true" });
+  return apiFetch<{ pages: { widthPt: number; heightPt: number; trim: CropSidesMm | null }[] }>(
+    `/os/${ano}/${osId}/analise-lab/crop-meta?${q}`,
+  );
+}
+
 export async function fetchAnaliseLabCropMeta(
   ano: number,
   osId: number,

@@ -40,6 +40,37 @@ def test_archive_rejects_files_outside_the_os(tmp_path, name):
         os_path(tmp_path, 2026, 123, "masters", name)
 
 
+def test_inspection_reads_trim_beyond_first_eight_pages(tmp_path):
+    from services.analise_lab_preprocess import inspection_pdf_meta
+
+    path = tmp_path / "Miolo.pdf"
+    with fitz.open() as pdf:
+        for _ in range(8):
+            pdf.new_page()
+        pdf.new_page(width=200, height=300).set_trimbox(fitz.Rect(10, 10, 190, 290))
+        pdf.save(path)
+    pages = inspection_pdf_meta(str(path))
+    assert pages[0]["trim"] is None
+    assert pages[8]["trim"]["left"] == pytest.approx(10 * 25.4 / 72, abs=0.01)
+
+
+def test_trim_is_saved_in_master_orientation(tmp_path):
+    original = tmp_path / "Original"
+    original.mkdir()
+    with fitz.open() as pdf:
+        page = pdf.new_page(width=200, height=300)
+        page.set_trimbox(fitz.Rect(10, 20, 170, 260))
+        page.set_rotation(90)
+        pdf.save(original / "Capa.pdf")
+    catalog = prepare_catalog(tmp_path / "archive", 2026, 7, original, list_original_pdfs(original))
+    page = catalog["files"][0]["pages"][0]
+    assert page["widthPt"] == 300
+    assert page["trim"] == pytest.approx({
+        "top": 10 * 25.4 / 72, "right": 20 * 25.4 / 72,
+        "bottom": 30 * 25.4 / 72, "left": 40 * 25.4 / 72,
+    }, abs=0.01)
+
+
 def test_pdf_masters_are_reused_by_content(tmp_path, monkeypatch):
     original = tmp_path / "original"
     original.mkdir()

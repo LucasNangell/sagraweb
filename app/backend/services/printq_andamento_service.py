@@ -9,7 +9,7 @@ import unicodedata
 from collections import defaultdict
 
 from routers.andamento_helpers import format_ponto
-from routers.os_audit_service import log_andamento_added, log_andamento_updated
+from routers.os_audit_service import log_andamento_added
 from services.andamento_operacional import (
     MIRROR_EXCLUDE_CLAUSE,
     insert_andamento_as_ultimo,
@@ -20,7 +20,6 @@ from services.andamento_reorder import apply_andamento_reorder
 logger = logging.getLogger(__name__)
 BRASILIA = dt.timezone(dt.timedelta(hours=-3))
 TRACKING_KEY = "sagra_gravacao_os"
-PROGRESS_KEY = "sagra_gravacao_progress"
 SITUACAO = "Em Execução"
 SETOR = "Gravação"
 
@@ -52,9 +51,8 @@ def restore_tracking(ticket: dict, previous: dict) -> None:
     """Preserva o vínculo do monitor ao reler XMLs que não têm esse metadado."""
     raw = previous.get("data_json")
     old = json.loads(raw) if raw else {}
-    for key in (TRACKING_KEY, PROGRESS_KEY):
-        if old.get(key):
-            ticket[key] = old[key]
+    if old.get(TRACKING_KEY):
+        ticket[TRACKING_KEY] = old[TRACKING_KEY]
 
 
 def _filename_refs(cursor, name: str | None) -> set[tuple[int, int]]:
@@ -77,15 +75,13 @@ def _is_partial_seimp(row: dict) -> bool:
             and _norm(row.get("SetorLink")) == "seimp" and row.get("operacional", True))
 
 
-def _upsert_history(cursor, nro: int, ano: int, printed: int, total: int,
-                    ponto: str, now: dt.datetime) -> dict | None:
+def _ensure_history(cursor, nro: int, ano: int, ponto: str, now: dt.datetime) -> dict | None:
     # Trava a OS para serializar a criação do andamento, inclusive após restart.
     cursor.execute("SELECT NroProtocolo FROM tabProtocolos WHERE NroProtocolo=%s AND AnoProtocolo=%s FOR UPDATE", (nro, ano))
     if not cursor.fetchone():
         return None
     cursor.execute(f"""
         SELECT a.CodStatus, a.SituacaoLink, a.SetorLink, a.`Data`,
-               a.`Observaçao`, a.Ponto, a.UltimoStatus,
                ({MIRROR_EXCLUDE_CLAUSE}) AS operacional
         FROM tabAndamento a
         WHERE a.NroProtocoloLink=%s AND a.AnoProtocoloLink=%s
@@ -95,46 +91,33 @@ def _upsert_history(cursor, nro: int, ano: int, printed: int, total: int,
     existing = next((row for row in history if row.get("operacional", True)
                      and _norm(row.get("SituacaoLink")) == "em execucao"
                      and _norm(row.get("SetorLink")) == "gravacao"), None)
+    if existing:
+        return {"nro": nro, "ano": ano, "cods": [], "action": None}
     partial = next((row for row in history if _is_partial_seimp(row)), None)
-    obs = f"Gravando chapas {printed}/{total}"
+    obs = "Gravando chapas"
     formatted_ponto = format_ponto(ponto)
     local_now = (now.replace(tzinfo=dt.timezone.utc) if now.tzinfo is None else now).astimezone(BRASILIA).replace(tzinfo=None)
-    needs_reorder = existing is not None and partial is not None and history.index(existing) > history.index(partial)
-    if existing:
-        cod = str(existing["CodStatus"])
-        if existing.get("Observaçao") == obs and not needs_reorder:
-            return {"nro": nro, "ano": ano, "cods": [], "action": None}
+    cod = next_cod_status_for_os(cursor, nro, ano)
+    if partial:
+        # Não substitui a saída parcial nem os andamentos posteriores.
         cursor.execute("""
-            UPDATE tabAndamento SET `Observaçao`=%s, Ponto=%s
-            WHERE CodStatus=%s AND NroProtocoloLink=%s AND AnoProtocoloLink=%s
-        """, (obs, formatted_ponto, cod, nro, ano))
-        log_andamento_updated(cursor, nro=nro, ano=ano, cod_status=cod, old_row=existing,
-                              situacao=existing["SituacaoLink"], setor=SETOR, obs=obs,
-                              ponto=formatted_ponto, origem="PRINTQ_MONITOR")
-        action = "history_updated"
+            INSERT INTO tabAndamento
+                (CodStatus, NroProtocoloLink, AnoProtocoloLink, SituacaoLink,
+                 SetorLink, `Data`, UltimoStatus, `Observaçao`, Ponto)
+            VALUES (%s,%s,%s,%s,%s,%s,0,%s,%s)
+        """, (cod, nro, ano, SITUACAO, SETOR, local_now, obs, formatted_ponto))
     else:
-        cod = next_cod_status_for_os(cursor, nro, ano)
-        if partial:
-            # Não substitui a saída parcial nem os andamentos posteriores.
-            cursor.execute("""
-                INSERT INTO tabAndamento
-                    (CodStatus, NroProtocoloLink, AnoProtocoloLink, SituacaoLink,
-                     SetorLink, `Data`, UltimoStatus, `Observaçao`, Ponto)
-                VALUES (%s,%s,%s,%s,%s,%s,0,%s,%s)
-            """, (cod, nro, ano, SITUACAO, SETOR, local_now, obs, formatted_ponto))
-        else:
-            insert_andamento_as_ultimo(cursor, cod_status=cod, nro=nro, ano=ano,
-                                      situacao=SITUACAO, setor=SETOR, obs=obs, ponto=formatted_ponto)
-        log_andamento_added(cursor, nro=nro, ano=ano, cod_status=cod, situacao=SITUACAO,
-                            setor=SETOR, obs=obs, ponto=formatted_ponto, origem="PRINTQ_MONITOR")
-        action = "history_added"
-        needs_reorder = partial is not None
+        insert_andamento_as_ultimo(cursor, cod_status=cod, nro=nro, ano=ano,
+                                  situacao=SITUACAO, setor=SETOR, obs=obs, ponto=formatted_ponto)
+    log_andamento_added(cursor, nro=nro, ano=ano, cod_status=cod, situacao=SITUACAO,
+                        setor=SETOR, obs=obs, ponto=formatted_ponto, origem="PRINTQ_MONITOR")
+    action = "history_added"
 
     sync_codes = {cod}
-    if needs_reorder:
+    if partial:
         # A ordem do sistema é CodStatus, não Data. Reutiliza o remapeamento de
         # referências de Sub OS, gravação externa e gravação pendente.
-        ordered = [str(row["CodStatus"]) for row in history if str(row["CodStatus"]) != cod]
+        ordered = [str(row["CodStatus"]) for row in history]
         if partial.get("Data") is not None:
             cursor.execute("""UPDATE tabAndamento SET `Data`=%s
                 WHERE CodStatus=%s AND NroProtocoloLink=%s AND AnoProtocoloLink=%s""",
@@ -152,45 +135,29 @@ def sync_andamentos_cursor(cursor, entries: list, now: dt.datetime) -> list[dict
         return []
     groups = defaultdict(list)
     for _key, ticket, in_queue in entries:
-        tracked = {tuple(pair) for pair in ticket.get(TRACKING_KEY, [])}
-        if not in_queue and not tracked:
-            continue  # Não lança retroativamente todo o XML de gravados.
-        name_refs = _filename_refs(cursor, ticket.get("name"))
-        path_refs = [(path, _filename_refs(cursor, path.get("name"))) for path in ticket["paths"]]
-        refs = name_refs | tracked | set().union(*(refs for _, refs in path_refs))
-        for pair in refs:
-            paths = ticket["paths"] if pair in name_refs else [path for path, refs in path_refs if pair in refs]
-            groups[pair].append((ticket, paths, pair in tracked, in_queue))
+        if not in_queue or not ticket["paths"]:
+            continue
+        printing = (ticket.get("status") or "").casefold() == "printing"
+        active_paths = [path for path in ticket["paths"]
+                        if printing or (path.get("status") or "").casefold() == "printing"]
+        if not active_paths:
+            continue
+        refs = _filename_refs(cursor, ticket.get("name"))
+        for path in active_paths:
+            refs.update(_filename_refs(cursor, path.get("name")))
+        for nro, ano in refs:
+            if [nro, ano] not in ticket.get(TRACKING_KEY, []):
+                groups[nro, ano].append(ticket)
+
     changes = []
-    for (nro, ano), items in sorted(groups.items()):
-        printing = any(in_queue and ((ticket.get("status") or "").casefold() == "printing"
-                       or any((path.get("status") or "").casefold() == "printing" for path in paths))
-                       for ticket, paths, _, in_queue in items)
-        tracked = any(was_tracked for _, _, was_tracked, _ in items)
-        if not printing and not tracked:
+    for (nro, ano), tickets in sorted(groups.items()):
+        change = _ensure_history(cursor, nro, ano, ponto, now)
+        if change is None:
             continue
-        progress_key = f"{nro}/{ano}"
-        if not printing and tracked and all(
-            ticket.get(PROGRESS_KEY, {}).get(progress_key) == [
-                sum((path.get("status") or "").casefold() == "printed" for path in paths), len(paths)]
-            for ticket, paths, _, _ in items
-        ):
-            continue  # Trabalhos concluídos não voltam a consultar/gravar o histórico.
-        paths = [path for _, paths, _, _ in items for path in paths]
-        if not paths:
-            continue
-        printed = sum((path.get("status") or "").casefold() == "printed" for path in paths)
-        change = _upsert_history(cursor, nro, ano, printed, len(paths), ponto, now)
-        # Só acompanha uma OS válida, mesmo quando não há alteração neste ciclo.
-        if change and change["cods"]:
+        if change["cods"]:
             changes.append(change)
-        if change is not None or tracked:
-            for ticket, paths, _, _ in items:
-                refs = ticket.setdefault(TRACKING_KEY, [])
-                if [nro, ano] not in refs:
-                    refs.append([nro, ano])
-                ticket.setdefault(PROGRESS_KEY, {})[progress_key] = [
-                    sum((path.get("status") or "").casefold() == "printed" for path in paths), len(paths)]
+        for ticket in tickets:
+            ticket.setdefault(TRACKING_KEY, []).append([nro, ano])
     return changes
 
 

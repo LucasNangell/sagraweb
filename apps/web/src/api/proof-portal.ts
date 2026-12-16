@@ -21,6 +21,8 @@ export interface ProofPortalPapelariaData {
   /** Variante de cores do modelo/OS (ex.: Relev Seco, Policromia). */
   cores?: string;
   os_observ?: string;
+  /** Observação do SEFOC ao cliente, digitada na Papelaria ao gerar a prova. */
+  obs_cliente?: string;
 }
 
 export interface ProofPortalData {

@@ -156,3 +156,21 @@ def test_portal_mostra_campos_do_produto(monkeypatch):
     keys = [c["key"] for c in out["campos_formulario"]]
     assert "obj_nomedep_2" in keys and "nome_deputado" not in keys
     assert out["job_dados"] == {"obj_nomedep_2": "Everton", "email": "a@b"}
+
+
+def test_portal_expoe_observacao_ao_cliente(monkeypatch):
+    from services import papelaria_jobs_service as jobs_svc
+    from services import proof_papelaria_service as svc
+
+    dados = jobs_svc._sanitize_dados({"email": "a@b", "__obs_cliente": "  Confira o telefone.  "})
+    job = {"id": 9, "modelo_id": 1, "dados": dados}
+    monkeypatch.setattr(svc, "resolve_papelaria_proof_context", lambda row, ano, os_id: {"proof_id": 1, "job_id": 9})
+    monkeypatch.setattr(svc, "_os_observ", lambda ano, os_id: "")
+    monkeypatch.setattr("services.papelaria_jobs_service.get_job", lambda job_id: job)
+    monkeypatch.setattr(
+        "services.papelaria_models_service.get_modelo_with_preview",
+        lambda modelo_id: {"campos": CAMPOS_MODELO, "campos_formulario": FORM, "preview_config_json": None},
+    )
+    out = svc.build_portal_papelaria_edit_payload({"ID": 1}, 2025, 6592)
+    assert out["obs_cliente"] == "Confira o telefone."
+    assert "__obs_cliente" not in out["job_dados"]

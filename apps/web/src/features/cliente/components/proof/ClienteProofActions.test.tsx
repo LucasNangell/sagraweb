@@ -27,6 +27,31 @@ describe("ClienteProofActions", () => {
     ).toBe(true);
   });
 
+  it("mostra observação ao cliente acima do ponto", () => {
+    const props = {
+      nomeCliente: "",
+      ponto: "",
+      observacao: "",
+      onNomeChange: vi.fn(),
+      onPontoChange: vi.fn(),
+      onObservacaoChange: vi.fn(),
+      onApproveClick: vi.fn(),
+      onRejectClick: vi.fn(),
+      isPending: false,
+      errorMsg: null,
+    };
+    const { rerender } = render(<ClienteProofActions {...props} obsCliente="  " />);
+    expect(screen.queryByRole("note")).toBeNull();
+
+    rerender(<ClienteProofActions {...props} obsCliente="Confira o telefone." />);
+    const box = screen.getByRole("note", { name: /observações ao cliente/i });
+    expect(box.textContent).toContain("Confira o telefone.");
+    const ponto = screen.getByLabelText(/número de ponto/i);
+    expect(
+      Boolean(box.compareDocumentPosition(ponto) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+  });
+
   it("exige nome e ponto para aprovar", () => {
     const onApprove = vi.fn();
     render(

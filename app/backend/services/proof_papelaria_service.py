@@ -248,6 +248,8 @@ def build_portal_papelaria_edit_payload(
         "frente_verso": ctx.get("frente_verso") or "",
         "cores": ctx.get("cores") or (modelo or {}).get("cores") or "",
         "os_observ": _os_observ(ano, os_id),
+        # Observação do SEFOC ao cliente, digitada na Papelaria ao gerar a prova.
+        "obs_cliente": str(job_dados_raw.get("__obs_cliente") or "").strip(),
     }
 
 

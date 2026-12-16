@@ -253,6 +253,8 @@ export function PapelariaCorelPanel({
   const [selectedModelId, setSelectedModelId] = useState<number | null>(null);
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [excludedFields, setExcludedFields] = useState<string[]>([]);
+  // Observação ao cliente: vai com a prova e aparece destacada no portal de aprovação.
+  const [obsCliente, setObsCliente] = useState("");
   /** Textos digitados direto na prévia (`modelo:pagina:marcador` → texto). */
   const [textosEditados, setTextosEditados] = useState<Record<string, string>>({});
   const [camposExtras, setCamposExtras] = useState<CampoExtra[]>([]);
@@ -1422,6 +1424,7 @@ export function PapelariaCorelPanel({
     if (excludedFields.length > 0) {
       base["__exclusoes"] = JSON.stringify(excludedFields);
     }
+    if (obsCliente.trim()) base["__obs_cliente"] = obsCliente.trim();
     if (camposProduto) {
       base[CAMPOS_PRODUTO_DADOS_KEY] = JSON.stringify(camposProduto);
     }
@@ -1444,7 +1447,7 @@ export function PapelariaCorelPanel({
       base[REPETICAO_DADOS_KEY] = `${anoNum}-${nroNum}`;
     }
     return base;
-  }, [activeDynamicFields, fieldValues, excludedFields, camposProduto, composicao, redesBloco, redesEscolha, redesEstilo, textosEditados, camposExtras, camposEstilo, repeticaoAtiva]);
+  }, [activeDynamicFields, fieldValues, excludedFields, obsCliente, camposProduto, composicao, redesBloco, redesEscolha, redesEstilo, textosEditados, camposExtras, camposEstilo, repeticaoAtiva]);
 
   const valoresPrevia = useMemo(() => {
     const textos = textosParaDados(textosEditados);
@@ -2454,6 +2457,24 @@ export function PapelariaCorelPanel({
     !!listInFlightJob;
   const cdrFiles = usableCdrFiles(cdrPathQuery.data);
 
+  const obsClienteCampo = (
+    <label className="mt-3 block">
+      <span className="mb-0.5 block text-xs font-medium text-neutral-700">
+        Observações ao cliente
+      </span>
+      <textarea
+        value={obsCliente}
+        onChange={(e) => setObsCliente(e.target.value)}
+        disabled={provaTravada}
+        maxLength={2000}
+        rows={3}
+        placeholder="Aparece em destaque para o cliente na página de aprovação da prova"
+        data-testid="papelaria-obs-cliente"
+        className="w-full resize-y rounded border border-sagra-border px-2 py-1 text-xs disabled:bg-slate-50"
+      />
+    </label>
+  );
+
   const resumoAlteracaoCliente = clienteAlteracaoCiclo ? (
     <PapelariaAlteracoesCliente
       alteracao={clienteAlteracaoCiclo}
@@ -2653,6 +2674,7 @@ export function PapelariaCorelPanel({
                         ) : null}
                       </>
                     )}
+                    {obsClienteCampo}
                   </div>
                 </div>
               </section>,
@@ -2710,6 +2732,7 @@ export function PapelariaCorelPanel({
                       use Finalizar no cabeçalho da SP para montar a visualização e aprovar.
                     </p>
                   ) : null}
+                  {obsClienteCampo}
                 </div>
               ) : null}
             </div>

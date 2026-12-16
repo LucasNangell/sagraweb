@@ -1,4 +1,4 @@
-import { CheckCircle2, Loader2, MessageSquareWarning } from "lucide-react";
+import { CheckCircle2, Info, Loader2, MessageSquareWarning } from "lucide-react";
 
 import { ClienteProofPontoInput } from "./ClienteProofPontoInput";
 
@@ -21,6 +21,8 @@ interface ClienteProofActionsProps {
   nomeLookupPending?: boolean;
   /** Bloqueia o nome enquanto o lookup GAL do ponto não terminou. */
   nomeLocked?: boolean;
+  /** Observação do SEFOC ao cliente: box destacado acima do ponto. */
+  obsCliente?: string;
 }
 
 export function ClienteProofActions({
@@ -39,6 +41,7 @@ export function ClienteProofActions({
   publicPortal = false,
   nomeLookupPending = false,
   nomeLocked = false,
+  obsCliente,
 }: ClienteProofActionsProps) {
   const nomeOk = nomeCliente.trim().length > 0;
   const pontoOk = ponto.replace(/\D/g, "").length > 0;
@@ -54,6 +57,20 @@ export function ClienteProofActions({
       <p className="mt-1 text-sm text-neutral-600">
         Confira o arquivo enviado e registre sua aprovação ou solicitação de ajuste.
       </p>
+
+      {obsCliente?.trim() ? (
+        <div
+          role="note"
+          aria-label="Observações ao cliente"
+          className="mt-4 rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-sm text-amber-950"
+        >
+          <p className="flex items-center gap-1.5 font-bold">
+            <Info className="size-4 shrink-0" aria-hidden />
+            Observações
+          </p>
+          <p className="mt-1 whitespace-pre-wrap break-words">{obsCliente.trim()}</p>
+        </div>
+      ) : null}
 
       <label className="mt-4 flex flex-col gap-1 text-sm" data-tour="proof-field-ponto">
         <span className="font-medium text-neutral-700">

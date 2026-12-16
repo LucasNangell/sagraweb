@@ -491,6 +491,7 @@ export function ClienteProofPage({
               publicPortal={publicPortal}
               nomeLookupPending={nomeLookupPending}
               nomeLocked={nomeLocked}
+              obsCliente={papelaria?.obs_cliente}
             />
           ) : null}
         </div>

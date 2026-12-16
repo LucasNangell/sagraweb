@@ -5,6 +5,7 @@ import type { PrintqTicket } from "./types";
 export interface GravacaoOrdem {
   os: OsSearchRow;
   tickets: PrintqTicket[];
+  activeTickets: PrintqTicket[];
   status: string;
   gravadas: number;
   total: number;
@@ -19,28 +20,41 @@ export function filenameMatchesOs(name: string | null, os: Pick<OsSearchRow, "nr
     numbers.some((year, yearIndex) => yearIndex !== index && year === os.ano));
 }
 
-export function buildGravacaoOrdens(orders: OsSearchRow[], tickets: PrintqTicket[]): GravacaoOrdem[] {
+export function ticketIdentity(ticket: PrintqTicket): string | null {
+  return ticket.name && ticket.created_at ? JSON.stringify([ticket.name, ticket.template, ticket.created_at]) : null;
+}
+
+export function buildGravacaoOrdens(orders: OsSearchRow[], tickets: PrintqTicket[], history: PrintqTicket[] = [], observed: ReadonlyMap<string, ReadonlySet<string>> = new Map()): GravacaoOrdem[] {
   return orders.filter((os) => osBelongsToAnyDashboardSector({
     nr_os: os.nr_os, ano: os.ano, situacao: os.situacao,
     setor: os.setor, andamento_anterior: os.andamento_anterior, andamentos_anteriores: os.andamentos_anteriores,
   }, ["Gravação"]))
     .map((os) => {
-      const matched = tickets.flatMap((ticket) => {
+      const osKey = `${os.nr_os}/${os.ano}`;
+      const activeIds = new Set(tickets.map(ticketIdentity).filter((id): id is string => id !== null));
+      const known = observed.get(osKey);
+      const migrated = history.filter((ticket) => {
+        const id = ticketIdentity(ticket);
+        return id !== null && !activeIds.has(id) && !!known?.has(id);
+      });
+      const match = (ticket: PrintqTicket) => {
         if (filenameMatchesOs(ticket.name, os)) return [ticket];
         const paths = ticket.paths.filter((path) => filenameMatchesOs(path.name, os));
         return paths.length ? [{ ...ticket, paths }] : [];
-      });
+      };
+      const active = tickets.flatMap(match);
+      const matched = [...active, ...migrated.flatMap(match)];
       const paths = matched.flatMap((ticket) => ticket.paths);
       const gravadas = paths.filter((path) => path.status?.toLowerCase() === "printed").length;
-      const printing = matched.some((ticket) => ticket.status?.toLowerCase() === "printing") ||
-        paths.some((path) => path.status?.toLowerCase() === "printing");
+      const printing = active.some((ticket) => ticket.status?.toLowerCase() === "printing" ||
+        ticket.paths.some((path) => path.status?.toLowerCase() === "printing"));
       const allPrinted = paths.length > 0 && gravadas === paths.length &&
         matched.every((ticket) => ticket.status?.toLowerCase() !== "part printed");
       const status = !matched.length ? "Sem arquivos na fila" : printing ? "Em gravação" :
         allPrinted ? "Gravada" : gravadas > 0 || matched.some((ticket) => ticket.status?.toLowerCase() === "part printed")
           ? "Gravação parcial" : "Aguardando gravação";
       return {
-        os, tickets: matched, status, gravadas, total: paths.length,
+        os, tickets: matched, activeTickets: active, status, gravadas, total: paths.length,
         // A antiga coluna Mídia contém a máquina de impressão (MediaName).
         maquina: [...new Set(matched.map((ticket) => ticket.media).filter(Boolean))].join(", ") || "—",
       };

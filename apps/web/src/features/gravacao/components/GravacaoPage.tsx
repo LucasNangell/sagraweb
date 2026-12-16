@@ -45,7 +45,7 @@ export function GravacaoPage() {
       {queue.isError ? "Não foi possível consultar a fila PrintQ. Verifique a conexão e tente novamente." : queue.data?.meta.error}
     </p>}
     {orders.isError ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Não foi possível consultar as OSs do setor Gravação. Tente atualizar a lista.</p> :
-      orders.data ? <GravacaoJobsTable orders={orders.data.data} tickets={queue.data?.tickets ?? []} readAt={queue.data?.meta.read_at} queueAvailable={available} /> :
+      orders.data ? <GravacaoJobsTable orders={orders.data.data} tickets={queue.data?.tickets ?? []} history={queue.data?.history ?? []} readAt={queue.data?.meta.read_at} queueAvailable={available} /> :
         <p role="status" className="rounded-lg bg-white p-4 text-sm text-neutral-500">Carregando OSs do setor Gravação…</p>}
   </div>;
 }

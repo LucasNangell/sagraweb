@@ -95,4 +95,28 @@ describe("lista de OSs em Gravação", () => {
     expect(within(screen.getByRole("group", { name: "Quantidade de chapas na fila" })).getByText("0")).toBeTruthy();
     expect(within(screen.getByRole("group", { name: "Em gravação" })).getByText("Nenhuma OS em gravação")).toBeTruthy();
   });
+  it("apresenta progresso acessível e mantém o KPI ao pesquisar", () => {
+    const { rerender } = render(<GravacaoJobsTable orders={[order]} tickets={[ticket]} />);
+    const group = screen.getByRole("group", { name: "Em gravação" });
+    const bar = within(group).getByRole("progressbar", { name: "Progresso de OS 1234/2026" });
+    expect(bar.getAttribute("aria-valuetext")).toBe("1 de 2 chapas, 50%");
+    expect(within(group).getByText("Calculando estimativa…")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "inexistente" } });
+    expect(within(group).getByText("1/2 chapas")).toBeTruthy();
+    rerender(<GravacaoJobsTable orders={[order]} tickets={[ticket]} queueAvailable={false} />);
+    expect(within(group).getByText("Não disponível")).toBeTruthy();
+    expect(within(group).queryByRole("progressbar")).toBeNull();
+  });
+
+  it("preserva a contagem de arquivo observado ao migrar para histórico sem incluir arquivo antigo", () => {
+    const first = { ...ticket, name: "2026_OS 1234 primeiro", created_at: "2026-12-01T12:00:00Z", paths: [ticket.paths[0]!] };
+    const second = { ...ticket, name: "2026_OS 1234 segundo", created_at: "2026-12-01T12:01:00Z", paths: [ticket.paths[1]!] };
+    const old = { ...first, name: "2026_OS 1234 antigo", created_at: "2025-01-01T00:00:00Z" };
+    const { rerender } = render(<GravacaoJobsTable orders={[order]} tickets={[first, second]} history={[old]} />);
+    rerender(<GravacaoJobsTable orders={[order]} tickets={[second]} history={[old, first]} />);
+    const group = screen.getByRole("group", { name: "Em gravação" });
+    expect(within(group).getByText("1/2 chapas")).toBeTruthy();
+    expect(within(screen.getByRole("table", { name: "Ordens de serviço em Gravação" })).getByText("1 / 2")).toBeTruthy();
+  });
+
 });

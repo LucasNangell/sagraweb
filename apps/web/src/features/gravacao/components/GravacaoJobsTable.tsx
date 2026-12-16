@@ -1,10 +1,11 @@
 import { cn } from "@sagra/ui";
 import { ChevronDown, Search } from "lucide-react";
-import { Fragment, useId, useMemo, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useState } from "react";
 
 import { OS_HOME_TABLE_COLUMN_LABELS as labels } from "@/features/os/osHomeTableLayout";
 import { formatDateBr, formatDateTimeBr } from "@/lib/format";
-import { buildGravacaoOrdens } from "../ordens";
+import { buildGravacaoOrdens, ticketIdentity } from "../ordens";
+import { calcularMedias, estimarOrdem, formatarTempo, percentual } from "../estimativaGravacao";
 import type { OsSearchRow } from "@/features/os/types";
 import type { PrintqTicket } from "../types";
 
@@ -67,18 +68,42 @@ function TicketDetails({ ticket, readAt }: { ticket: PrintqTicket; readAt: strin
 const headings = [labels.nr_os, labels.ano, labels.data_entrada, labels.produto,
   labels.solicitante, labels.titulo, "STATUS", "Chapas gravadas", "Máquina", labels.prioridade, labels.data_entrega];
 
-export function GravacaoJobsTable({ orders, tickets, readAt = null, queueAvailable = true }: {
+export function GravacaoJobsTable({ orders, tickets, history = [], readAt = null, queueAvailable = true }: {
   orders: OsSearchRow[];
   tickets: PrintqTicket[];
+  history?: PrintqTicket[];
   readAt?: string | null;
   queueAvailable?: boolean;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [search, setSearch] = useState("");
   const detailsId = useId();
-  const rows = useMemo(() => buildGravacaoOrdens(orders, queueAvailable ? tickets : []), [orders, tickets, queueAvailable]);
+  const [observed, setObserved] = useState<Map<string, Set<string>>>(() => new Map());
+  const activeRows = useMemo(() => buildGravacaoOrdens(orders, queueAvailable ? tickets : []), [orders, tickets, queueAvailable]);
+  useEffect(() => {
+    setObserved((previous) => {
+      const next = new Map<string, Set<string>>();
+      for (const row of activeRows) {
+        if (row.status !== "Em gravação") continue;
+        const key = `${row.os.nr_os}/${row.os.ano}`;
+        const ids = new Set(previous.get(key));
+        for (const ticket of row.tickets) {
+          const id = ticketIdentity(ticket);
+          if (id) ids.add(id);
+        }
+        next.set(key, ids);
+      }
+      const same = previous.size === next.size && [...next].every(([key, ids]) => {
+        const old = previous.get(key);
+        return old?.size === ids.size && [...ids].every((id) => old.has(id));
+      });
+      return same ? previous : next;
+    });
+  }, [activeRows]);
+  const rows = useMemo(() => buildGravacaoOrdens(orders, queueAvailable ? tickets : [], queueAvailable ? history : [], observed), [orders, tickets, history, observed, queueAvailable]);
+  const medias = useMemo(() => calcularMedias(tickets, history), [tickets, history]);
   const printingOrders = rows.filter((row) => row.status === "Em gravação");
-  const waitingPlates = rows.reduce((sum, row) => sum + row.tickets.reduce((count, ticket) =>
+  const waitingPlates = activeRows.reduce((sum, row) => sum + row.tickets.reduce((count, ticket) =>
     count + ticket.paths.filter((path) => path.status?.toLowerCase() === "ready").length, 0), 0);
   const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const visible = rows.filter(({ os, maquina }) => normalize(`${os.nr_os} ${os.ano} ${os.produto ?? ""} ${os.solicitante ?? ""} ${os.titulo ?? ""} ${maquina}`).includes(normalize(search.trim())));
@@ -101,9 +126,25 @@ export function GravacaoJobsTable({ orders, tickets, readAt = null, queueAvailab
         <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">Em gravação</p>
         {!queueAvailable ? <p className="mt-1 text-sm text-neutral-500">Não disponível</p> :
           printingOrders.length === 0 ? <p className="mt-1 text-sm text-neutral-500">Nenhuma OS em gravação</p> :
-            <div className="mt-1 space-y-2">{printingOrders.map(({ os }) => <div key={`${os.ano}-${os.nr_os}`}>
-              <p className="text-2xl font-semibold tabular-nums text-secondary-blue">{os.nr_os < 5000 ? "OS" : "SP"} {os.nr_os}/{os.ano}</p>
-            </div>)}</div>}
+            <div className="mt-1 divide-y divide-slate-100">{printingOrders.map((row) => {
+              const { os, gravadas, total } = row;
+              const nome = `${os.nr_os < 5000 ? "OS" : "SP"} ${os.nr_os}/${os.ano}`;
+              const progress = percentual(gravadas, total);
+              const tempo = estimarOrdem(row, medias, readAt);
+              return <div key={`${os.ano}-${os.nr_os}`} className="space-y-1 py-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                  <p className="text-2xl font-semibold tabular-nums text-secondary-blue">{nome}</p>
+                  {progress !== null && <p className="text-sm tabular-nums text-neutral-600">{gravadas}/{total} chapas</p>}
+                </div>
+                {progress === null ? <p className="text-sm text-neutral-500">Progresso indisponível</p> : <div className="flex items-center gap-2">
+                  <div role="progressbar" aria-label={`Progresso de ${nome}`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={gravadas} aria-valuetext={`${gravadas} de ${total} chapas, ${progress}%`} className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-100">
+                    <div className="h-full rounded-full bg-primary-green transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${progress}%` }} />
+                  </div>
+                  <span className="w-10 text-right text-sm tabular-nums text-neutral-700">{progress}%</span>
+                </div>}
+                <p className="text-sm text-neutral-600">Tempo restante estimado: <span className="font-medium tabular-nums">{tempo === null ? "Calculando estimativa…" : formatarTempo(tempo)}</span></p>
+              </div>;
+            })}</div>}
       </div>
     </div>
     <section className="overflow-hidden rounded-lg border border-sagra-border bg-white shadow-sm">

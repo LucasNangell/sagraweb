@@ -883,18 +883,22 @@ def build_lab_book_page_specs(
                 _spec(role=right_role, src=src, spread_side="right")
             )
     else:
-        roles = [
-            "cover-front",
-            "cover-front-inside",
-            "cover-back-inside",
-            "cover-back",
-        ]
+        roles = (
+            # Duas páginas soltas: 1ª e 4ª capa.
+            ["cover-front", "cover-back"]
+            if len(capa_list) == 2
+            else ["cover-front", "cover-front-inside", "cover-back-inside", "cover-back"]
+        )
         for idx, role in enumerate(roles):
             if idx < len(capa_list):
                 cover_entries.append(_spec(role=role, src=capa_list[idx]))
 
     # Montagem clássica: cover-front, cover-front-inside, miolo..., cover-back-inside, cover-back
     ordered_covers = {e["role"]: e for e in cover_entries}
+    # Capa sempre tem 4 páginas: só 1ª e 4ª no arquivo → 2ª e 3ª em branco.
+    if "cover-front" in ordered_covers and "cover-back" in ordered_covers:
+        for role in ("cover-front-inside", "cover-back-inside"):
+            ordered_covers.setdefault(role, _spec(role=role, src={}, blank=True))
     if "cover-front" in ordered_covers:
         specs.append(ordered_covers["cover-front"])
     if "cover-front-inside" in ordered_covers:
@@ -960,14 +964,16 @@ def render_lab_book_from_specs(
 
             dest = os.path.join(cache_dir, f"page_{number}.png")
             Image.new("RGB", (8, 8), (255, 255, 255)).save(dest)
+            # Mesmo formato da página anterior (face da capa ou miolo), para não sair minúscula.
+            prev = pages[-1] if pages else {}
             pages.append(
                 {
                     "page": number,
                     "file": f"page_{number}.png",
-                    "width": 8,
-                    "height": 8,
-                    "widthPt": 1.0,
-                    "heightPt": 1.0,
+                    "width": prev.get("width", 8),
+                    "height": prev.get("height", 8),
+                    "widthPt": prev.get("widthPt", 1.0),
+                    "heightPt": prev.get("heightPt", 1.0),
                     "role": spec.get("role") or "page",
                     "blank": True,
                     "rev": rev_stamp,
@@ -1417,7 +1423,7 @@ def enrich_manifest_pages(
             "cover-front": 0,
             "cover-front-inside": 1,
             "cover-back-inside": 2,
-            "cover-back": 3,
+            "cover-back": 1 if len(capa_list) == 2 else 3,
         }
 
     miolo_i = 0

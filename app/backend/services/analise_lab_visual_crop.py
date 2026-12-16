@@ -12,7 +12,9 @@ def project_pages(pages: list[dict], settings: dict) -> list[dict]:
     sheets = cover.get("sheets") or sources._DEFAULT_SPREAD_SHEETS
     for page in pages:
         if page.get("blank"):
-            projected.append(page)
+            # Herda o formato já projetado da página anterior (face da capa aberta, não a folha inteira).
+            prev = projected[-1] if projected else {}
+            projected.append({**page, **{k: prev[k] for k in ("width", "height", "widthPt", "heightPt") if k in prev}})
             continue
         width = float(page.get("masterWidthPt") or 0)
         height = float(page.get("masterHeightPt") or 0)

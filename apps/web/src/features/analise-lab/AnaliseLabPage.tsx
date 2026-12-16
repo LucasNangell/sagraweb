@@ -72,6 +72,7 @@ import { AnaliseLabClientPortalPanel } from "./AnaliseLabClientPortalPanel";
 import { AnaliseLabConcluir } from "./AnaliseLabConcluir";
 import { AnaliseLabCropToolPanel } from "./AnaliseLabCropToolPanel";
 import { AnaliseLabPreparedPreview } from "./AnaliseLabPreparedPreview";
+import { blankPageDataUrl } from "./analiseLabBlankPage";
 import { useAnaliseLabVisualCrop } from "./useAnaliseLabVisualCrop";
 import { AnaliseLabVisualCropPanel } from "./AnaliseLabVisualCropPanel";
 import { AnaliseLabInspector } from "./AnaliseLabInspector";
@@ -483,6 +484,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   const resolveLabPageUrl = useCallback(
     (page: number) => {
       const meta = pages.find((p) => p.page === page);
+      if (meta?.blank) return blankPageDataUrl(meta.widthPt, meta.heightPt);
       if (meta?.preparedKey && meta.sourcePage) {
         const original = viewPrefs.pageImageMode === "original";
         const rect = meta.visualCrop;

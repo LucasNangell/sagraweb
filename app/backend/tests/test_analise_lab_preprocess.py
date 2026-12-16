@@ -126,3 +126,53 @@ def test_removing_page_crop_preserves_inherited_and_neighbor_settings():
     updated = remove_crop_scope(settings, scope="page", path="a.pdf", source_page=1, componente=None)
     assert resolve_page_crop(updated, path="a.pdf", source_page=1, componente="Arq. Único")["top"] == 10
     assert resolve_page_crop(updated, path="a.pdf", source_page=2, componente="Arq. Único")["top"] == 5
+
+
+def _cover_book(capa_pages: int, layout: str, miolo_pages: int = 2):
+    from services.analise_lab_visual_crop import assemble_prepared_catalog
+
+    width = 720 if layout == "spread" else 360
+    catalog = {"files": [
+        {"path": "capa.pdf", "key": "cover", "pages": [
+            {"page": n, "widthPt": width, "heightPt": 360} for n in range(1, capa_pages + 1)
+        ]},
+        {"path": "miolo.pdf", "key": "body", "pages": [
+            {"page": n, "widthPt": 360, "heightPt": 360} for n in range(1, miolo_pages + 1)
+        ]},
+    ]}
+    session = {
+        "modo": "capa_miolo", "fontes": [
+            {"path": "capa.pdf", "componente": "Capa", "ordem": 0},
+            {"path": "miolo.pdf", "componente": "Miolo", "ordem": 0},
+        ],
+        "cropJson": {"capa": {"layout": layout}},
+    }
+    return assemble_prepared_catalog(catalog, session)
+
+
+@pytest.mark.parametrize(("capa_pages", "layout"), [(1, "spread"), (2, "pages")])
+def test_cover_with_only_first_and_fourth_gets_blank_inside_pages(capa_pages, layout):
+    pages = _cover_book(capa_pages, layout)
+    assert [p["role"] for p in pages] == [
+        "cover-front", "cover-front-inside", "page", "page", "cover-back-inside", "cover-back",
+    ]
+    assert [bool(p.get("blank")) for p in pages] == [False, True, False, False, True, False]
+    # Blank no formato da face (não da folha aberta inteira).
+    assert (pages[1]["widthPt"], pages[1]["heightPt"]) == (360, 360)
+    assert pages[-1]["sourcePage"] == capa_pages
+
+
+@pytest.mark.parametrize(("capa_pages", "layout"), [(2, "spread"), (4, "pages")])
+def test_complete_cover_gets_no_blank_pages(capa_pages, layout):
+    pages = _cover_book(capa_pages, layout)
+    assert len(pages) == 6
+    assert not any(p.get("blank") for p in pages)
+
+
+def test_single_file_mode_has_no_cover_blanks():
+    from services.analise_lab_sources_service import build_lab_book_page_specs
+
+    by_comp = {"Arq. Único": [{"path": "a.pdf", "sourcePage": n, "componente": "Arq. Único", "mergedIndex": n - 1} for n in (1, 2)]}
+    specs = build_lab_book_page_specs({"modo": "unico", "fontes": [{"path": "a.pdf", "componente": "Arq. Único", "ordem": 0}]}, None, page_map={"byComponent": by_comp})
+    assert [s["role"] for s in specs] == ["cover-front", "cover-back"]
+    assert not any(s["blank"] for s in specs)

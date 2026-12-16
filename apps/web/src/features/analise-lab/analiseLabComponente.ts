@@ -1,3 +1,4 @@
+import type { OsVersionItem } from "@/features/analise/types";
 import type { ProvaWebPageMeta } from "@/api/provaWeb";
 
 import { normalizeComponenteOrigem } from "@/features/analise/analiseItemsTree";
@@ -14,6 +15,31 @@ export function roleToComponente(
   const r = (role || "").trim().toLowerCase();
   if (r.startsWith("cover")) return "Capa";
   return "Miolo";
+}
+
+export function componentPageTitles(
+  pages: ProvaWebPageMeta[],
+  modo: string,
+  sessionLabel: string,
+  versions: OsVersionItem[],
+): Map<number, string> {
+  const folders = new Map(versions.map(({ path, version }) => [
+    path.split(/[\\/]/).filter(Boolean).pop()?.toLowerCase(),
+    `v${version}`,
+  ]));
+  const fallback = sessionLabel.trim().match(/^v?(\d+)\b/i)?.[1];
+  const titles = new Map<number, string>();
+  const seen = new Set<string>();
+  for (const page of pages) {
+    if (page.blank) continue;
+    const component = page.componente || roleToComponente(page.role, modo);
+    if (seen.has(component)) continue;
+    seen.add(component);
+    const folder = page.sourcePath?.split(/[\\/]/)[0]?.toLowerCase();
+    const version = (folder ? folders.get(folder) : undefined) ?? (fallback ? `v${fallback}` : sessionLabel.trim());
+    titles.set(page.page, `${component} ${version}`.trim());
+  }
+  return titles;
 }
 
 export function componenteForPages(

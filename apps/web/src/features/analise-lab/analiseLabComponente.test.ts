@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  componentPageTitles,
   componenteForPages,
   itemHomesForComponents,
   itemOccurrences,
@@ -24,6 +25,23 @@ const pages = [
 ] as ProvaWebPageMeta[];
 
 describe("analiseLabComponente", () => {
+  it("mostra a versao de origem uma vez por componente, inclusive na pagina direita", () => {
+    const sources = pages.map((p) => ({
+      ...p,
+      sourcePath: p.role === "page" ? "Original V2/miolo.pdf" : "Original/capa.pdf",
+    }));
+    const titles = componentPageTitles(sources, "capa_miolo", "v2", [
+      { version: 1, label: "v1", path: "C:\\os\\Original" },
+      { version: 2, label: "v2", path: "C:/os/Original V2" },
+    ]);
+    expect([...titles]).toEqual([[1, "Capa v1"], [3, "Miolo v2"]]);
+  });
+
+  it("usa a versao da sessao para arquivo unico sem pasta identificada", () => {
+    expect([...componentPageTitles(pages, "unico", "V3 (Original V3)", [])])
+      .toEqual([[1, "Arq. \u00danico v3"]]);
+  });
+
   it("maps roles", () => {
     expect(roleToComponente("cover-front", "capa_miolo")).toBe("Capa");
     expect(roleToComponente("page", "capa_miolo")).toBe("Miolo");

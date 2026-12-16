@@ -54,6 +54,7 @@ import {
 
 interface AnaliseLabInspectorProps {
   pages: ProvaWebPageMeta[];
+  componentTitles: ReadonlyMap<number, string>;
   pageTarget?: { page: number; nonce: number } | null;
   onPageChange: (page: number) => void;
   resolveUrl: (page: number) => string;
@@ -133,6 +134,7 @@ interface AnaliseLabInspectorProps {
 
 export function AnaliseLabInspector({
   pages,
+  componentTitles,
   pageTarget,
   onPageChange,
   resolveUrl,
@@ -868,55 +870,63 @@ export function AnaliseLabInspector({
                     ? "right"
                     : "left"
                   : undefined;
+                const title = componentTitles.get(page.page);
+                const hasHeading = row.some((p) => componentTitles.has(p.page));
                 return (
-                  <AnaliseLabInspectorPage
-                    key={page.page}
-                    page={page}
-                    zoom={zoom}
-                    loadSrc={loadedPages.has(page.page)}
-                    resolveUrl={resolveUrl}
-                    marks={marks}
-                    tool={tool}
-                    edge={edge}
-                    cor={cor}
-                    espessura={espessura}
-                    pageImageMode={prefs.pageImageMode}
-                    sangriaMm={sangriaMm}
-                    selectedMarkId={selectedMarkId}
-                    showLeftRuler={pageInRow === 0}
-                    showRulers={!hideViewAids && prefs.rulers}
-                    grid={!hideViewAids && prefs.grid}
-                    gridStepMm={prefs.gridStepMm}
-                    guides={!hideViewAids && prefs.guides}
-                    guidesX={prefs.guidesX}
-                    guidesY={prefs.guidesY}
-                    gridColor={prefs.gridColor}
-                    guideColor={prefs.guideColor}
-                    selectedGuideIds={selectedGuideIds}
-                    onSelectGuides={handleSelectGuides}
-                    measureMode={hideViewAids ? "off" : measureMode}
-                    measureArea={measureArea}
-                    measureRuler={measureRuler}
-                    onMeasureCommit={handleMeasureCommit}
-                    offset={!hideViewAids && prefs.offset}
-                    offsetMm={prefs.offsetMm}
-                    offsetColor={prefs.offsetColor}
-                    pagePickActive={Boolean(pagePick)}
-                    pagePicked={pagePick?.pages.includes(page.page) ?? false}
-                    onTogglePickPage={pagePick?.onTogglePage}
-                    onSelectMark={onSelectMark}
-                    innerEdge={innerEdge}
-                    tightActiveRing={paired}
-                    interactive
-                    active={activePage === page.page}
-                    onActivate={() => activatePage(page.page)}
-                    onAddGuide={handleAddGuide}
-                    onRemoveGuideById={handleRemoveGuideById}
-                    onMoveGuideById={handleMoveGuideById}
-                    onCreateGeometryMark={onCreateGeometryMark}
-                    onCreateFaixaDrag={onCreateFaixaDrag}
-                    onCreateSangriaDrag={onCreateSangriaDrag}
-                  />
+                  <div key={page.page} className="flex shrink-0 flex-col">
+                    {hasHeading && (
+                      <div className="h-12 text-center">
+                        {title && <h3 className="text-base font-semibold text-neutral-800">{title}</h3>}
+                      </div>
+                    )}
+                    <AnaliseLabInspectorPage
+                      page={page}
+                      zoom={zoom}
+                      loadSrc={loadedPages.has(page.page)}
+                      resolveUrl={resolveUrl}
+                      marks={marks}
+                      tool={tool}
+                      edge={edge}
+                      cor={cor}
+                      espessura={espessura}
+                      pageImageMode={prefs.pageImageMode}
+                      sangriaMm={sangriaMm}
+                      selectedMarkId={selectedMarkId}
+                      showLeftRuler={pageInRow === 0}
+                      showRulers={!hideViewAids && prefs.rulers}
+                      grid={!hideViewAids && prefs.grid}
+                      gridStepMm={prefs.gridStepMm}
+                      guides={!hideViewAids && prefs.guides}
+                      guidesX={prefs.guidesX}
+                      guidesY={prefs.guidesY}
+                      gridColor={prefs.gridColor}
+                      guideColor={prefs.guideColor}
+                      selectedGuideIds={selectedGuideIds}
+                      onSelectGuides={handleSelectGuides}
+                      measureMode={hideViewAids ? "off" : measureMode}
+                      measureArea={measureArea}
+                      measureRuler={measureRuler}
+                      onMeasureCommit={handleMeasureCommit}
+                      offset={!hideViewAids && prefs.offset}
+                      offsetMm={prefs.offsetMm}
+                      offsetColor={prefs.offsetColor}
+                      pagePickActive={Boolean(pagePick)}
+                      pagePicked={pagePick?.pages.includes(page.page) ?? false}
+                      onTogglePickPage={pagePick?.onTogglePage}
+                      onSelectMark={onSelectMark}
+                      innerEdge={innerEdge}
+                      tightActiveRing={paired}
+                      interactive
+                      active={activePage === page.page}
+                      onActivate={() => activatePage(page.page)}
+                      onAddGuide={handleAddGuide}
+                      onRemoveGuideById={handleRemoveGuideById}
+                      onMoveGuideById={handleMoveGuideById}
+                      onCreateGeometryMark={onCreateGeometryMark}
+                      onCreateFaixaDrag={onCreateFaixaDrag}
+                      onCreateSangriaDrag={onCreateSangriaDrag}
+                    />
+                  </div>
                 );
               })}
             </div>

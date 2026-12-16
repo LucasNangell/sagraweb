@@ -95,7 +95,7 @@ import {
   loadLabClientPreviewState,
   saveLabClientPreviewState,
 } from "./analiseLabClientPreview";
-import { itemOccurrences, roleToComponente } from "./analiseLabComponente";
+import { componentPageTitles, itemOccurrences, roleToComponente } from "./analiseLabComponente";
 import {
   normalizeFolhearModo,
 } from "./analiseLabFolhearModo";
@@ -304,7 +304,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   const versionsQuery = useQuery({
     queryKey: queryKeys.analise.versions(ano, osId),
     queryFn: () => fetchOsVersions(ano, osId),
-    enabled: Boolean(ano && osId && info) && (pickerOpen || (!preparedSession && preparedQuery.isFetched && !readyPreview)),
+    enabled: Boolean(ano && osId && info) && (Boolean(session) || pickerOpen || (!preparedSession && preparedQuery.isFetched && !readyPreview)),
     staleTime: 60_000,
   });
   const osVersions = versionsQuery.data?.versions ?? [];
@@ -479,6 +479,10 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   });
 
   const pages = manifestQuery.data?.pages ?? [];
+  const componentTitles = useMemo(
+    () => componentPageTitles(pages, session?.modo ?? "", session?.versaoLabel ?? "", osVersions),
+    [pages, session?.modo, session?.versaoLabel, osVersions],
+  );
   const labWarnings = manifestQuery.data?.labWarnings ?? [];
   const { visualUrl, revision: visualRevision, cropError } = useAnaliseLabVisualCrop();
   const resolveLabPageUrl = useCallback(
@@ -2277,6 +2281,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                       <AnaliseLabInspector
                         pages={pages}
+                        componentTitles={componentTitles}
                         pageTarget={{ page: currentPage, nonce: pageNonce }}
                         onPageChange={(page) => setCurrentPage(page)}
                         resolveUrl={resolveLabPageUrl}
@@ -2435,6 +2440,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                         <AnaliseLabInspector
                           pages={pages}
+                          componentTitles={componentTitles}
                           pageTarget={{ page: currentPage, nonce: pageNonce }}
                           onPageChange={(page) => setCurrentPage(page)}
                           resolveUrl={resolveLabPageUrl}

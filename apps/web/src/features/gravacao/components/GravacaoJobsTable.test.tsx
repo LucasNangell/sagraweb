@@ -119,4 +119,47 @@ describe("lista de OSs em Gravação", () => {
     expect(within(screen.getByRole("table", { name: "Ordens de serviço em Gravação" })).getByText("1 / 2")).toBeTruthy();
   });
 
+
+  it("mantém a parcial entre arquivos, faz contagem regressiva e recalcula ao gravar outra chapa", () => {
+    const first = { ...ticket, created_at: "2026-12-01T10:00:00Z", paths: [ticket.paths[1]!] };
+    const ready = { ...ticket.paths[1]!, status: "Ready" };
+    const next = { ...ticket, name: "2026_OS 1234 miolo", created_at: "2026-12-01T10:01:00Z", status: "Ready", paths: [ready, ready] };
+    const done = { ...first, status: "Printed", paths: [{ ...ticket.paths[0]!, started_at: "2026-12-01T12:00:00Z", printed_at: "2026-12-01T12:05:00Z" }] };
+    const { rerender } = render(<GravacaoJobsTable orders={[order]} tickets={[first, next]} />);
+    const kpi = within(screen.getByRole("group", { name: "Em gravação" }));
+    const update = (time: string, job: typeof ticket = next) => rerender(<GravacaoJobsTable orders={[order]} tickets={[job]}
+      history={[done]} readAt={`2026-12-01T12:${time}:00Z`} />);
+    update("05");
+    expect(kpi.getByText("1/3 chapas")).toBeTruthy();
+    expect(kpi.getByText("10min")).toBeTruthy();
+    update("06");
+    expect(kpi.getByText("9min")).toBeTruthy();
+    update("07", { ...next, status: "Printing", paths: [ticket.paths[1]!, ready] });
+    update("08", { ...next, status: "Printing", paths: [ticket.paths[1]!, ready] });
+    expect(kpi.getByText("9min")).toBeTruthy();
+    const printed = { ...ready, status: "Printed", started_at: "2026-12-01T12:07:00Z", printed_at: "2026-12-01T12:10:00Z" };
+    update("10", { ...next, status: "Part Printed", paths: [printed, ready] });
+    expect(kpi.getByText("2/3 chapas")).toBeTruthy();
+    expect(kpi.getByText("6min")).toBeTruthy();
+    update("20", { ...next, status: "Part Printed", paths: [printed, ready] });
+    expect(kpi.getByText("1min")).toBeTruthy();
+    update("21", { ...next, status: "Printed", paths: [printed, printed] });
+    expect(kpi.getByText("Nenhuma OS em gravação")).toBeTruthy();
+  });
+
+  it("substitui a parcial no mesmo CTP e preserva a produção paralela", () => {
+    const orders = [order, { ...order, nr_os: 9000 }];
+    const partial = { ...ticket, status: "Part Printed", paths: [ticket.paths[0]!, { ...ticket.paths[1]!, status: "Ready" }] };
+    const sp = { ...ticket, name: "2026_SP 9000" };
+    const { rerender } = render(<GravacaoJobsTable orders={orders} tickets={[partial]} />);
+    const kpi = within(screen.getByRole("group", { name: "Em gravação" }));
+    expect(kpi.getByText("OS 1234/2026")).toBeTruthy();
+    rerender(<GravacaoJobsTable orders={orders} tickets={[partial, sp]} />);
+    expect(kpi.queryByText("OS 1234/2026")).toBeNull();
+    expect(kpi.getByText("SP 9000/2026")).toBeTruthy();
+    rerender(<GravacaoJobsTable orders={orders} tickets={[partial, { ...partial, name: sp.name }]} />);
+    expect(kpi.getByText("SP 9000/2026")).toBeTruthy();
+    rerender(<GravacaoJobsTable orders={orders} tickets={[partial, { ...sp, machine: "456" }]} />);
+    expect(kpi.getAllByRole("progressbar")).toHaveLength(2);
+  });
 });

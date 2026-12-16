@@ -5,7 +5,7 @@ import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { OS_HOME_TABLE_COLUMN_LABELS as labels } from "@/features/os/osHomeTableLayout";
 import { formatDateBr, formatDateTimeBr } from "@/lib/format";
 import { buildGravacaoOrdens, ticketIdentity } from "../ordens";
-import { calcularMedias, estimarOrdem, formatarTempo, percentual } from "../estimativaGravacao";
+import { calcularMedias, estimarOrdem, formatarTempo, ordensEmProducao, percentual, timestamp } from "../estimativaGravacao";
 import type { OsSearchRow } from "@/features/os/types";
 import type { PrintqTicket } from "../types";
 
@@ -68,6 +68,13 @@ function TicketDetails({ ticket, readAt }: { ticket: PrintqTicket; readAt: strin
 const headings = [labels.nr_os, labels.ano, labels.data_entrada, labels.produto,
   labels.solicitante, labels.titulo, "STATUS", "Chapas gravadas", "Máquina", labels.prioridade, labels.data_entrega];
 
+// Uma previsão por etapa. As leituras do monitor avançam o relógio mesmo
+// sem Started ou quando a pausa já ultrapassou a média.
+function ContagemRegressiva({ leitura, tempo }: { leitura: number; tempo: number }) {
+  const [fim] = useState(() => leitura + tempo);
+  return <>{formatarTempo(Math.max(0, fim - leitura))}</>;
+}
+
 export function GravacaoJobsTable({ orders, tickets, history = [], readAt = null, queueAvailable = true }: {
   orders: OsSearchRow[];
   tickets: PrintqTicket[];
@@ -79,17 +86,21 @@ export function GravacaoJobsTable({ orders, tickets, history = [], readAt = null
   const [search, setSearch] = useState("");
   const detailsId = useId();
   const [observed, setObserved] = useState<Map<string, Set<string>>>(() => new Map());
-  const activeRows = useMemo(() => buildGravacaoOrdens(orders, queueAvailable ? tickets : []), [orders, tickets, queueAvailable]);
+  const rows = useMemo(() => buildGravacaoOrdens(orders, queueAvailable ? tickets : [], queueAvailable ? history : [], observed), [orders, tickets, history, observed, queueAvailable]);
   useEffect(() => {
     setObserved((previous) => {
       const next = new Map<string, Set<string>>();
-      for (const row of activeRows) {
-        if (row.status !== "Em gravação") continue;
+      for (const row of rows) {
+        if (!row.activeTickets.length || (row.status !== "Em gravação" && row.status !== "Gravação parcial")) continue;
         const key = `${row.os.nr_os}/${row.os.ano}`;
-        const ids = new Set(previous.get(key));
-        for (const ticket of row.tickets) {
+        const ids = new Set<string>();
+        for (const ticket of row.activeTickets) {
           const id = ticketIdentity(ticket);
           if (id) ids.add(id);
+        }
+        const old = previous.get(key);
+        if (old && [...ids].some((id) => old.has(id))) {
+          for (const id of old) ids.add(id);
         }
         next.set(key, ids);
       }
@@ -99,11 +110,17 @@ export function GravacaoJobsTable({ orders, tickets, history = [], readAt = null
       });
       return same ? previous : next;
     });
-  }, [activeRows]);
-  const rows = useMemo(() => buildGravacaoOrdens(orders, queueAvailable ? tickets : [], queueAvailable ? history : [], observed), [orders, tickets, history, observed, queueAvailable]);
+  }, [rows]);
   const medias = useMemo(() => calcularMedias(tickets, history), [tickets, history]);
-  const printingOrders = rows.filter((row) => row.status === "Em gravação");
-  const waitingPlates = activeRows.reduce((sum, row) => sum + row.tickets.reduce((count, ticket) =>
+  const [anteriores, setAnteriores] = useState<Map<string, string>>(() => new Map());
+  const { ordens: printingOrders, atuais } = useMemo(() => ordensEmProducao(rows, anteriores), [rows, anteriores]);
+  useEffect(() => {
+    if (atuais.size !== anteriores.size || [...atuais].some(([ctp, id]) => anteriores.get(ctp) !== id)) {
+      setAnteriores(atuais);
+    }
+  }, [atuais, anteriores]);
+  const leitura = timestamp(readAt);
+  const waitingPlates = rows.reduce((sum, row) => sum + row.activeTickets.reduce((count, ticket) =>
     count + ticket.paths.filter((path) => path.status?.toLowerCase() === "ready").length, 0), 0);
   const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const visible = rows.filter(({ os, maquina }) => normalize(`${os.nr_os} ${os.ano} ${os.produto ?? ""} ${os.solicitante ?? ""} ${os.titulo ?? ""} ${maquina}`).includes(normalize(search.trim())));
@@ -131,6 +148,9 @@ export function GravacaoJobsTable({ orders, tickets, history = [], readAt = null
               const nome = `${os.nr_os < 5000 ? "OS" : "SP"} ${os.nr_os}/${os.ano}`;
               const progress = percentual(gravadas, total);
               const tempo = estimarOrdem(row, medias, readAt);
+              const etapa = JSON.stringify([gravadas, total, row.activeTickets.map((t) =>
+                JSON.stringify([ticketIdentity(t) ?? t.name, t.machine, medias.get(t.machine?.trim() ?? ""),
+                  t.status, t.paths.filter((p) => p.status?.toLowerCase() === "printing").map((p) => [p.name, p.started_at])])).sort()]);
               return <div key={`${os.ano}-${os.nr_os}`} className="space-y-1 py-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                   <p className="text-2xl font-semibold tabular-nums text-secondary-blue">{nome}</p>
@@ -142,7 +162,8 @@ export function GravacaoJobsTable({ orders, tickets, history = [], readAt = null
                   </div>
                   <span className="w-10 text-right text-sm tabular-nums text-neutral-700">{progress}%</span>
                 </div>}
-                <p className="text-sm text-neutral-600">Tempo restante estimado: <span className="font-medium tabular-nums">{tempo === null ? "Calculando estimativa…" : formatarTempo(tempo)}</span></p>
+                <p className="text-sm text-neutral-600">Tempo restante estimado: <span className="font-medium tabular-nums">{tempo === null || leitura === null ? "Calculando estimativa…" :
+                  <ContagemRegressiva key={etapa} leitura={leitura} tempo={tempo} />}</span></p>
               </div>;
             })}</div>}
       </div>

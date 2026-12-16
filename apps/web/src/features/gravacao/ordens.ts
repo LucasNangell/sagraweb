@@ -25,15 +25,16 @@ export function ticketIdentity(ticket: PrintqTicket): string | null {
 }
 
 export function buildGravacaoOrdens(orders: OsSearchRow[], tickets: PrintqTicket[], history: PrintqTicket[] = [], observed: ReadonlyMap<string, ReadonlySet<string>> = new Map()): GravacaoOrdem[] {
+  const activeIds = new Set(tickets.map(ticketIdentity).filter((id): id is string => id !== null));
   return orders.filter((os) => osBelongsToAnyDashboardSector({
     nr_os: os.nr_os, ano: os.ano, situacao: os.situacao,
     setor: os.setor, andamento_anterior: os.andamento_anterior, andamentos_anteriores: os.andamentos_anteriores,
   }, ["Gravação"]))
     .map((os) => {
       const osKey = `${os.nr_os}/${os.ano}`;
-      const activeIds = new Set(tickets.map(ticketIdentity).filter((id): id is string => id !== null));
       const known = observed.get(osKey);
-      const migrated = history.filter((ticket) => {
+      const continues = known && [...known].some((id) => activeIds.has(id));
+      const migrated = !continues ? [] : history.filter((ticket) => {
         const id = ticketIdentity(ticket);
         return id !== null && !activeIds.has(id) && !!known?.has(id);
       });

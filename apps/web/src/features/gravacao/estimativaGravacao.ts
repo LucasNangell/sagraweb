@@ -4,7 +4,7 @@ import type { GravacaoOrdem } from "./ordens";
 export interface MediaGravacao { gravacao: number; pausa: number }
 
 // Horários sem offset no XML representam a hora civil de Brasília.
-function timestamp(value: string | null | undefined): number | null {
+export function timestamp(value: string | null | undefined): number | null {
   if (!value) return null;
   const parts = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/i.exec(value);
   if (!parts) return null;
@@ -122,4 +122,41 @@ export function estimarOrdem(ordem: GravacaoOrdem, medias: Map<string, MediaGrav
     }
   }
   return times.length ? Math.max(...times) : null;
+}
+
+// A fila determina a atividade. O histórico vinculado pode comprovar o progresso
+// de uma OS cujo próximo arquivo ainda está Ready.
+export function ordensEmProducao(rows: GravacaoOrdem[], anteriores: ReadonlyMap<string, string>) {
+  const ocupados = new Set<string>();
+  const parciais = new Map<string, { row: GravacaoOrdem; fim: number }>();
+  const selecionadas = new Set<GravacaoOrdem>();
+  const atuais = new Map<string, string>();
+  for (const row of rows) {
+    if (!row.activeTickets.length || (row.total > 0 && row.gravadas === row.total)) continue;
+    const id = `${row.os.nr_os}/${row.os.ano}`;
+    for (const ticket of row.activeTickets) {
+      const ctp = ticket.machine?.trim() || "";
+      if (status(ticket.status) === "printing" || ticket.paths.some((p) => status(p.status) === "printing")) {
+        ocupados.add(ctp);
+        atuais.set(ctp, id);
+        selecionadas.add(row);
+        continue;
+      }
+      if (row.status !== "Gravação parcial" || !ticket.paths.some((p) => status(p.status) !== "printed")) continue;
+      const fins = row.tickets.filter((t) => (t.machine?.trim() || "") === ctp)
+        .flatMap((t) => t.paths).filter((p) => status(p.status) === "printed")
+        .map((p) => timestamp(p.printed_at) ?? 0);
+      const fim = Math.max(0, ...fins);
+      const anterior = parciais.get(ctp);
+      if (!anterior || fim > anterior.fim || (fim === anterior.fim && anteriores.get(ctp) === id)) {
+        parciais.set(ctp, { row, fim });
+      }
+    }
+  }
+  for (const [ctp, { row }] of parciais) {
+    if (ocupados.has(ctp)) continue;
+    atuais.set(ctp, `${row.os.nr_os}/${row.os.ano}`);
+    selecionadas.add(row);
+  }
+  return { ordens: rows.filter((row) => selecionadas.has(row)), atuais };
 }

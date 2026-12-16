@@ -14,6 +14,7 @@ import type { AnaliseLabTool } from "./AnaliseLabMarkTools";
 import { hitTestMarkAt } from "./analiseLabHitTest";
 import {
   cropBoxInOriginalPx,
+  cutBoundsMm,
   markCropFrame,
   distanceMm,
   faixaFromDrag,
@@ -686,6 +687,7 @@ export function AnaliseLabInspectorPage({
         }
       : undefined;
 
+  const offsetBounds = cutBoundsMm(widthMm, heightMm, pageImageMode === "original" ? page.crop : null, offsetMm);
   const gridX = grid ? gridLinesMm(widthMm, gridStepMm) : [];
   const gridY = grid ? gridLinesMm(heightMm, gridStepMm) : [];
   const showGuidesOverlay =
@@ -914,34 +916,12 @@ export function AnaliseLabInspectorPage({
             />
           ))}
           {offset && offsetMm > 0
-            ? (
-                [
-                  {
-                    x1: 0,
-                    y1: (offsetMm / heightMm) * displayH,
-                    x2: displayW,
-                    y2: (offsetMm / heightMm) * displayH,
-                  },
-                  {
-                    x1: 0,
-                    y1: displayH - (offsetMm / heightMm) * displayH,
-                    x2: displayW,
-                    y2: displayH - (offsetMm / heightMm) * displayH,
-                  },
-                  {
-                    x1: (offsetMm / widthMm) * displayW,
-                    y1: 0,
-                    x2: (offsetMm / widthMm) * displayW,
-                    y2: displayH,
-                  },
-                  {
-                    x1: displayW - (offsetMm / widthMm) * displayW,
-                    y1: 0,
-                    x2: displayW - (offsetMm / widthMm) * displayW,
-                    y2: displayH,
-                  },
-                ] as const
-              ).map((line, i) => (
+            ? [
+                { x1: 0, x2: displayW, y1: offsetBounds.top * sy, y2: offsetBounds.top * sy },
+                { x1: 0, x2: displayW, y1: offsetBounds.bottom * sy, y2: offsetBounds.bottom * sy },
+                { y1: 0, y2: displayH, x1: offsetBounds.left * sx, x2: offsetBounds.left * sx },
+                { y1: 0, y2: displayH, x1: offsetBounds.right * sx, x2: offsetBounds.right * sx },
+              ].map((line, i) => (
                 <line
                   key={`off-${page.page}-${i}`}
                   {...line}

@@ -31,7 +31,7 @@ it("ajusta a mestra à janela e permite ocultar as linhas sem alterar o recorte"
     <AnaliseLabInspector inspection={{ settings: null }} componentTitles={new Map([[1, "Miolo v1"]])}
       pages={pages} marks={[]} onPageChange={noop} resolveUrl={() => "/original.png"}
       tool="select" edge="all" applyAllPages={false} cor="red" rotulo="" espessura={1}
-      prefs={DEFAULT_VIEW_PREFS} onPrefsChange={noop} onCreateGeometryMark={noop} onCreateFaixaDrag={noop}
+      prefs={{ ...DEFAULT_VIEW_PREFS, offset: true, offsetMm: 7, offsetColor: "#ab1234" }} onPrefsChange={noop} onCreateGeometryMark={noop} onCreateFaixaDrag={noop}
       markTools={{
         tool: "select", edge: "all", cor: "red", rotulo: "", espessura: 1, offsetMm: 0, fromMm: 0,
         sangriaMm: 0, applyAllPages: false, pageSpec: "", pagePickActive: false, espelhar: false,
@@ -52,6 +52,10 @@ it("ajusta a mestra à janela e permite ocultar as linhas sem alterar o recorte"
   fireEvent.click(screen.getByRole("switch", { name: "Corte e dobras", checked: true }));
   expect(container.querySelector('rect[stroke="#dc2626"]')).toBeNull();
   expect(page.querySelector('g[stroke-dasharray] line')).toBeNull();
+  const offsetLines = page.querySelectorAll('line[stroke="#ab1234"]');
+  expect(offsetLines).toHaveLength(4);
+  const leftMm = Number(offsetLines[2]!.getAttribute("x1")) * (600 * 25.4 / 72) / parseFloat(page.style.width);
+  expect(leftMm).toBeCloseTo(pages[0]!.crop!.left! + 7);
   expect(image).toHaveAttribute("src", "/original.png");
   expect(pages[0]!.visualCrop).toEqual(crop);
   fireEvent.click(screen.getByLabelText("Aumentar zoom"));

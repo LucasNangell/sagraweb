@@ -1,5 +1,7 @@
 import type { ProvaWebCapaCrop, ProvaWebPageMeta, ProvaWebBookExtraFoldLine } from "@/api/provaWeb";
 
+import { cutBoundsMm } from "./analiseLabGeometry";
+
 export function LabCutLines({ width, height, crop, cover, folds = [] }: {
   width: number;
   height: number;
@@ -8,10 +10,7 @@ export function LabCutLines({ width, height, crop, cover, folds = [] }: {
   folds?: ProvaWebBookExtraFoldLine[];
 }) {
   if (!crop || !width || !height) return null;
-  const x = crop.left ?? 0;
-  const y = crop.top ?? 0;
-  const end = width - (crop.right ?? 0);
-  const bottom = height - (crop.bottom ?? 0);
+  const { left: x, top: y, right: end, bottom } = cutBoundsMm(width, height, crop);
   if (end <= x || bottom <= y) return null;
   const vertical = new Set<number>();
   const horizontal = new Set<number>();

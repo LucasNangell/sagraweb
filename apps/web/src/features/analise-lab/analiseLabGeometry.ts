@@ -19,6 +19,21 @@ export function pageSizeMm(widthPt: number, heightPt: number): {
   };
 }
 
+/** Coordenadas na folha original, a partir do corte externo (inclusive em capa aberta). */
+export function cutBoundsMm(
+  width: number,
+  height: number,
+  crop: ProvaWebPageMeta["crop"],
+  inset = 0,
+) {
+  return {
+    left: (crop?.left ?? 0) + inset,
+    right: width - (crop?.right ?? 0) - inset,
+    top: (crop?.top ?? 0) + inset,
+    bottom: height - (crop?.bottom ?? 0) - inset,
+  };
+}
+
 export function pxPerMm(displayedWidthPx: number, pageWidthMm: number): number {
   const wMm = Math.max(1e-6, pageWidthMm);
   return Math.max(0, displayedWidthPx) / wMm;
@@ -274,7 +289,8 @@ export function resolveMarkGeometry(
   pageWidthMm: number,
   frame?: MarkCropFrame,
 ): MarkGeometryLike {
-  if (!frame || typeof mark.geometria["originLeftMm"] !== "number") {
+  // O offset acompanha o corte atual. A distância em mm permanece a mesma ao recortar.
+  if (mark.tipo === "offset_corte" || !frame || typeof mark.geometria["originLeftMm"] !== "number") {
     return mirrorMarkGeometry(mark, pageNumber, pageWidthMm);
   }
   const origin = mark.geometria;
@@ -300,7 +316,6 @@ export function resolveMarkGeometry(
   }
   const edge = String(g.edge);
   if (edge === "left" || edge === "top" || edge === "right" || edge === "bottom") {
-    if (mark.tipo === "offset_corte") g.offsetMm = Number(g.offsetMm) + offsets[edge];
     if (mark.tipo === "faixa") {
       g.fromMm = Number(g.fromMm) + offsets[edge];
       g.toMm = Number(g.toMm) + offsets[edge];

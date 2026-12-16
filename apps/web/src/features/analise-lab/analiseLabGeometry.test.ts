@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   clamp,
   cropBoxInOriginalPx,
+  cutBoundsMm,
   markCropFrame,
   distanceMm,
   faixaFromDrag,
@@ -19,6 +20,22 @@ import {
 } from "./analiseLabGeometry";
 
 describe("analiseLabGeometry", () => {
+  it("mede o offset para dentro das quatro linhas de corte, mesmo com margens diferentes", () => {
+    const crop = { left: 3, right: 8, top: 5, bottom: 2 };
+    expect(cutBoundsMm(200, 300, crop, 7)).toEqual({ left: 10, right: 185, top: 12, bottom: 291 });
+    expect(cutBoundsMm(200, 300, null, 7)).toEqual({ left: 7, right: 193, top: 7, bottom: 293 });
+  });
+
+  it("preserva a distância ao corte ao ajustar e espelhar a marca de offset", () => {
+    const mark = {
+      pagina: 1, tipo: "offset_corte", espelhar: true, paginaOrigem: 1,
+      geometria: { edge: "left", offsetMm: 7, originLeftMm: 0, originRightMm: 0 },
+    };
+    const frame = { originLeftMm: 3, originTopMm: 5, originRightMm: 8, originBottomMm: 2 };
+    expect(resolveMarkGeometry(mark, 1, 189, frame)).toMatchObject({ edge: "left", offsetMm: 7 });
+    expect(resolveMarkGeometry(mark, 2, 189, frame)).toMatchObject({ edge: "right", offsetMm: 7 });
+  });
+
   it("mantém a marca ancorada na mestra quando o crop muda", () => {
     const mark = {
       pagina: 1, tipo: "ponto",

@@ -272,11 +272,8 @@ try {
 
             # 3) Ativar current -> release
             Write-DeployStep "3/6 Ativar current"
-            & (Join-Path $PSScriptRoot "activate-release.ps1") `
-                -ReleaseName $ReleaseName `
-                -ProdPath $ProdPath `
-                -ConfirmProductionSwitch `
-                -SkipHealthCheck
+            # activate-release.ps1 reexecuta a publicacao inteira (tradicional); aqui so o ponteiro muda.
+            $null = Update-CurrentPointer -ProdPath $ProdPath -ReleaseName $ReleaseName -ConfirmProductionSwitch
 
             # 4) Config shared -> release + remover BOM
             Write-DeployStep "4/6 Config (shared + sem BOM)"

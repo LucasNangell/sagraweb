@@ -74,7 +74,7 @@ def test_publication_preflight_precedes_api_stop():
     tiff_idx = script.index("$tiffCheck --release-root")
     runtime_idx = script.index("$runtimeCheck --release-root")
     stop_idx = script.index("Stop-SagraApiForDeploy")
-    activate_idx = script.index('"activate-release.ps1"')
+    activate_idx = script.index("Update-CurrentPointer -ProdPath $ProdPath -ReleaseName $ReleaseName")
     assert tiff_idx < stop_idx
     assert runtime_idx < stop_idx
     assert tiff_idx < activate_idx

@@ -27,7 +27,8 @@ def _pdf_streams(pdf: bytes) -> str:
     for match in re.finditer(rb"stream\r?\n(.+?)\r?\nendstream", pdf, re.S):
         raw = match.group(1)
         try:
-            raw = zlib.decompress(raw)
+            # decompressobj tolera o último byte (\r) que a regex acima remove
+            raw = zlib.decompressobj().decompress(raw)
         except zlib.error:
             pass
         chunks.append(raw.decode("latin-1", "replace"))

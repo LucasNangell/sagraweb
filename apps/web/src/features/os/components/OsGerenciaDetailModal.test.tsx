@@ -584,7 +584,7 @@ describe("pastas ao duplicar OS", () => {
     fireEvent.click(screen.getByTestId("os-gerencia-duplicate"));
     fireEvent.click(screen.getByTestId("os-gerencia-section-material"));
     expect(screen.queryByText("Original da origem")).not.toBeInTheDocument();
-    expect(screen.getByText("Salve a OS para listar as pastas Original.")).toBeInTheDocument();
+    expect(screen.getByText("Salve a OS para listar a pasta da OS.")).toBeInTheDocument();
     expect(fetchOsFolderBrowse).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId("os-gerencia-cancel"));

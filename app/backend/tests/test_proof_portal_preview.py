@@ -19,12 +19,15 @@ def _make_pdf(path: str, pages: int = 2) -> None:
 
 
 class TestProofPapelariaContext:
-    def test_os_menor_5000_nao_e_papelaria(self, monkeypatch):
+    def test_os_sem_produto_de_papelaria(self, monkeypatch):
         from services.proof_papelaria_service import resolve_papelaria_proof_context
 
+        monkeypatch.setattr("services.papelaria_models_service.is_papelaria_os_by_product", lambda *_: False)
         assert resolve_papelaria_proof_context({"ID": 1}, 2026, 4999) is None
 
-    def test_os_papelaria_com_pdf(self, monkeypatch):
+    @pytest.mark.parametrize("nro", [4999, 5557])
+    def test_os_papelaria_com_pdf(self, monkeypatch, nro):
+        monkeypatch.setattr("services.papelaria_models_service.is_papelaria_os_by_product", lambda *_: True)
         from services.proof_papelaria_service import resolve_papelaria_proof_context
 
         monkeypatch.setattr(
@@ -40,7 +43,7 @@ class TestProofPapelariaContext:
             lambda *_a, **_k: ("Cartão de visita", ""),
         )
 
-        ctx = resolve_papelaria_proof_context({"ID": 9}, 2026, 5557)
+        ctx = resolve_papelaria_proof_context({"ID": 9}, 2026, nro)
         assert ctx is not None
         assert ctx["proof_id"] == 9
         assert ctx["produto"] == "Cartão de visita"

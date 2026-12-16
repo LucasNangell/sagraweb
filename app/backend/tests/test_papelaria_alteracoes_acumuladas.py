@@ -26,6 +26,15 @@ def _token(id_, aprovado, campos=None, versao="1", job_id=None, obs=None):
     }
 
 
+def test_ciclo_os_depende_do_produto_de_papelaria(monkeypatch):
+    from services import proof_papelaria_service as svc
+
+    monkeypatch.setattr("services.papelaria_models_service.is_papelaria_os_by_product", lambda ano, nro: nro == 123)
+    monkeypatch.setattr(svc.db, "execute_query", lambda *_: [_token(1, 0, {"nome": "Ana"})])
+    assert svc.load_cliente_alteracoes_ciclo(2026, 123)[0]["campos"] == {"nome": "Ana"}
+    assert svc.load_cliente_alteracoes_ciclo(2026, 124) == []
+
+
 def test_ciclo_comeca_depois_da_ultima_aprovacao(monkeypatch):
     from services import proof_papelaria_service as svc
 

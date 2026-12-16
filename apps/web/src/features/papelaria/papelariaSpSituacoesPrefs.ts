@@ -1,6 +1,21 @@
 /** Preferência local das situações exibidas na lista de SPs da Papelaria. */
 export const PAPELARIA_SP_SITUACOES_KEY = "sagra_papelaria_sp_situacoes";
 
+const EXIBIR_OS_KEY = "sagra_papelaria_exibir_os";
+
+export function loadExibirOs(): boolean {
+  try {
+    return localStorage.getItem(EXIBIR_OS_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function saveExibirOs(enabled: boolean): void {
+  if (enabled) localStorage.setItem(EXIBIR_OS_KEY, "true");
+  else localStorage.removeItem(EXIBIR_OS_KEY);
+}
+
 export function loadPapelariaSpSituacoes(): string[] {
   try {
     const raw = localStorage.getItem(PAPELARIA_SP_SITUACOES_KEY);

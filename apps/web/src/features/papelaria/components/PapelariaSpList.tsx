@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Search, Settings2, X } from "lucide-react";
 import { cn } from "@sagra/ui";
 
+import { useQuery } from "@tanstack/react-query";
+import { fetchPapelariaCorelModelos } from "@/api/papelaria";
 import { useOsSearch } from "@/api/hooks/useOsSearch";
 import { useSituacoesLookup } from "@/api/hooks/useAuxLookups";
 import { MultiSelect } from "@/components/ui/multi-select";
@@ -11,6 +13,8 @@ import type { OsSearchFilters, OsSearchRow } from "@/features/os/types";
 import { sameOsRow } from "../papelariaSelection";
 import {
   clearPapelariaSpSituacoes,
+  loadExibirOs,
+  saveExibirOs,
   loadPapelariaSpSituacoes,
   PAPELARIA_SP_SITUACOES_EXCLUIDAS_PADRAO,
   savePapelariaSpSituacoes,
@@ -32,14 +36,20 @@ function matchesBusca(row: OsSearchRow, termo: string): boolean {
   return alvo.toLocaleLowerCase("pt-BR").includes(termo);
 }
 
-export function buildPapelariaSpFilters(situacoes: string[]): OsSearchFilters {
+// Mesmo critério de normalizar_texto_produto na validação dos jobs.
+function produtoNormalizado(produto?: string | null): string {
+  return (produto ?? "").normalize("NFKD").replace(/\p{M}/gu, "")
+    .replace(/[^a-zA-Z0-9]+/g, " ").trim().toLowerCase();
+}
+
+export function buildPapelariaSpFilters(situacoes: string[], exibirOs = false): OsSearchFilters {
   return {
     ...defaultOsFilters(),
     anos: [],
     situacao: situacoes,
     setor: ["SEFOC"],
     includeFinished: false,
-    includeOs: false,
+    includeOs: exibirOs,
     includeSp: true,
     page: 1,
     limit: 500,
@@ -73,6 +83,8 @@ export function PapelariaSpList({
   const [situacoesSalvas, setSituacoesSalvas] = useState<string[]>(() =>
     loadPapelariaSpSituacoes(),
   );
+  const [exibirOs, setExibirOs] = useState(loadExibirOs);
+  const [draftExibirOs, setDraftExibirOs] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [draftSituacoes, setDraftSituacoes] = useState<string[]>([]);
 
@@ -84,12 +96,28 @@ export function PapelariaSpList({
   );
   const situacoes = usandoPadrao ? situacoesPadrao : situacoesSalvas;
   const filters = useMemo(
-    () => buildPapelariaSpFilters(situacoes),
-    [situacoes],
+    () => buildPapelariaSpFilters(situacoes, exibirOs),
+    [situacoes, exibirOs],
   );
   const searchEnabled = situacoes.length > 0;
   const searchQuery = useOsSearch(filters, searchEnabled);
-  const allRows = searchQuery.data?.data ?? [];
+  const produtosQuery = useQuery({
+    queryKey: ["papelaria", "produtos-ativos"],
+    enabled: exibirOs,
+    queryFn: async () => {
+      const modelos = await fetchPapelariaCorelModelos();
+      return modelos.map((modelo) => produtoNormalizado(modelo.produto)).filter(Boolean);
+    },
+  });
+  const allRows = useMemo(() => {
+    const produtos = new Set(produtosQuery.data);
+    return (searchQuery.data?.data ?? []).filter((row) =>
+      row.nr_os >= 5000 || (exibirOs && produtos.has(produtoNormalizado(row.produto))),
+    );
+  }, [searchQuery.data, exibirOs, produtosQuery.data]);
+  const tipos = exibirOs ? "SPs e OSs" : "SPs";
+  const unidade = exibirOs ? allRows.length === 1 ? "item" : "itens" : "SP(s)";
+  const carregando = (usandoPadrao && situacoesQuery.isLoading) || searchQuery.isLoading || produtosQuery.isLoading;
   const termo = busca.trim().toLocaleLowerCase("pt-BR");
   const rows = termo ? allRows.filter((row) => matchesBusca(row, termo)) : allRows;
   const selectedKey = selected ? `${selected.nr_os}-${selected.ano}` : null;
@@ -123,6 +151,7 @@ export function PapelariaSpList({
 
   const openSettings = () => {
     setDraftSituacoes(situacoes);
+    setDraftExibirOs(exibirOs);
     setSettingsOpen(true);
   };
 
@@ -136,23 +165,26 @@ export function PapelariaSpList({
   }, [settingsOpen]);
 
   const restaurarPadrao = () => {
+    saveExibirOs(false);
+    setExibirOs(false);
     clearPapelariaSpSituacoes();
     setSituacoesSalvas([]);
     setSettingsOpen(false);
   };
 
   const saveSettings = () => {
-    // Nada marcado = volta ao padrão, nunca uma lista vazia sem saída.
-    if (draftSituacoes.length === 0) {
-      restaurarPadrao();
-      return;
+    saveExibirOs(draftExibirOs);
+    setExibirOs(draftExibirOs);
+    if (!draftSituacoes.length) {
+      clearPapelariaSpSituacoes();
+      setSituacoesSalvas([]);
+    } else if (!usandoPadrao || draftSituacoes.length !== situacoes.length ||
+      draftSituacoes.some((s) => !situacoes.includes(s))) {
+      savePapelariaSpSituacoes(draftSituacoes);
+      setSituacoesSalvas(loadPapelariaSpSituacoes());
     }
-    savePapelariaSpSituacoes(draftSituacoes);
-    setSituacoesSalvas(loadPapelariaSpSituacoes());
     setSettingsOpen(false);
   };
-
-  const carregandoSituacoes = usandoPadrao && situacoesQuery.isLoading;
 
   return (
     <section
@@ -160,20 +192,20 @@ export function PapelariaSpList({
         "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-sagra-border bg-white shadow-sm",
         className,
       )}
-      aria-label="Lista de SPs no SEFOC"
+      aria-label={`Lista de ${tipos} no SEFOC`}
       data-testid="papelaria-sp-list"
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-sagra-border bg-slate-50/80 px-3 py-2">
         <div className="min-w-0">
-          <h2 className="text-sm font-bold text-secondary-blue">SPs — SEFOC</h2>
+          <h2 className="text-sm font-bold text-secondary-blue">{tipos} — SEFOC</h2>
           <p className="truncate text-xs text-neutral-500">
-            {carregandoSituacoes || searchQuery.isLoading
+            {carregando
                 ? "Carregando…"
                 : situacoes.length === 0
                   ? "Nenhuma situação disponível"
                 : termo
-                  ? `${rows.length} de ${allRows.length} SP(s)`
-                  : `${allRows.length} SP(s)`}
+                  ? `${rows.length} de ${allRows.length} ${unidade}`
+                  : `${allRows.length} ${unidade}`}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -193,7 +225,7 @@ export function PapelariaSpList({
       {situacoes.length > 0 ? (
         <div className="shrink-0 border-b border-sagra-border px-2 py-1.5">
           <label className="relative block">
-            <span className="sr-only">Buscar SP</span>
+            <span className="sr-only">Buscar {exibirOs ? "SP ou OS" : "SP"}</span>
             <Search
               className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-neutral-400"
               aria-hidden
@@ -210,6 +242,14 @@ export function PapelariaSpList({
         </div>
       ) : null}
 
+      {exibirOs && produtosQuery.isError ? (
+        <p role="alert" className="p-2 text-xs text-sagra-danger">
+          Erro ao carregar produtos de papelaria.{" "}
+          <button type="button" className="underline" onClick={() => void produtosQuery.refetch()}>
+            Tentar novamente
+          </button>
+        </p>
+      ) : null}
       <div
         ref={scrollRef}
         className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto"
@@ -226,18 +266,18 @@ export function PapelariaSpList({
               Tentar novamente
             </button>
           </div>
-        ) : situacoes.length === 0 && !carregandoSituacoes ? (
+        ) : situacoes.length === 0 && !carregando ? (
           <p className="p-4 text-center text-xs text-neutral-500">
             Nenhuma situação disponível para a lista.
           </p>
-        ) : (carregandoSituacoes || searchQuery.isLoading) && rows.length === 0 ? (
+        ) : carregando && rows.length === 0 ? (
           <p className="flex items-center justify-center gap-2 p-6 text-xs text-neutral-500">
             <Loader2 className="size-4 animate-spin" aria-hidden />
-            Carregando SPs…
+            Carregando {tipos}…
           </p>
         ) : searchQuery.isError ? (
           <div className="space-y-2 p-4 text-center text-xs text-sagra-danger">
-            <p>Erro ao carregar a lista de SPs.</p>
+            <p>Erro ao carregar a lista de {tipos}.</p>
             <button
               type="button"
               className="rounded border border-red-300 px-2 py-1 text-red-800 hover:bg-red-50"
@@ -248,14 +288,14 @@ export function PapelariaSpList({
           </div>
         ) : rows.length === 0 ? (
           <p className="p-4 text-center text-xs text-neutral-500">
-            {termo
-              ? "Nenhuma SP corresponde à busca."
-              : "Nenhuma SP no SEFOC com as situações configuradas."}
+            Nenhuma {exibirOs ? "SP ou OS" : "SP"} {termo
+              ? "corresponde à busca."
+              : "no SEFOC com as situações configuradas."}
           </p>
         ) : (
           <div
             role="listbox"
-            aria-label="SPs no SEFOC"
+            aria-label={tipos + " no SEFOC"}
             className="text-[13px] leading-snug"
             onKeyDown={(e) => {
               // ↑/↓ movem o foco entre as SPs; Enter/Espaço abre a SP focada.
@@ -299,7 +339,7 @@ export function PapelariaSpList({
                   >
                     <p className="flex min-w-0 items-baseline gap-2">
                       <span className="shrink-0 font-mono font-semibold tabular-nums text-secondary-blue">
-                        {row.nr_os}/{row.ano}
+                        {exibirOs && (row.nr_os < 5000 ? "OS " : "SP ")}{row.nr_os}/{row.ano}
                       </span>
                       <span className="truncate text-neutral-800" title={row.produto ?? undefined}>
                         {row.produto ?? "—"}
@@ -383,8 +423,20 @@ export function PapelariaSpList({
               testId="papelaria-sp-situacoes-select"
             />
 
-            <div className="mt-4 flex justify-end gap-2">
-              {usandoPadrao ? null : (
+            <label className="mt-3 flex items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                checked={draftExibirOs}
+                onChange={(event) => setDraftExibirOs(event.target.checked)}
+              />
+              Exibir OSs
+            </label>
+            <p className="ml-5 text-xs text-neutral-500">
+              Inclui OSs do SEFOC com produto de papelaria cadastrado e nas situações selecionadas.
+            </p>
+
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              {usandoPadrao && !exibirOs ? null : (
                 <button
                   type="button"
                   className="sagra-btn sagra-btn--outline sagra-btn--sm mr-auto"

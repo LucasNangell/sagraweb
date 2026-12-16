@@ -2,9 +2,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PAPELARIA_SP_SITUACOES_KEY } from "../papelariaSpSituacoesPrefs";
+import { saveExibirOs, PAPELARIA_SP_SITUACOES_KEY } from "../papelariaSpSituacoesPrefs";
 
 import { PapelariaSpList } from "./PapelariaSpList";
+
+const fetchModelos = vi.hoisted(() => vi.fn());
+vi.mock("@/api/papelaria", () => ({ fetchPapelariaCorelModelos: fetchModelos }));
 
 const searchRow = {
   nr_os: 6100,
@@ -60,6 +63,8 @@ function renderList(
 describe("PapelariaSpList", () => {
   beforeEach(() => {
     searchRows = null;
+    saveExibirOs(false);
+    fetchModelos.mockReset();
     localStorage.setItem(
       PAPELARIA_SP_SITUACOES_KEY,
       JSON.stringify(["Em execução"]),
@@ -123,6 +128,49 @@ describe("PapelariaSpList", () => {
     expect(proxima).toHaveFocus();
     fireEvent.keyDown(proxima, { key: "Enter" });
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ nr_os: 6101 }));
+  });
+
+  it("inclui apenas OSs de produtos cadastrados, preserva as SPs e restaura o padrão", async () => {
+    localStorage.removeItem(PAPELARIA_SP_SITUACOES_KEY);
+    const os = { ...searchRow, nr_os: 123, produto: "Cartão Especial" };
+    searchRows = [searchRow, os, { ...os, nr_os: 124, produto: "Cartão Especial Digital" }];
+    fetchModelos.mockResolvedValue([{ produto: " CARTAO especial " }]);
+    const onSelect = vi.fn();
+    const view = renderList(null, { onSelect });
+    const abrir = () => fireEvent.click(screen.getByTestId("papelaria-sp-list-settings"));
+    const checkbox = () => screen.getByRole("checkbox", { name: "Exibir OSs" });
+    abrir();
+    expect(checkbox()).not.toBeChecked();
+    fireEvent.click(checkbox());
+    fireEvent.click(screen.getByText("Cancelar"));
+    expect(fetchModelos).not.toHaveBeenCalled();
+    abrir();
+    expect(checkbox()).not.toBeChecked();
+    fireEvent.click(checkbox());
+    fireEvent.click(screen.getByText("Salvar"));
+    fireEvent.click(await screen.findByText("OS 123/2026"));
+    expect(onSelect).toHaveBeenCalledWith(os);
+    expect(screen.getByText("SP 6100/2026")).toBeInTheDocument();
+    expect(screen.queryByText("OS 124/2026")).toBeNull();
+    expect(localStorage.getItem(PAPELARIA_SP_SITUACOES_KEY)).toBeNull();
+    view.unmount();
+    renderList();
+    expect(await screen.findByText("OS 123/2026")).toBeInTheDocument();
+    abrir();
+    expect(checkbox()).toBeChecked();
+    fireEvent.click(screen.getByText("Restaurar padrão"));
+    expect(screen.queryByText("OS 123/2026")).toBeNull();
+    expect(screen.getByText("6100/2026")).toBeInTheDocument();
+  });
+
+  it("mantém as SPs se falhar a consulta dos produtos", async () => {
+    saveExibirOs(true);
+    fetchModelos.mockRejectedValue(new Error("offline"));
+    searchRows = [searchRow, { ...searchRow, nr_os: 123 }];
+    renderList();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Erro ao carregar produtos");
+    expect(screen.getByText("SP 6100/2026")).toBeInTheDocument();
+    expect(screen.queryByText("OS 123/2026")).toBeNull();
   });
 
   it("Esc fecha o diálogo de situações sem salvar", () => {

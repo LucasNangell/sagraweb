@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 from database import db
 from services.papelaria_jobs_service import STATUS_COMPLETED, list_jobs_for_os
+from services.papelaria_proof_integrity import is_papelaria
 from services.proof_files_service import resolve_proof_pdf_for_token_row
 
 
@@ -49,10 +50,10 @@ def resolve_papelaria_proof_context(
     """
     Identifica prova de Papelaria para mockup 3D no portal.
 
-    Regra: OS >= 5000 (faixa Papelaria) e PDF de prova disponível.
+    Regra: SP ou OS com produto de papelaria e PDF de prova disponível.
     Metadados do mockup vêm do job concluído mais recente, quando existir.
     """
-    if os_id < 5000:
+    if not is_papelaria(ano, os_id):
         return None
 
     pdf_path, _display = resolve_proof_pdf_for_token_row(proof_row, ano, os_id)
@@ -321,7 +322,7 @@ def load_cliente_alteracoes_ciclo(ano: int, os_id: int) -> list[dict[str, Any]]:
     para o mais novo. O trabalho só termina quando uma prova é aprovada: até
     lá, as alterações de todas as rodadas valem juntas.
     """
-    if os_id < 5000:
+    if not is_papelaria(ano, os_id):
         return []
     rows = db.execute_query(
         """

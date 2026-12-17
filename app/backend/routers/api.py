@@ -71,6 +71,7 @@ from routers import (
     prova_web_routes,
     pdf_compare_routes,
     analise_lab_routes,
+    analise_worker_routes,
     orcamento_routes,
     sync_andamentos_status_routes,
     sync_eventos_routes,
@@ -1064,6 +1065,7 @@ app.include_router(network_files_routes.router, prefix="/api")
 app.include_router(prova_web_routes.router, prefix="/api")
 app.include_router(pdf_compare_routes.router, prefix="/api")
 app.include_router(analise_lab_routes.router, prefix="/api")
+app.include_router(analise_worker_routes.router, prefix="/api")
 app.include_router(realtime.router)
 app.include_router(requisicao_routes.router, prefix="/api")
 app.include_router(impressos_routes.router, prefix="/api")

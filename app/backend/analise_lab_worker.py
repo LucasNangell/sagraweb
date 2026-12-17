@@ -5,13 +5,13 @@ import argparse
 import hashlib
 import json
 import logging
-import re
 import time
 from pathlib import Path
 
 from config_manager import config_manager
 from database import db
 from services import analise_lab_queue as queue
+from services import analise_lab_fleet as fleet
 from services.analise_lab_archive import _within, archive_root, capacity, capacity_transition, os_path
 from services.analise_lab_preprocess import classify_movement, list_original_pdfs, prepare_catalog
 
@@ -89,7 +89,7 @@ def _selected_event(cursor, ano, os_id):
 
 
 def _sources(ano, os_id, synthetic_root, revision):
-    from services.portal_pt_uploads import number_original_folders, registered_revisions
+    from services.portal_pt_uploads import registered_revisions
 
     if synthetic_root is not None:
         folder = os_path(synthetic_root, ano, os_id)
@@ -102,16 +102,7 @@ def _sources(ano, os_id, synthetic_root, revision):
             raise FileNotFoundError("Pasta de originais ausente.")
         folder = Path(source)
         registered = registered_revisions(os_id, ano)
-    names = sorted(
-        child.name for child in folder.iterdir()
-        if child.name.lower().startswith(("original", "orignal"))
-        and _within(folder, child.name).is_dir()
-    )
-    for name in names:
-        explicit = re.fullmatch(r"(?:original|orignal)\s+v?\s*(\d+)", name.casefold())
-        if explicit:
-            registered.setdefault(name.casefold(), int(explicit[1]))
-    versions = number_original_folders(names, registered)
+    versions = fleet.original_versions(folder, registered)
     selected = revision if revision is not None else max(versions, default=0)
     if selected not in versions:
         raise FileNotFoundError("A revisão indicada ainda não tem pasta Original.")
@@ -169,8 +160,14 @@ def _cleanup(cursor, root, ano, os_id, code, *, apply):
     return {"removedBytes": removed, "catalogedFiles": len(paths), "trigger": code}
 
 
-def _run_os(cursor, root, ano, os_id, synthetic_root, stable, *, cleanup, reserve):
+def _run_os(cursor, root, ano, os_id, synthetic_root, stable, *, cleanup, reserve, demand=None):
     selected = _selected_event(cursor, ano, os_id)
+    if fleet.enabled() and not demand and selected and selected[1].kind == "cleanup":
+        fleet.retire(cursor, ano, os_id)
+    if demand:
+        from services.analise_lab_preprocess import LabEvent
+        selected = (selected[0] if selected and selected[1].kind == "prepare" else "manual-0",
+                    LabEvent("prepare", demand["Revisao"]))
     if not selected:
         stable.pop((ano, os_id), None)
         return
@@ -187,6 +184,10 @@ def _run_os(cursor, root, ano, os_id, synthetic_root, stable, *, cleanup, reserv
         inventory_id = hashlib.sha256(serialized.encode()).hexdigest()[:20]
         code = f"{inventory_id}-{movement_code}"
         snapshot = (code, original, inventory)
+    if fleet.enabled() and event.kind == "prepare":
+        _coordinate(cursor, root, ano, os_id, stable, reserve, original, revision, inventory, code,
+                    None if demand else movement_code)
+        return
     queue.enqueue(cursor, ano, os_id, code, event.kind, event.version)
     if event.kind == "cleanup" and not cleanup:
         if stable.get((ano, os_id)) != code:
@@ -229,6 +230,58 @@ def _run_os(cursor, root, ano, os_id, synthetic_root, stable, *, cleanup, reserv
     except (ValueError, OSError, RuntimeError) as exc:
         logger.warning("OS %s/%s evento %s: %s", os_id, ano, code, exc)
         queue.finish(cursor, ano, os_id, code, token, catalog=None, error=type(exc).__name__, terminal=isinstance(exc, ValueError))
+
+
+def _coordinate(c, root, year, order, stable, reserve, original, revision, inventory, code, movement):
+    key = (year, order, revision)
+    c.execute("SELECT * FROM tabLabDemanda WHERE Ano=%s AND Os=%s AND Revisao=%s", key)
+    control = c.fetchone() or {}
+    generation = control.get("Geracao", 0)
+    code = f"fleet{generation}-{code}"
+    if stable.get(("ready", key)) == code and not control.get("Prioridade"):
+        stable[("next", year, order)] = time.monotonic() + 30
+        return
+    if stable.get(key) != code:
+        stable[key] = code
+        stable[("since", key)] = time.monotonic()
+        return
+    if time.monotonic() - stable[("since", key)] < 4:
+        return
+    if not inventory:
+        return
+    fleet.retire(c, year, order, code, revision, bool(movement))
+    queue.enqueue(c, year, order, code, "prepare", revision)
+    ident = (year, order, code)
+    c.execute("SELECT Estado FROM tabAnaliseLabPreparacao WHERE Ano=%s AND Os=%s AND Evento=%s", ident)
+    state = c.fetchone()["Estado"]
+    if state == "ready":
+        stable[("ready", key)] = code
+        if control.get("Prioridade"):
+            c.execute("UPDATE tabLabDemanda SET Prioridade=0 WHERE Ano=%s AND Os=%s AND Revisao=%s AND Geracao=%s",
+                      (*key, generation))
+        return
+    if state == "closed":
+        if control.get("Prioridade"):
+            fleet.request_revision(c, year, order, revision, True)
+        return
+    if state == "running":
+        c.execute("""UPDATE tabAnaliseLabPreparacao SET Estado='pending',Reserva=NULL
+            WHERE Ano=%s AND Os=%s AND Evento=%s AND Estado='running' AND Proxima<=NOW(6)""", ident)
+    if state != "pending" or capacity(root).level(reserve) == 3:
+        return
+    try:
+        catalog = fleet.schedule(c, root, year, order, code, original, inventory, revision,
+                                 control.get("Prioridade") or (3 if revision > 1 else 2), generation)
+    except ValueError:
+        c.execute("""UPDATE tabAnaliseLabPreparacao SET Estado='error',Erro=%s
+            WHERE Ano=%s AND Os=%s AND Evento=%s""", ("Falha na preparação distribuída.", *ident))
+        return
+    if catalog and list_original_pdfs(original) == inventory:
+        if movement and (_selected_event(c, year, order) or (None,))[0] != movement:
+            return
+        token = queue.reserve(c, *ident)
+        if token:
+            queue.finish(c, *ident, token, catalog=catalog)
 
 
 def main() -> None:
@@ -276,8 +329,14 @@ def main() -> None:
             raise SystemExit("Já existe um worker da Análise Lab neste ambiente.")
         try:
             queue.ensure_queue_schema(cursor)
+            if fleet.enabled():
+                import os
+                if not os.getenv("SAGRA_LAB_SOURCE_ROOT"):
+                    parser.error("Defina SAGRA_LAB_SOURCE_ROOT com a raiz de leitura dos originais.")
+                fleet.migrate(cursor)
             next_capacity = 0.0
             next_discovery = 0.0
+            next_cleanup = 0.0
             discovered = []
             while True:
                 if not args.observar and time.monotonic() >= next_capacity:
@@ -293,8 +352,31 @@ def main() -> None:
                 if args.descobrir and time.monotonic() >= next_discovery:
                     discovered = queue.discover_orders(cursor)
                     next_discovery = time.monotonic() + 20
+                if fleet.enabled() and not args.observar:
+                    fleet.expire(cursor)
+                    if time.monotonic() >= next_cleanup:
+                        try:
+                            fleet.clean_incoming(cursor, root)
+                        except (OSError, ValueError):
+                            logger.exception("Falha ao verificar as transferências antigas")
+                        next_cleanup = time.monotonic() + 3600
+                    cursor.execute("SELECT * FROM tabLabDemanda WHERE Prioridade>0 ORDER BY Prioridade DESC")
+                    for demand in cursor.fetchall():
+                        pair = demand["Ano"], demand["Os"]
+                        if not args.descobrir and pair not in selected:
+                            continue
+                        try:
+                            _run_os(cursor, root, *pair, args.originais_sinteticos, stable,
+                                    cleanup=False, reserve=reserve, demand=demand)
+                        except (ValueError, OSError):
+                            logger.exception("Falha na demanda da OS %s", pair)
                 for ano, os_id in dict.fromkeys([*selected, *discovered]):
                     try:
+                        if fleet.enabled() and not args.observar:
+                            throttle = ("next", ano, os_id)
+                            if stable.get(throttle, 0) > time.monotonic():
+                                continue
+                            stable[throttle] = time.monotonic() + 5
                         if args.observar:
                             event = _selected_event(cursor, ano, os_id)
                             if stable.get((ano, os_id)) != event:

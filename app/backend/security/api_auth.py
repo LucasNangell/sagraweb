@@ -426,6 +426,10 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
             )
             return _forbidden("Notificação não autorizada.")
 
+        # A rota valida a chave individual e a reserva dentro da transação.
+        if api_path == "/api/analise-worker/exchange" and method == "POST":
+            return await call_next(request)
+
         # Worker Papelaria Corel — secret dedicado (sem sessão humana)
         from security.papelaria_worker_auth import (
             is_papelaria_worker_authorized,

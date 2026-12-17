@@ -12,7 +12,7 @@ vi.mock("@/api/analise", async (original) => ({
 vi.mock("@/api/analiseLab", async (original) => ({
   ...await original<typeof import("@/api/analiseLab")>(),
   fetchAnaliseLabInfo: vi.fn(), fetchAnaliseLabPreparation: vi.fn(), fetchAnaliseLabManifest: vi.fn(),
-  saveAnaliseLab: vi.fn(), fetchAnaliseLabBiblioteca: vi.fn(async () => ({ problemas: [] })),
+  saveAnaliseLab: vi.fn(), fetchLabQueue: vi.fn(), fetchAnaliseLabBiblioteca: vi.fn(async () => ({ problemas: [] })),
 }));
 
 afterEach(() => {
@@ -62,6 +62,10 @@ it.each([false, true])("abre a última montagem e sinaliza os PDFs afetados (ses
     };
     return { ok: true, session: info.session, needsClientRender: false };
   });
+  if (existing) {
+    vi.mocked(api.saveAnaliseLab).mockResolvedValueOnce({ ok: true, session: info.session!, queued: [1, 2] });
+    vi.mocked(api.fetchLabQueue).mockResolvedValue({ online: 2, total: 33, done: 33, ready: true, failed: false });
+  }
   vi.mocked(api.fetchAnaliseLabManifest).mockImplementation(async () => ({
     session: info.session!, mode: "capa_miolo", pageCount: 2, pages: [files[0]!, miolo].map((f, i) => ({
       page: i + 1, sourcePage: 1, widthPt: 300, heightPt: 500, width: 300, height: 500,
@@ -76,7 +80,8 @@ it.each([false, true])("abre a última montagem e sinaliza os PDFs afetados (ses
   expect(screen.getByText("Miolo v2")).toBeVisible();
   expect(screen.getAllByText("JÁ ANALISADO")).toHaveLength(1);
   expect(screen.getByText("Novo arquivo detectado, requer nova análise.")).toBeVisible();
-  expect(api.saveAnaliseLab).toHaveBeenCalledTimes(1);
+  expect(api.saveAnaliseLab).toHaveBeenCalledTimes(existing ? 2 : 1);
+  expect(api.fetchLabQueue).toHaveBeenCalledTimes(existing ? 1 : 0);
   expect(screen.queryByText("Gerar visualização")).toBeNull();
   view.unmount();
   client.clear();

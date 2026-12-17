@@ -241,11 +241,18 @@ export async function fetchAnaliseLabFiles(
   return apiFetch(`/os/${ano}/${osId}/analise-lab/files?${q.toString()}`);
 }
 
+export function fetchLabQueue(ano: number, osId: number, revisions: number[]) {
+  return apiFetch<{ done: number; total: number; online: number; ready: boolean; failed: boolean }>(
+    `/os/${ano}/${osId}/analise-lab/fila?revisoes=${revisions.join(",")}`,
+  );
+}
+
 export async function saveAnaliseLab(
   ano: number,
   osId: number,
   payload: SaveAnaliseLabPayload,
 ): Promise<{
+  queued?: number[];
   ok: boolean;
   session: AnaliseLabSession;
   renderStatus?: AnaliseLabRenderStatus;

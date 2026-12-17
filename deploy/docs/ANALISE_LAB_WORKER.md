@@ -1,5 +1,7 @@
 # Serviço de preparação da Análise Lab
 
+Para distribuir o processamento entre computadores Windows, siga o [guia da frota e da instalação manual](../../worker/analise_worker/README.md). Com `SAGRA_LAB_DISTRIBUTED=1`, este processo coordena a fila e publica as imagens que as estações geram. A opção vem desligada por padrão.
+
 O serviço gera mestras, prévias e miniaturas antes da abertura da página. Em DEV grava em `D:\Archive\AnaliseLab`. O perfil de produção usa um disco fixo local em `S:\Archive\AnaliseLab`. Os dois ambientes têm a mesma estrutura por ano e OS.
 
 ## Piloto DEV

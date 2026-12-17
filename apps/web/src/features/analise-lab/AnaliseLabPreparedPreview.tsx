@@ -14,7 +14,7 @@ export function AnaliseLabPreparedPreview({ ano, osId, onActivate }: { ano: numb
   });
   const newest = preparation.data?.revisoes[0];
   if (!newest) return null;
-  const catalog = newest.Estado === "ready" ? newest.Catalogo : null;
+  const catalog = newest.Estado === "ready" || newest.Estado === "pending" ? newest.Catalogo : null;
   if (!catalog) {
     return <p role="status" className="rounded border p-2 text-sm">
       {newest.Estado === "error" ? "A preparação automática encontrou um PDF incompatível." : "Preparando as imagens dos originais."}
@@ -26,7 +26,7 @@ export function AnaliseLabPreparedPreview({ ano, osId, onActivate }: { ano: numb
   return (
     <section aria-label="Prévia preparada" className="grid min-w-0 gap-2 rounded border p-2">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-semibold">Prévia pronta · v{catalog.revision}</span>
+        <span className="text-sm font-semibold">{newest.Estado === "ready" ? "Prévia pronta" : "Prévia parcial"} · v{catalog.revision}</span>
         {catalog.files.length > 1 ? (
           <select aria-label="Arquivo da prévia" value={source.path} onChange={(event) => setSelection({ key: event.target.value, page: 1 })}>
             {catalog.files.map((file) => <option key={file.path} value={file.path}>{file.path}</option>)}
@@ -35,7 +35,7 @@ export function AnaliseLabPreparedPreview({ ano, osId, onActivate }: { ano: numb
         <button type="button" className="sagra-btn" disabled={page <= 1} onClick={() => setSelection({ key: source.path, page: page - 1 })}>Anterior</button>
         <span className="text-sm">{page} de {source.pages.length}</span>
         <button type="button" className="sagra-btn" disabled={page >= source.pages.length} onClick={() => setSelection({ key: source.path, page: page + 1 })}>Próxima</button>
-        {onActivate && catalog.files.length === 1 ? (
+        {onActivate && newest.Estado === "ready" && catalog.files.length === 1 ? (
           <button type="button" disabled={activating} className="sagra-btn sagra-btn--primary" onClick={async () => {
             setActivating(true);
             setError(null);

@@ -43,6 +43,8 @@ def classify_movement(row: dict) -> LabEvent | None:
     if sector != "sefoc":
         return None
     revision = _REVISION.search(note)
+    if situation == "recebido" and (not note or "analisar" in note or "arquivo" in note):
+        return LabEvent("prepare", int(revision[1]) if revision else None)
     if situation == "saida p/" or (situation == "em execucao" and (
         revision or re.search(r"\banalisar\s+(?:novos?\s+)?arquivos?\b", note)
     )):

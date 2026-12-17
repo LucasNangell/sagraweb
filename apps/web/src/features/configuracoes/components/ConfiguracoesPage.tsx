@@ -36,6 +36,7 @@ import { PapelariaFontesSection } from "./PapelariaFontesSection";
 import { PapelariaRedesSection } from "./PapelariaRedesSection";
 import { PapelariaVariaveisSection } from "./PapelariaVariaveisSection";
 import { PapelariaWorkerQueueSection } from "./PapelariaWorkerQueueSection";
+import { AnaliseWorkers } from "./AnaliseWorkers";
 import { PreAnaliseChecksSection } from "./PreAnaliseChecksSection";
 import { SetorPainelDefaultsPanel } from "./SetorPainelDefaultsSection";
 import { SincronizacaoSettingsSection } from "./SincronizacaoSettingsSection";
@@ -179,7 +180,7 @@ export function ConfiguracoesPage({ initialTab }: { initialTab?: string } = {}) 
   const mountedTabs = allowedTabs.filter((tab) => tab === activeTab || openedTabs.includes(tab));
   const activeMeta = activeTab ? TAB_META[activeTab] : null;
   const panels: Record<ConfigTab, ReactNode> = {
-    analise: <PreAnaliseChecksSection />,
+    analise: <><PreAnaliseChecksSection /><AnaliseWorkers /></>,
     email: <EmailTemplatesSection />,
     gerencia: <GerenciaSettingsSection />,
     cotas_graf: <CotasGrafSettingsSection />,

@@ -356,6 +356,9 @@ _runtime = _LabJobRuntime()
 
 
 def enqueue_analise_lab_render(ano: int, os_id: int) -> bool:
+    from services.analise_lab_fleet import enabled
+    if enabled():
+        return False
     session = lab.get_session(ano, os_id)
     if not session:
         raise ValueError("Sessão do Análise Lab não encontrada.")
@@ -386,6 +389,9 @@ def cancel_analise_lab_render(ano: int, os_id: int) -> None:
 
 
 def recover_analise_lab_render_jobs() -> dict[str, Any]:
+    from services.analise_lab_fleet import enabled
+    if enabled():
+        return {"resetRunning": 0, "enqueued": 0}
     from resilience.heavy_jobs import inprocess_heavy_jobs
 
     start_runtime = inprocess_heavy_jobs()

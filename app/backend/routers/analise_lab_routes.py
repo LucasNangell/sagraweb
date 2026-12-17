@@ -28,6 +28,7 @@ from services.analise_lab_job_service import (
     write_dirty_pages,
 )
 from services.prova_web_crop_service import build_pdf_crop_meta
+from services import analise_lab_fleet as fleet
 from services.prova_web_render_service import (
     LAB_PASTA_RENDER,
     delete_web_render_dir,
@@ -311,6 +312,17 @@ def list_prepared_analise_lab(ano: int, os_id: int, request: Request):
     return {"revisoes": read_catalog(ano, os_id)}
 
 
+@router.get("/os/{ano}/{os_id}/analise-lab/fila")
+def fleet_progress(ano: int, os_id: int, request: Request, revisoes: str):
+    _require_analise(request)
+    if not fleet.enabled():
+        raise HTTPException(409, "Fila distribuída desativada.")
+    numbers = revisoes.split(",")
+    if len(numbers) > 120 or any(not n.isdecimal() or len(n) > 9 for n in numbers):
+        raise HTTPException(422, "Revisões inválidas.")
+    return fleet.progress(lab.db, ano, os_id, {int(n) for n in numbers})
+
+
 @router.post("/os/{ano}/{os_id}/analise-lab/preparacao/ativar")
 def activate_prepared_analise_lab(ano: int, os_id: int, body: AnaliseLabActivatePrepared, request: Request):
     _require_analise(request)
@@ -360,7 +372,7 @@ def read_prepared_analise_lab_page(
         raise HTTPException(status_code=404, detail="Página preparada não encontrada.")
     exposed = any(
         source["key"] == key and any(item["page"] == page for item in source["pages"])
-        for row in read_catalog(ano, os_id) if row["Estado"] == "ready"
+        for row in read_catalog(ano, os_id) if row["Estado"] in ("ready", "pending")
         for source in (row["Catalogo"] or {}).get("files", [])
     )
     if not exposed:
@@ -549,7 +561,17 @@ def save_analise_lab(ano: int, os_id: int, body: AnaliseLabSave, request: Reques
     from services.analise_lab_queue import read_catalog
     from services.analise_lab_visual_crop import assemble_prepared_catalog, select_prepared_sources
 
-    selection = select_prepared_sources(read_catalog(ano, os_id), body.versao_label, fontes)
+    rows = read_catalog(ano, os_id)
+    if fleet.enabled():
+        seen = set()
+        latest = []
+        for row in rows:
+            revision = row.get("Versao") or (row.get("Catalogo") or {}).get("revision")
+            if revision not in seen:
+                latest.append(row)
+                seen.add(revision)
+        rows = latest
+    selection = select_prepared_sources(rows, body.versao_label, fontes)
     if selection:
         prepared, events = selection
         candidate = {**crop_json, "visualCrop": True, "preparedEvent": events[0]}
@@ -571,6 +593,19 @@ def save_analise_lab(ano: int, os_id: int, body: AnaliseLabSave, request: Reques
     folder = _require_os_folder(ano, os_id)
     for fonte in fontes:
         _validated(fonte["path"], fonte["componente"].lower())
+    if fleet.enabled():
+        from pathlib import Path
+        from services.portal_pt_uploads import registered_revisions
+
+        versions = fleet.original_versions(Path(folder), registered_revisions(os_id, ano))
+        targets = {f["path"].replace(chr(92), "/").split("/")[0] for f in fontes}
+        revisions = [v for v, n in versions.items() if n in targets]
+        if len(revisions) != len(targets):
+            raise HTTPException(422, "Não foi possível identificar a pasta Original.")
+        with lab.db.cursor() as c:
+            for revision in revisions:
+                fleet.request_revision(c, ano, os_id, revision)
+        return {"ok": True, "queued": revisions}
     if existing:
         cancel_analise_lab_render(ano, os_id)
         try:
@@ -1117,6 +1152,8 @@ def commit_analise_lab_render(
 @router.post("/os/{ano}/{os_id}/analise-lab/render/fallback")
 def fallback_analise_lab_render(ano: int, os_id: int, request: Request):
     _require_analise(request)
+    if fleet.enabled():
+        raise HTTPException(409, "Selecione as fontes para preparar na fila distribuída.")
     session = lab.get_session(ano, os_id)
     if not session:
         raise HTTPException(status_code=404, detail="Sessão do laboratório não encontrada.")
@@ -1276,6 +1313,8 @@ def _require_ready_manifest(ano: int, os_id: int, session: dict[str, Any]) -> di
     cached = lab_src.load_ready_lab_manifest(folder, pasta)
     if cached and not cached.get("partial"):
         return _enrich_lab_manifest(ano, os_id, session, cached)
+    if fleet.enabled():
+        raise HTTPException(409, "Selecione os arquivos para gerar as páginas na fila de análise.")
     lab.mark_render_pending(ano, os_id)
     enqueue_analise_lab_render(ano, os_id)
     raise HTTPException(

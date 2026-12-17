@@ -36,6 +36,7 @@ import {
   fetchAnaliseLabInfo,
   fetchAnaliseLabManifest,
   fetchAnaliseLabPreparation,
+  fetchLabQueue,
   reorderAnaliseLabItems,
   reprocessAnaliseLab,
   replicateAnaliseLabItems,
@@ -153,6 +154,12 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   const [actionBusy, setActionBusy] = useState(false);
   const [markSaveState, setMarkSaveState] = useState<MarkSaveState>("idle");
   const [actionError, setActionError] = useState<string | null>(null);
+  const [queueLabel, setQueueLabel] = useState("");
+  const requestId = useRef(0);
+  useEffect(() => {
+    setQueueLabel("");
+    return () => { requestId.current++; };
+  }, [ano, osId]);
   const [tab, setTab] = useState<LabTab>("inspecao");
   const [coverOpen, setCoverOpen] = useState(false);
   const [dismissedCover, setDismissedCover] = useState("");
@@ -371,7 +378,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
   }, [ano, osId, viewPrefs]);
 
   useEffect(() => {
-    if (!optimisticGenerating) return;
+    if (!optimisticGenerating || queueLabel) return;
     if (
       renderStatus === "ready" ||
       renderStatus === "error" ||
@@ -379,7 +386,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     ) {
       setOptimisticGenerating(false);
     }
-  }, [optimisticGenerating, renderStatus]);
+  }, [optimisticGenerating, renderStatus, queueLabel]);
 
   useEffect(() => {
     if (renderStatus === "ready") {
@@ -574,7 +581,25 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
     setActionBusy(true);
     setActionError(null);
     try {
-      const res = await saveAnaliseLab(ano, osId, payload);
+      const id = ++requestId.current;
+      let res = await saveAnaliseLab(ano, osId, payload);
+      while (res.queued && requestId.current === id) {
+        const { done, total, online, ready, failed } = await fetchLabQueue(ano, osId, res.queued);
+        if (requestId.current !== id) return;
+        if (failed) throw new Error("Preparação interrompida. Consulte a fila de análise.");
+        if (ready) {
+          res = await saveAnaliseLab(ano, osId, payload);
+          if (res.queued) throw new Error("A revisão mudou. Confira os arquivos da montagem.");
+          break;
+        }
+        setPickerOpen(false);
+        setOptimisticGenerating(true);
+        setQueueLabel(!online ? "Aguardando uma máquina disponível…" :
+          total ? `Preparando páginas · ${done} de ${total} publicadas` : "Verificando arquivos na fila de análise…");
+        await new Promise((resolve) => window.setTimeout(resolve, 5000));
+        if (requestId.current !== id) return;
+      }
+      if (id !== requestId.current) return;
       queryClient.setQueryData(["analise-lab-info", ano, osId], (prev: typeof info) => {
         if (!prev) return prev;
         return {
@@ -600,6 +625,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
         err instanceof Error ? err.message : "Erro ao iniciar o laboratório.",
       );
     } finally {
+      setQueueLabel("");
       setActionBusy(false);
     }
   };
@@ -1996,9 +2022,12 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
                 <Loader2 className="size-8 animate-spin text-primary-green" aria-hidden />
                 <p className="text-sm text-neutral-600">
                   {optimisticGenerating && !isInFlight(renderStatus)
-                    ? "Iniciando a geração do laboratório…"
+                    ? queueLabel || "Iniciando a geração do laboratório…"
                     : "Gerando páginas em segundo plano…"}
                 </p>
+                {queueLabel && preparedQuery.data?.revisoes[0]?.Catalogo && (
+                  <AnaliseLabPreparedPreview ano={ano} osId={osId} />
+                )}
                 {progressLabel ? (
                   <p className="text-xs font-medium text-neutral-700">
                     {progressLabel}
@@ -2009,7 +2038,7 @@ export function AnaliseLabPage({ ano, osId }: AnaliseLabPageProps) {
 
             {renderInFlight && pages.length > 0 ? (
               <p className="shrink-0 border-b border-sky-200 bg-sky-50 px-4 py-2 text-center text-sm text-sky-950">
-                Gerando páginas
+                {queueLabel || "Gerando páginas"}
                 {progressLabel ? ` — ${progressLabel}` : "…"}
                 {" · "}
                 {pages.length} já disponível

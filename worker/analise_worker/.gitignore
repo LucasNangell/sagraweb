@@ -1,0 +1,6 @@
+build/
+dist/
+*.spec
+version.txt
+__pycache__/
+config.json

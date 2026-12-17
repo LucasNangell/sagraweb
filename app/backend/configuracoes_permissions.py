@@ -26,6 +26,7 @@ def configuration_api_tabs(path: str, method: str = "GET") -> tuple[str, ...]:
     path = normalize_path(path)
     prefixes = (
         ("/api/admin/system/pre-analise-checks", "analise"),
+        ("/api/admin/system/analise-workers", "analise"),
         ("/api/admin/system/email-", "email"),
         ("/api/admin/system/gerencia-settings", "gerencia"),
         ("/api/admin/system/cotas-graf", "cotas_graf"),

@@ -10,6 +10,7 @@ import fitz
 from pymupdf import mupdf
 
 from services import papelaria_jdf_service as jdf
+from services.papelaria_pdf_preto_k import normalizar_arquivo
 from services.papelaria_repeticao_service import apagar_moldura_da_pagina
 
 _TOLERANCIA_PT = 0.02
@@ -168,6 +169,7 @@ def gerar_pdf_imposicao(
                 destino = fitz.Rect(0, altura - origem.area.height, origem.area.width, altura)
                 _posicionar(pagina, marcas, indice, origem, origem.area, destino, 0, 0)
         saida.save(output_path, deflate=True, garbage=3)
+    normalizar_arquivo(output_path)  # preto/cinza só em K
     with fitz.open(output_path) as pdf:
         if pdf.is_repaired or len(pdf) != len(faces):
             raise ValueError("O PDF de imposição gerado está incompleto.")

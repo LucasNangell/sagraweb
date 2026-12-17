@@ -25,6 +25,7 @@ from typing import Any, Optional
 
 from config_manager import PROJECT_ROOT
 from database import db
+from services.papelaria_pdf_preto_k import normalizar_preto_k
 
 logger = logging.getLogger(__name__)
 
@@ -320,7 +321,7 @@ def salvar_logo(chave: str, filename: str, content: bytes, estilo: Optional[str]
                 with pdf:
                     um = fitz.open()
                     um.insert_pdf(pdf, from_page=0, to_page=0)
-                    dados = um.tobytes(garbage=4, deflate=True)
+                    dados = normalizar_preto_k(um.tobytes(garbage=4, deflate=True))
                     um.close()
             sufixo = ".pdf"
         else:

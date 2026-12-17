@@ -16,6 +16,8 @@ import logging
 import os
 from typing import Any, Optional
 
+from services.papelaria_pdf_preto_k import normalizar_arquivo
+
 logger = logging.getLogger(__name__)
 
 WORKER_ID_SERVIDOR = "servidor-imposicao-pdf"
@@ -233,6 +235,7 @@ def gerar_pre_impresso_de_pdf(origem: str, destino: str) -> list[str]:
             os.makedirs(os.path.dirname(destino) or ".", exist_ok=True)
             tmp = destino + ".tmp"
             doc.save(tmp, garbage=3, deflate=True)
+            normalizar_arquivo(tmp)
             os.replace(tmp, destino)
         finally:
             doc.close()
@@ -282,6 +285,7 @@ def montar_pdf_combinado(dados: dict[str, Any], gang_path: str) -> str:
         os.makedirs(os.path.dirname(gang_path) or ".", exist_ok=True)
         tmp = gang_path + ".tmp"
         out.save(tmp)
+        normalizar_arquivo(tmp)
         os.replace(tmp, gang_path)
     finally:
         out.close()

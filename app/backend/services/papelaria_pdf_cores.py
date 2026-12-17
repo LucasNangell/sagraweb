@@ -5,13 +5,17 @@ from typing import Any
 
 from pymupdf import mupdf
 
+from services.papelaria_pdf_preto_k import k_de_cmyk, k_de_rgb
+
 PRETO_K = "0 0 0 1 k"
 
 
 def operador_cor(valores: tuple[float, ...], *, traco: bool = False) -> str:
-    """Emite cinza como K e conserva os componentes de cores cromáticas."""
-    if len(valores) == 1 or (len(valores) == 3 and max(valores) - min(valores) < 0.000001):
+    """Emite preto/cinza (gray, RGB ou CMYK neutro) só em K e conserva as cores cromáticas."""
+    if len(valores) == 1:
         valores = (0, 0, 0, 1 - valores[0])
+    elif (k := k_de_rgb(*valores) if len(valores) == 3 else k_de_cmyk(*valores) if len(valores) == 4 else None) is not None:
+        valores = (0, 0, 0, k)
     operador = ("K" if traco else "k") if len(valores) == 4 else ("RG" if traco else "rg")
     partes = [f"{max(0., min(1., v)):.6f}".rstrip("0").rstrip(".") for v in valores]
     return " ".join(partes) + " " + operador

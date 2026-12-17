@@ -33,6 +33,7 @@ from services.papelaria_pdf_cores import (
     normalizar_cor_texto,
     operador_cor,
 )
+from services.papelaria_pdf_preto_k import normalizar_preto_k
 
 logger = logging.getLogger(__name__)
 
@@ -723,6 +724,7 @@ def salvar_pdf_modelo(modelo_id: int, *, filename: str, content: bytes) -> dict[
         raise ProvaPdfError("PDF maior que 30 MB.")
     if not (filename or "").lower().endswith(".pdf") or not content.startswith(b"%PDF"):
         raise ProvaPdfError("Envie um arquivo PDF.")
+    content = normalizar_preto_k(content)  # preto/cinza do modelo só em K
     analise = analisar_pdf(content)
     if not analise["textos"]:
         raise ProvaPdfError(
@@ -2424,6 +2426,17 @@ def previa_repeticao(ano: int, nro: int, dados: dict[str, Any], dpi: Optional[in
 
 
 def renderizar_pdf_final(
+    modelo_id: int,
+    dados_brutos: dict[str, Any],
+    modelo: dict[str, Any],
+    avisos: Optional[list[str]] = None,
+) -> tuple[bytes, int]:
+    """PDF final da prova com preto e cinza só no canal K (ver `_renderizar_pdf_final`)."""
+    conteudo, n = _renderizar_pdf_final(modelo_id, dados_brutos, modelo, avisos)
+    return normalizar_preto_k(conteudo), n
+
+
+def _renderizar_pdf_final(
     modelo_id: int,
     dados_brutos: dict[str, Any],
     modelo: dict[str, Any],

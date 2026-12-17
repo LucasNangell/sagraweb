@@ -16,6 +16,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Optional
 
+from services.papelaria_pdf_preto_k import normalizar_preto_k
+
 #: Limite do upload (PDFs de marcas costumam ter poucos MB).
 MAX_BYTES = 60 * 1024 * 1024
 _SUBDIR = "papelaria_imposicao_marcas"
@@ -73,7 +75,7 @@ def _gravar(conteudo: bytes, nome_original: str) -> dict[str, Any]:
     destino = storage_dir() / nome
     if not destino.is_file():
         tmp = destino.with_suffix(".tmp")
-        tmp.write_bytes(conteudo)
+        tmp.write_bytes(normalizar_preto_k(conteudo))
         os.replace(tmp, destino)
     info = _info_pdf(str(destino))
     if not info.get("existe") or int(info.get("paginas") or 0) < 1:

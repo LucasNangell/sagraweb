@@ -8,6 +8,8 @@ from typing import Any
 from urllib.parse import quote
 from xml.sax.saxutils import escape
 
+from services.papelaria_pdf_preto_k import k_de_rgb, normalizar_arquivo
+
 MM_TO_PT = 72.0 / 25.4
 
 DEFAULT_JDF_IMPORT_ROOT = r"\\apogee\JDFImportRoot\Papelaria"
@@ -778,6 +780,7 @@ def bake_page_rotations_into_pdf(
     finally:
         out.close()
         src.close()
+    normalizar_arquivo(dest)
     if not os.path.isfile(dest):
         raise RuntimeError(f"PDF rotacionado não persistiu: {dest}")
     return dest
@@ -1048,6 +1051,9 @@ def prepare_marcas_pdf_with_ops(
                 rect = item["rect"]
                 fontsize = item["fontsize"]
                 rgb = _pdf_color_to_rgb(item["color"])
+                # Preto/cinza do texto vai só em K (CMYK 0 0 0 K), nunca em RGB.
+                if (k_neutro := k_de_rgb(*rgb)) is not None:
+                    rgb = (0.0, 0.0, 0.0, k_neutro)
                 dx, dy = item["dir"]
                 angle = math.degrees(math.atan2(dy, dx))
                 tw = fitz.TextWriter(page.rect)
@@ -1074,6 +1080,7 @@ def prepare_marcas_pdf_with_ops(
         doc.save(dest, deflate=True, garbage=3)
     finally:
         doc.close()
+    normalizar_arquivo(dest)
     if not os.path.isfile(dest):
         raise RuntimeError(f"PDF de marcas com OP não persistiu: {dest}")
     return dest

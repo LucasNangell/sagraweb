@@ -1346,6 +1346,9 @@ def merge_pdf_pages(sources: list[str], dest_path: str) -> str:
         out.save(dest_path)
     finally:
         out.close()
+    from services.papelaria_pdf_preto_k import normalizar_arquivo
+
+    normalizar_arquivo(dest_path)
     return dest_path
 
 

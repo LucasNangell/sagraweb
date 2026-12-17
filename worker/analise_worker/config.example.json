@@ -1,9 +1,0 @@
-{
-  "name": "SEFOC-01",
-  "key": "SUBSTITUIR_PELA_CHAVE_INDIVIDUAL",
-  "api": "https://sagra.exemplo/sagra/api",
-  "source": "\\\\servidor\\Originais",
-  "incoming": "\\\\servidor\\AnaliseEntrada",
-  "updateFolder": "\\\\servidor\\AnaliseUpdates",
-  "mbps": 20
-}

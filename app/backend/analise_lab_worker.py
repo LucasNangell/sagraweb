@@ -354,6 +354,11 @@ def main() -> None:
                     next_discovery = time.monotonic() + 20
                 if fleet.enabled() and not args.observar:
                     fleet.expire(cursor)
+                    if os.getenv("SAGRA_LAB_AUTO_ENROLL") == "1":
+                        try:
+                            fleet.enroll_workers(cursor, root)
+                        except OSError:
+                            logger.exception("Falha ao consultar cadastros de workers")
                     if time.monotonic() >= next_cleanup:
                         try:
                             fleet.clean_incoming(cursor, root)

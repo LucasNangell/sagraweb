@@ -22,7 +22,7 @@ from services.analise_lab_preprocess import (
 )
 from system_load import collect_system_load, is_local_load_acceptable
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 PROFILES = {"eco": (1, 55, 70, 1), "balanced": (2, 75, 82, 2), "dedicated": (4, 95, 90, 8)}
 HOME_DIR = Path(os.getenv("LOCALAPPDATA", ".")) / "SagraAnaliseWorker"
 
@@ -181,6 +181,22 @@ def prune(cache):
             file.unlink(missing_ok=True)
 
 
+def request_enrollment(config, key):
+    # A pasta de entrada é a fronteira de autorização. Apenas o hash sai do perfil.
+    directory = _within(Path(config["incoming"]), config["name"])
+    directory.mkdir(exist_ok=True)
+    request = _within(directory, "enroll.sha256")
+    digest = hashlib.sha256(key.encode("ascii")).hexdigest()
+    if request.exists():
+        return
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as temp:
+        temp.write(digest.encode("ascii"))
+    try:
+        os.rename(temp.name, request)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
+
+
 def main():
     log = RotatingFileHandler(HOME_DIR / "agent.log", maxBytes=1024**2, backupCount=3)
     logging.basicConfig(level=logging.INFO, handlers=[log], format="%(asctime)s %(message)s")
@@ -195,6 +211,7 @@ def main():
     active = {}
     renewed = {}
     last_update = 0
+    enrolled = not config.get("autoEnroll") or (HOME_DIR / "registered").exists()
     delay = 5
 
     def send(action, **data):
@@ -207,7 +224,12 @@ def main():
     while True:
         try:
             load = collect_system_load()
+            if not enrolled:
+                request_enrollment(config, key)
             status = send("heartbeat")
+            if not enrolled:
+                (HOME_DIR / "registered").touch()
+                enrolled = True
             (HOME_DIR / "healthy").touch()
             slots, cpu, ram, memory = PROFILES[status["profile"]]
             for job, (process, pipe, token, started) in list(active.items()):

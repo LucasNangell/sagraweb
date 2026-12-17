@@ -112,6 +112,29 @@ def claim(c, name, profile):
     return {**decode(row.pop("Dados")), **row, "token": token}
 
 
+def enroll_workers(c, root):
+    """Aceita a primeira chave por nome somente pela área protegida de entrada."""
+    incoming = _within(root, "incoming")
+    if not incoming.is_dir():
+        return
+    for directory in incoming.iterdir():
+        if not re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{0,62}", directory.name):
+            continue
+        try:
+            request = _within(incoming, directory.name, "enroll.sha256")
+            if not request.is_file():
+                continue
+            with request.open("rb") as file:
+                digest = file.read(65)
+            if not re.fullmatch(b"[a-f0-9]{64}", digest):
+                continue
+            c.execute("""INSERT INTO tabLabWorker(Nome,Chave) VALUES (%s,%s)
+                ON DUPLICATE KEY UPDATE Nome=Nome""", (directory.name, digest.decode("ascii")))
+            request.unlink(missing_ok=True)
+        except (OSError, ValueError):
+            continue
+
+
 def clean_incoming(c, root):
     """Remove apenas pastas temporárias abandonadas por mais de um dia."""
     c.execute("SELECT Nome FROM tabLabWorker")

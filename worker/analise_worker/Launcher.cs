@@ -30,6 +30,8 @@ class Launcher {
         public string incoming { get; set; }
         public string source { get; set; }
         public string updateFolder { get; set; }
+        public bool autoEnroll { get; set; }
+        public int mbps { get; set; }
     }
 
     static void Log(string message) {
@@ -71,37 +73,56 @@ class Launcher {
         }
     }
 
-    static bool Install() {
-        string source = AppDomain.CurrentDomain.BaseDirectory;
-        string config = Path.Combine(source,"config.json");
-        if (!File.Exists(config)) {
-            using (var picker = new OpenFileDialog { Title="Escolha a configuração individual do worker", Filter="Configuração JSON|*.json" }) {
-                if (picker.ShowDialog() != DialogResult.OK) return false;
-                config = picker.FileName;
-            }
+    static void Extract(string name, string target) {
+        using (var input = typeof(Launcher).Assembly.GetManifestResourceStream(name)) {
+            if (input == null) throw new InvalidDataException("Recurso ausente: " + name);
+            using (var output = new FileStream(target,FileMode.Create,FileAccess.Write,FileShare.None))
+                input.CopyTo(output);
         }
-        string content = File.ReadAllText(config);
-        var s = Json.Deserialize<Settings>(content);
-        Uri api;
-        if (!Uri.TryCreate(s.api, UriKind.Absolute, out api) || api.Scheme != "https" ||
-            !Regex.IsMatch(s.name ?? "", @"^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$") ||
-            !Regex.IsMatch(s.key ?? "", @"^[A-Za-z0-9_-]{43}$") ||
-            !Path.IsPathRooted(s.incoming ?? "") || !Path.IsPathRooted(s.source ?? "") ||
-            !Path.IsPathRooted(s.updateFolder ?? ""))
-            throw new InvalidDataException("Confira nome, chave, URL HTTPS e caminhos de rede na configuração.");
-        if (MessageBox.Show("Instalar para " + Environment.UserName + " e iniciar ao entrar no Windows?\n\nMáquina: " +
-            s.name + "\nAPI: " + s.api + "\nAtualizações: " + s.updateFolder, Product,
-            MessageBoxButtons.YesNo,MessageBoxIcon.Question) != DialogResult.Yes) return false;
-        var temp = Path.Combine(Home,"install.exe");
-        File.Copy(Path.Combine(source,Agent),temp,true);
-        var version = Verify(temp,Path.Combine(source,"release.json"));
-        if (File.Exists(Exe) && version < new Version(FileVersionInfo.GetVersionInfo(Exe).FileVersion))
+    }
+
+    internal static Settings Defaults(string machine) {
+        byte[] random = new byte[32];
+        using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(random);
+        string name = Regex.Replace(machine.ToUpperInvariant(), "[^A-Z0-9_-]", "-");
+        if (!Regex.IsMatch(name, "^[A-Z0-9]")) name = "PC-" + name;
+        return new Settings {
+            name = name,
+            key = Convert.ToBase64String(random).TrimEnd('=').Replace('+','-').Replace('/','_'),
+            api = "https://cgrafsysvm.redecamara.camara.gov.br/sagra/api",
+            source = @"\\redecamara\DfsData\CGraf\Sefoc\Deputados",
+            incoming = @"\\cgrafsysvm\s\Archive\AnaliseLab\incoming",
+            updateFolder = @"\\cgrafsysvm\s\Archive\AnaliseLab\incoming\_atualizacoes",
+            autoEnroll = true, mbps = 20
+        };
+    }
+
+    internal static void Unpack(string home, string machine) {
+        string config = Path.Combine(home,"config.json");
+        string current = Path.Combine(home,Agent);
+        string temp = Path.Combine(home,"install.exe");
+        string manifest = Path.Combine(home,"release.json");
+        Extract(Agent,temp);
+        Extract("release.json",manifest);
+        var version = Verify(temp,manifest);
+        if (File.Exists(current) && version < new Version(FileVersionInfo.GetVersionInfo(current).FileVersion))
             throw new InvalidDataException("Já existe uma versão mais recente neste perfil.");
-        File.Copy(Application.ExecutablePath,Supervisor,true);
-        File.Copy(temp,Exe,true);
-        File.Delete(temp);
-        File.WriteAllText(Path.Combine(Home,"config.json"),content);
-        File.Delete(Old);
+        Extract("SagraAnalise.exe",Path.Combine(home,"SagraAnalise.exe"));
+        if (!File.Exists(config)) {
+            string content = Json.Serialize(Defaults(machine));
+            File.WriteAllText(config+".tmp",content);
+            File.Move(config+".tmp",config);
+        }
+        if (File.Exists(current)) File.Replace(temp,current,null);
+        else File.Move(temp,current);
+        File.Delete(current+".old");
+    }
+
+    static bool Install() {
+        if (MessageBox.Show("Instalar o worker de análise para " + Environment.UserName +
+            " e iniciar ao entrar no Windows?", Product, MessageBoxButtons.YesNo,
+            MessageBoxIcon.Question) != DialogResult.Yes) return false;
+        Unpack(Home,Environment.MachineName);
         using (var run = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
             run.SetValue(Product, "\"" + Supervisor + "\"");
         return true;

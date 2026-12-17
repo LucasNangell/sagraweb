@@ -114,6 +114,20 @@ def test_two_workers_mysql(tmp_path, monkeypatch):
             url = "/api/analise-worker/exchange"
             assert client.post(url, json=body, headers={"X-Lab-Key": keys["other"]}).status_code == 401
             assert client.post(url, json=body, headers={"X-Lab-Key": keys["pc"]}).status_code == 200
+            config_auto = dict(config, name="SEFOC-01")
+            (tmp_path / "incoming").mkdir()
+            agent.request_enrollment(config_auto, keys["pc"])
+            request = tmp_path / "incoming/SEFOC-01/enroll.sha256"
+            assert keys["pc"] not in request.read_text()
+            fleet.enroll_workers(c, tmp_path)
+            assert not request.exists()
+            auto_body = dict(body, name="SEFOC-01")
+            assert client.post(url, json=auto_body, headers={"X-Lab-Key": keys["pc"]}).status_code == 200
+            admin("revoke", "SEFOC-01")
+            agent.request_enrollment(config_auto, keys["other"])
+            fleet.enroll_workers(c, tmp_path)
+            for key in keys.values():
+                assert client.post(url, json=auto_body, headers={"X-Lab-Key": key}).status_code == 401
             coordinate()
             stable[("since", (2026, 5, 1))] -= 5
             coordinate()

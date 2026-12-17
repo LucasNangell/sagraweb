@@ -271,3 +271,12 @@ def test_single_file_mode_has_no_cover_blanks():
     specs = build_lab_book_page_specs({"modo": "unico", "fontes": [{"path": "a.pdf", "componente": "Arq. Único", "ordem": 0}]}, None, page_map={"byComponent": by_comp})
     assert [s["role"] for s in specs] == ["cover-front", "cover-back"]
     assert not any(s["blank"] for s in specs)
+
+
+def test_file_hash_nao_depende_do_python_311(tmp_path, monkeypatch):
+    import hashlib
+    from services import analise_lab_preprocess as prep
+    monkeypatch.delattr(hashlib, "file_digest", raising=False)
+    arquivo = tmp_path / "a.bin"
+    arquivo.write_bytes(b"x" * (2 * 1024**2 + 5))
+    assert prep._file_hash(arquivo) == hashlib.sha256(arquivo.read_bytes()).hexdigest()

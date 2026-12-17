@@ -73,8 +73,11 @@ def list_original_pdfs(folder: Path) -> dict[str, tuple[int, int]]:
 
 
 def _file_hash(path: Path) -> str:
+    digest = hashlib.sha256()  # file_digest só existe no Python 3.11; produção roda 3.10
     with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _require_pdf_end(path: Path, size: int) -> None:

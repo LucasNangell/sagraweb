@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import logging
+import os
 import time
 from pathlib import Path
 
@@ -330,9 +331,6 @@ def main() -> None:
         try:
             queue.ensure_queue_schema(cursor)
             if fleet.enabled():
-                import os
-                if not os.getenv("SAGRA_LAB_SOURCE_ROOT"):
-                    parser.error("Defina SAGRA_LAB_SOURCE_ROOT com a raiz de leitura dos originais.")
                 fleet.migrate(cursor)
             next_capacity = 0.0
             next_discovery = 0.0
@@ -354,7 +352,7 @@ def main() -> None:
                     next_discovery = time.monotonic() + 20
                 if fleet.enabled() and not args.observar:
                     fleet.expire(cursor)
-                    if os.getenv("SAGRA_LAB_AUTO_ENROLL") == "1":
+                    if os.getenv("SAGRA_LAB_AUTO_ENROLL", "1") == "1":
                         try:
                             fleet.enroll_workers(cursor, root)
                         except OSError:

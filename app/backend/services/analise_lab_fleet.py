@@ -15,7 +15,11 @@ KINDS = ("masters", "previews", "thumbnails")
 
 
 def enabled():
-    return os.getenv("SAGRA_LAB_DISTRIBUTED") == "1"
+    raw = os.getenv("SAGRA_LAB_DISTRIBUTED")
+    if raw is not None:
+        return raw == "1"
+    from config_manager import config_manager
+    return os.name == "nt" and not config_manager.is_development()
 
 
 def migrate(c):
@@ -210,7 +214,7 @@ def schedule(c, root, year, order, event, original, inventory, revision, priorit
 
     files = []
     partial = []
-    base = Path(os.environ["SAGRA_LAB_SOURCE_ROOT"])
+    base = Path(os.getenv("SAGRA_LAB_SOURCE_ROOT", r"\\redecamara\DfsData\CGraf\Sefoc\Deputados"))
     folder = original.relative_to(base)
     for index, (relative, signature) in enumerate(inventory.items()):
         data = {"path": (folder / relative).as_posix(), "signature": signature}

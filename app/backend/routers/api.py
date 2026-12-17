@@ -621,6 +621,8 @@ async def startup_bind_realtime_loop():
     from services.support_fix_version import SUPPORT_WS_FIX_VERSION
 
     bind_main_event_loop(asyncio.get_running_loop())
+    from services.analise_lab_supervisor import start as start_lab_supervisor
+    start_lab_supervisor()
     try:
         from services.scheduler_leader import start_scheduler_leader_election
 
@@ -693,6 +695,8 @@ async def shutdown_drain_background_work():
     """Desligamento: solta os agendadores e dá alguns segundos para a fila MDB terminar."""
     import asyncio
 
+    from services.analise_lab_supervisor import stop as stop_lab_supervisor
+    await stop_lab_supervisor()
     try:
         from services.scheduler_leader import release_scheduler_leadership
 

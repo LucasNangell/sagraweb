@@ -4,6 +4,7 @@ import json
 import logging
 import multiprocessing as mp
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -21,9 +22,60 @@ from services.analise_lab_preprocess import (
 )
 from system_load import collect_system_load, is_local_load_acceptable
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 PROFILES = {"eco": (1, 55, 70, 1), "balanced": (2, 75, 82, 2), "dedicated": (4, 95, 90, 8)}
-HOME_DIR = Path(os.getenv("ProgramData", ".")) / "SagraAnaliseWorker"
+HOME_DIR = Path(os.getenv("LOCALAPPDATA", ".")) / "SagraAnaliseWorker"
+
+
+def stage_update(folder, home):
+    """Copia para o perfil local antes de permitir a troca pelo supervisor."""
+    manifest = folder / "release.json"
+    with manifest.open("rb") as stream:
+        info = json.loads(stream.read(4097).decode("utf-8-sig"))
+    version, digest = info["version"], info["sha256"].lower()
+    if not re.fullmatch(r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}", version):
+        raise ValueError("Versão inválida")
+    if tuple(map(int, version.split("."))) <= tuple(map(int, VERSION.split("."))):
+        return False
+    if not re.fullmatch("[a-f0-9]{64}", digest):
+        raise ValueError("SHA-256 inválido")
+    failed = home / "failed.sha256"
+    if failed.exists() and failed.read_text().strip() == digest:
+        return False
+    temp = home / "agent.part"
+    try:
+        with (folder / "AnaliseAgent.exe").open("rb") as source, temp.open("wb") as dest:
+            while block := source.read(1024**2):
+                if dest.tell() + len(block) > 256 * 1024**2:
+                    raise ValueError("Pacote excessivo")
+                dest.write(block)
+        if _file_hash(temp) != digest:
+            raise ValueError("SHA-256 divergente")
+        os.replace(temp, home / "candidate.exe")
+        (home / "candidate.json").write_text(json.dumps({"version": version, "sha256": digest}))
+        return True
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def check_share(folder, home):
+    try:
+        if stage_update(Path(folder), home):
+            raise SystemExit(42)
+    except Exception as exc:
+        raise SystemExit(2 if isinstance(exc, OSError) else 3)
+
+
+def update_available(folder):
+    check = mp.Process(target=check_share, args=(folder, HOME_DIR))
+    check.start()
+    check.join(120)
+    if check.is_alive():
+        check.terminate()
+        check.join(5)
+    if check.exitcode not in (0, 42):
+        logging.warning("Atualização indisponível ou inválida (%s)", check.exitcode)
+    return check.exitcode == 42
 
 
 def transfer(source, target, mbps):
@@ -189,17 +241,14 @@ def main():
                     logging.info("Lote %s: %s", job, result.get("error", "enviado"))
             if not active:
                 prune(HOME_DIR / "cache")
-            if (HOME_DIR / "check-update.busy").exists() or (HOME_DIR / "check-update").exists():
-                time.sleep(3)
-                continue
             if status["update"] and time.time() - last_update >= 900:
-                if not active:
-                    last_update = time.time()
-                    (HOME_DIR / "check-update").touch()
-                    time.sleep(10)
-                else:
+                if active:
                     time.sleep(3)
-                continue
+                    continue
+                last_update = time.time()
+                if update_available(config["updateFolder"]):
+                    logging.info("Pacote conferido. Reiniciando para atualizar.")
+                    raise SystemExit(42)
             battery = psutil.sensors_battery()
             allowed = is_local_load_acceptable(load, max_cpu_percent=cpu, max_memory_percent=ram)[0]
             if (status["active"] and allowed and (not battery or battery.power_plugged)

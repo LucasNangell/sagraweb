@@ -4,5 +4,6 @@
   "api": "https://sagra.exemplo/sagra/api",
   "source": "\\\\servidor\\Originais",
   "incoming": "\\\\servidor\\AnaliseEntrada",
+  "updateFolder": "\\\\servidor\\AnaliseUpdates",
   "mbps": 20
 }

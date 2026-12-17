@@ -57,9 +57,19 @@ class Launcher {
         bool install = !String.Equals(Application.ExecutablePath, Supervisor, StringComparison.OrdinalIgnoreCase);
         try {
             Directory.CreateDirectory(Home);
-            using (File.Open(Path.Combine(Home,"launcher.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) {
-                if (!install) MonitorAgent();
-                else if (!Install()) return 0;
+            bool created;
+            string account = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+            using (var mutex = new Mutex(true, @"Local\SagraAnaliseWorker-" + account, out created)) {
+                if (!created) {
+                    if (install) MessageBox.Show("O worker já está em execução para este usuário.", Product);
+                    return 0;
+                }
+                try {
+                    if (!install) MonitorAgent();
+                    else if (!Install()) return 0;
+                } finally {
+                    mutex.ReleaseMutex();
+                }
             }
             if (install) {
                 Process.Start(Supervisor);

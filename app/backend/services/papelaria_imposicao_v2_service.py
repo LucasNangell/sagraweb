@@ -12,6 +12,7 @@ import copy
 import json
 import logging
 import os
+import re
 from typing import Any, Optional
 
 from services import papelaria_imposicao_perfil_service as perfil_svc
@@ -991,10 +992,15 @@ def refazer_imposicao(
                 low = name.lower()
                 if not low.endswith(".pdf"):
                     continue
-                if "imposicao" not in low and "imposição" not in low:
-                    # Offset costuma ter só o PDF da imposição; move PDFs recentes do lote.
-                    if not (low.startswith(f"{item['nro']:05d}") or "gang" in low):
-                        continue
+                # Só arquivos de imposição (nome gerado {OS}_Offset_{N}Up_…, Imposicao ou
+                # gang). Espelho de chapa e demais PDFs da pasta Offset ficam intactos.
+                if not (
+                    "imposicao" in low
+                    or "imposição" in low
+                    or "gang" in low
+                    or re.search(r"_offset_\d+up_", low)
+                ):
+                    continue
                 src = os.path.join(offset_dir, name)
                 if not os.path.isfile(src):
                     continue

@@ -14,6 +14,10 @@ def test_refazer_imposicao_restaura_andamento_e_limpa_pdf(tmp_path):
     offset.mkdir(parents=True)
     pdf = offset / "06000-Imposicao.pdf"
     pdf.write_bytes(b"%PDF")
+    gerado = offset / "06000-Nome_Offset_2Up_320x450.pdf"
+    gerado.write_bytes(b"%PDF")
+    espelho = offset / "06000-Nome-Espelho.pdf"  # espelho de chapa: não pode sair
+    espelho.write_bytes(b"%PDF")
 
     job = {
         "id": 99,
@@ -71,6 +75,8 @@ def test_refazer_imposicao_restaura_andamento_e_limpa_pdf(tmp_path):
     )
     jobs.append_job_log.assert_called()
     assert not pdf.is_file()
+    assert not gerado.is_file()
+    assert espelho.is_file()
     archived = list(offset.glob("_refazer_*_06000-Imposicao.pdf"))
     assert archived
 

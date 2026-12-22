@@ -735,3 +735,124 @@ def test_imposicao_limpa_base_marcada_por_versao_anterior(tmp_path, monkeypatch)
     assert rep.pdf_base_para_imposicao(2026, 6242, str(base)) == str(base)
     _sem_carimbo(base.read_bytes())
     assert rep.montagem_atual(str(base))
+
+
+# --- Objetos gráficos da réplica (logos, brasão, fios) -------------------------------------------
+
+
+def _base_com_logos(tmp_path, monkeypatch) -> list[str]:
+    """Réplica com dois logos vetoriais, um degradê recortado e lixo fora do recorte."""
+    from services import papelaria_prova_pdf_service as pdf_svc
+    from services import papelaria_repeticao_service as rep
+
+    _fonte_ok()
+    monkeypatch.setattr(pdf_svc, "RAIZ_MODELOS_PDF", tmp_path)
+    doc = fitz.open()
+    page = doc.new_page(width=200, height=100)
+    page.insert_font(fontname="F1", fontfile=_FONTE)
+    page.insert_text((60, 20), "@perfil", fontname="F1", fontsize=8)
+    sh = doc.get_new_xref()
+    doc.update_object(
+        sh,
+        "<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 200 0]/Extend[true true]"
+        "/Function<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[1 0 0]/N 1>>>>",
+    )
+    doc.xref_set_key(int(doc.xref_get_key(page.xref, "Resources")[1].split()[0]), "Shading", f"<</Sh1 {sh} 0 R>>")
+    xref = doc.get_new_xref()
+    doc.update_object(xref, "<<>>")
+    # Coordenadas PDF (origem embaixo): logos em y=70..80 e 55..65; degradê em 30..40.
+    doc.update_stream(
+        xref,
+        b"q 0 0 1 rg 20 70 10 10 re f 1 g 23 73 4 4 re f Q\n"
+        b"q 0 1 0 rg 1 0 0 1 20 55 cm 0 0 10 10 re f Q\n"
+        b"q 20 30 10 10 re W n /Sh1 sh Q\n"
+        b"q 0 0 5 5 re W n 50 50 9 9 re f Q\n",
+    )
+    doc.xref_set_key(page.xref, "Contents", f"[{' '.join(f'{x} 0 R' for x in [*page.get_contents(), xref])}]")
+    base = doc.tobytes()
+    doc.close()
+    campos, _ = rep.campos_editaveis(base)
+    pasta = rep._pasta_base(2026, 6400)
+    pasta.mkdir(parents=True)
+    rep.caminho_base(2026, 6400).write_bytes(base)
+    (pasta / "config.json").write_text(
+        json.dumps({"campos": campos, "versao_montagem": rep.VERSAO_MONTAGEM}), encoding="utf-8"
+    )
+    regioes = pdf_svc.previa_repeticao(2026, 6400, {}, dpi=30)["regioes"]
+    assert regioes[-1]["texto"] == "@perfil"  # texto por cima dos objetos
+    return sorted(r["chave"] for r in regioes if r.get("tipo") == "objeto")
+
+
+def _cor(pdf: bytes, x: int, y: int) -> tuple[int, ...]:
+    with fitz.open(stream=pdf, filetype="pdf") as doc:
+        return doc[0].get_pixmap(dpi=72).pixel(x, y)
+
+
+def test_replica_objetos_graficos_apagar_mover_e_redimensionar(tmp_path, monkeypatch):
+    from services import papelaria_prova_pdf_service as pdf_svc
+
+    azul, verde, degrade = chaves = _base_com_logos(tmp_path, monkeypatch)
+    assert chaves == [
+        "0:1:#objeto 20.0,20.0,30.0,30.0",
+        "0:1:#objeto 20.0,35.0,30.0,45.0",
+        "0:1:#objeto 20.0,60.0,30.0,70.0",
+    ]
+    dados = {
+        "__repeticao": "2026-6400",
+        "__textos": json.dumps({azul: "", "0:1:@perfil": "@novo"}),
+        "__campos_estilo": json.dumps({degrade: {"x_pt": 100, "y_pt": 50, "escala": 2}}),
+    }
+    final, _ = pdf_svc.renderizar_pdf_final(1, dados, {})
+    assert _textos(final) == [["@novo"]]
+    assert _cor(final, 21, 21) == (255, 255, 255)  # apagado
+    assert _cor(final, 25, 40) == (0, 255, 0)  # vizinho intacto
+    assert _cor(final, 25, 65) == (255, 255, 255)  # saiu do lugar…
+    assert _cor(final, 118, 68) == (255, 0, 0)  # …e foi para o novo, com o dobro do tamanho
+    assert _cor(final, 123, 60) == (255, 255, 255)
+
+    regioes = {r["chave"]: r for r in pdf_svc.previa_repeticao(2026, 6400, dados, dpi=30)["regioes"]}
+    assert regioes[azul]["editado"] and regioes[azul]["texto"] == ""  # some da prévia, dá para restaurar
+    assert not regioes[verde]["editado"]
+    assert regioes[degrade]["area"] == pytest.approx([0.5, 0.5, 0.6, 0.7])
+
+
+def test_replica_objeto_de_outra_base_e_ignorado(tmp_path, monkeypatch):
+    from services import papelaria_prova_pdf_service as pdf_svc
+
+    _base_com_logos(tmp_path, monkeypatch)
+    dados = {"__repeticao": "2026-6400", "__textos": json.dumps({"0:1:#objeto 1.0,1.0,2.0,2.0": ""})}
+    final, _ = pdf_svc.renderizar_pdf_final(1, dados, {})
+    assert _cor(final, 21, 21) == (0, 0, 255)
+
+
+def test_replica_textos_iguais_sao_campos_separados(tmp_path, monkeypatch):
+    """O mesmo @ no Instagram e no TikTok: apagar um não apaga o outro."""
+    from services import papelaria_prova_pdf_service as pdf_svc
+    from services import papelaria_repeticao_service as rep
+
+    _fonte_ok()
+    monkeypatch.setattr(pdf_svc, "RAIZ_MODELOS_PDF", tmp_path)
+    doc = fitz.open()
+    page = doc.new_page(width=200, height=100)
+    page.insert_font(fontname="F1", fontfile=_FONTE)
+    for y in (20, 60):
+        page.insert_text((60, y), "@perfil", fontname="F1", fontsize=8)
+    base = doc.tobytes()
+    doc.close()
+    campos, _ = rep.campos_editaveis(base)
+    pasta = rep._pasta_base(2026, 6401)
+    pasta.mkdir(parents=True)
+    rep.caminho_base(2026, 6401).write_bytes(base)
+    (pasta / "config.json").write_text(
+        json.dumps({"campos": campos, "versao_montagem": rep.VERSAO_MONTAGEM}), encoding="utf-8"
+    )
+    regioes = pdf_svc.previa_repeticao(2026, 6401, {}, dpi=30)["regioes"]
+    assert [(r["chave"], r["texto"]) for r in regioes] == [("0:1:@perfil", "@perfil"), ("0:1:@perfil #2", "@perfil")]
+    assert regioes[0]["area"][1] < 0.3 < regioes[1]["area"][1]
+
+    final, _ = pdf_svc.renderizar_pdf_final(
+        1, {"__repeticao": "2026-6401", "__textos": json.dumps({"0:1:@perfil #2": ""})}, {}
+    )
+    with fitz.open(stream=final, filetype="pdf") as doc:
+        (r,) = doc[0].search_for("@perfil")
+    assert r.y1 < 30

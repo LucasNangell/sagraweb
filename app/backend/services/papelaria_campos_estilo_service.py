@@ -11,6 +11,8 @@ ALIGN_V = frozenset({"topo", "meio", "base"})
 TAMANHO_MIN = 4.0
 TAMANHO_MAX = 72.0
 ESTILOS_MAX = 200
+ESCALA_MIN = 0.05
+ESCALA_MAX = 20.0
 _GRUPO_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 
 
@@ -66,6 +68,15 @@ def normalizar_campos_estilo(raw: Any) -> dict[str, dict[str, Any]]:
             if not (-5000.0 <= coord <= 5000.0):
                 raise CamposEstiloError("Posição de estilo fora da faixa.")
             entry[eixo] = coord
+        # Objeto gráfico da réplica: fator sobre o tamanho original.
+        if valor.get("escala") not in (None, ""):
+            try:
+                escala = float(valor["escala"])
+            except (TypeError, ValueError) as exc:
+                raise CamposEstiloError("Escala de estilo inválida.") from exc
+            if not (ESCALA_MIN <= escala <= ESCALA_MAX):
+                raise CamposEstiloError("Escala de estilo fora da faixa.")
+            entry["escala"] = escala
         # Campos agrupados na prévia: empilhados, cada um com a sua fonte.
         grupo = str(valor.get("grupo") or "").strip()
         if grupo:

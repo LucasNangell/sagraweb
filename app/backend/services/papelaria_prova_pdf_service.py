@@ -1457,7 +1457,7 @@ def renderizar(
                 return [
                     c
                     for c in campos
-                    if c["marcador"] == texto and _da_pagina(c) and texto not in juntados_pg
+                    if c.get("texto_pdf", c["marcador"]) == texto and _da_pagina(c) and texto not in juntados_pg
                 ]
 
             def _alvo(
@@ -1488,6 +1488,7 @@ def renderizar(
                 }
 
             extras_pg: dict[str, dict[str, Any]] = {}
+            vistos: dict[str, int] = {}
             for bloco in page.get_text("rawdict")["blocks"]:
                 for linha in bloco.get("lines", []):
                     for grupo in agrupar_spans_da_linha(linha["spans"]):
@@ -1497,7 +1498,10 @@ def renderizar(
                         if texto in juntados_pg and texto not in extras_pg:
                             extras_pg[texto] = _alvo(grupo, texto)
                             continue
-                        ligados = _campos_do_texto(texto)
+                        vistos[texto] = vistos.get(texto, 0) + 1
+                        ligados = [
+                            c for c in _campos_do_texto(texto) if c.get("ocorrencia") in (None, vistos[texto])
+                        ]
                         if ligados:
                             alvo = _alvo(grupo, texto)
                             for campo in ligados:
@@ -1510,7 +1514,7 @@ def renderizar(
                             continue
                         for span in com_texto:
                             texto_span = _texto_span(span).strip()
-                            ligados_span = _campos_do_texto(texto_span)
+                            ligados_span = [c for c in _campos_do_texto(texto_span) if not c.get("ocorrencia")]
                             if not ligados_span:
                                 continue
                             alvo = _alvo([span], texto_span)
@@ -2289,7 +2293,9 @@ def renderizar_base_repeticao(
     pdf = rep_svc.caminho_base(ano, nro)
     if not pdf.is_file():
         raise ProvaPdfError("A base da repetição desta SP não existe mais — replique a SP de novo.")
-    campos = [c for c in rep_svc.carregar_config_base(ano, nro).get("campos") or [] if c.get("template")]
+    campos = rep_svc.separar_repetidos(
+        [c for c in rep_svc.carregar_config_base(ano, nro).get("campos") or [] if c.get("template")]
+    )
     try:
         textos = normalizar_textos(brutos.get(TEXTOS_DADOS_KEY))
     except ProvaPdfError:
@@ -2301,9 +2307,11 @@ def renderizar_base_repeticao(
     estilos_todos = campos_estilo_dos_dados(brutos)
     estilos_locais = {k[len(prefixo) :]: v for k, v in estilos_todos.items() if k.startswith(prefixo)}
     regioes_base: list[dict[str, Any]] = []
+    # Logos, brasão, fios…: antes dos textos, que reescrevem o conteúdo da página.
+    base, movidos, regioes_objetos = rep_svc.retirar_objetos(pdf, locais, estilos_locais)
     conteudo = (
         renderizar(
-            pdf,
+            base,
             campos,
             {},
             avisos=avisos,
@@ -2313,8 +2321,11 @@ def renderizar_base_repeticao(
             regioes=regioes_base,
         )
         if campos
-        else pdf.read_bytes()
+        else (base if isinstance(base, bytes) else pdf.read_bytes())
     )
+    conteudo = rep_svc.colar_objetos(conteudo, pdf, movidos)
+    # Objetos primeiro: na prévia os textos ficam por cima e continuam clicáveis.
+    regioes_base = [*regioes_objetos, *regioes_base]
     if regioes is not None:
         for r in regioes_base:
             regioes.append({**r, "modelo_id": MODELO_ID_REPETICAO, "pagina_saida": int(r["pagina"]) - 1})

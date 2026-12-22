@@ -38,6 +38,9 @@ def test_normalizar_campos_estilo_rejeita_invalido():
         normalizar_campos_estilo({"7:1:NOME": {"tamanho_pt": 200}})
     with pytest.raises(CamposEstiloError):
         normalizar_campos_estilo({"7:1:NOME": {"align_h": "justify"}})
+    with pytest.raises(CamposEstiloError):
+        normalizar_campos_estilo({"7:1:NOME": {"escala": 0}})
+    assert normalizar_campos_estilo({"0:1:#objeto 1,2,3,4": {"escala": 1.5}}) == {"0:1:#objeto 1,2,3,4": {"escala": 1.5}}
 
 
 def test_sanitize_dados_campos_estilo():

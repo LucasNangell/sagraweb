@@ -1599,6 +1599,14 @@ export function PapelariaCorelPanel({
         });
         return;
       }
+      if (regiao.tipo === "objeto") {
+        // Logo/brasão/fio da réplica: só posição e tamanho (o texto é o rótulo).
+        setCamposEstilo((prev) => ({
+          ...prev,
+          [regiao.chave]: { ...prev[regiao.chave], x_pt: meta?.x_pt, y_pt: meta?.y_pt, escala: meta?.escala },
+        }));
+        return;
+      }
       if (meta) {
         setCamposEstilo((prev) => ({
           ...prev,

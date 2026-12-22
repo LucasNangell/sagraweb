@@ -35,3 +35,8 @@ describe("papelariaCamposEstilo", () => {
     expect(normalizarCamposEstilo({ "7:1:NOME": { tamanho_pt: 200 } })).toEqual({});
   });
 });
+
+it("escala do objeto gráfico vai e volta, limitada à faixa do servidor", () => {
+  const json = camposEstiloParaDados({ "0:2:#objeto 1,2,3,4": { escala: 1.5 }, "0:2:x": { escala: 99 } });
+  expect(normalizarCamposEstilo(json)).toEqual({ "0:2:#objeto 1,2,3,4": { escala: 1.5 }, "0:2:x": { escala: 20 } });
+});

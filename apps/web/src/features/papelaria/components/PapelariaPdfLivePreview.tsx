@@ -1393,7 +1393,7 @@ export function PapelariaPdfLivePreview({
                       }
                       const botaoProps = {
                         type: "button" as const,
-                        "aria-label": `Editar texto: ${r.texto || r.marcador}`,
+                        "aria-label": r.tipo === "objeto" ? r.texto : `Editar texto: ${r.texto || r.marcador}`,
                         title: podeArrastar
                           ? menuExtrasAtivo
                             ? isExtra
@@ -1726,6 +1726,20 @@ export function PapelariaPdfLivePreview({
                                 Informe um partido cadastrado no campo Partido
                               </ContextMenuItem>
                             )}
+                            {isModeloPadrao && onApagarTextos ? (
+                              <>
+                                <ContextMenuSeparator />
+                                <ContextMenuItem
+                                  data-testid="papelaria-previa-apagar"
+                                  onSelect={() => {
+                                    onApagarTextos(membrosDoGrupo(todasRegioes, r));
+                                    setSelecionadas([]);
+                                  }}
+                                >
+                                  Apagar (Delete)
+                                </ContextMenuItem>
+                              </>
+                            ) : null}
                             {isExtra && extraId && onRemoverCampoExtra ? (
                               <>
                                 <ContextMenuSeparator />

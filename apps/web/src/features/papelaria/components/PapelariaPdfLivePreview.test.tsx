@@ -363,6 +363,59 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
     expect(onApagar).toHaveBeenCalledWith([expect.objectContaining({ chave: "0:1:A" })]);
   });
 
+  it("objeto gráfico da réplica: Delete apaga, duplo clique edita tamanho e posição, apagado some", async () => {
+    const objeto = (marcador: string, extra = {}) => ({
+      chave: `0:1:${marcador}`,
+      modelo_id: 0,
+      pagina: 1,
+      pagina_saida: 0,
+      marcador,
+      tipo: "objeto",
+      area: [0.1, 0.2, 0.2, 0.3],
+      texto: "Objeto gráfico",
+      negrito: [],
+      template: "",
+      valores: {},
+      editado: false,
+      escala: 1,
+      page_w: 200,
+      page_h: 100,
+      ...extra,
+    });
+    api.previaPdfAoVivo.mockResolvedValue({
+      paginas: ["data:image/png;base64,AAA"],
+      ms: 5,
+      regioes: [objeto("#objeto 1"), objeto("#objeto 2", { texto: "", editado: true })],
+    });
+    const onApagar = vi.fn();
+    const onEditar = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <PapelariaPdfLivePreview
+          modeloId={7}
+          values={{ nome: "Ana" }}
+          onEditarTexto={onEditar}
+          onAdicionarCampoExtra={vi.fn()}
+          onApagarTextos={onApagar}
+        />
+      </QueryClientProvider>,
+    );
+    const logo = await screen.findByRole("button", { name: "Objeto gráfico" });
+    fireEvent.click(logo);
+    fireEvent.keyDown(window, { key: "Delete" });
+    expect(onApagar).toHaveBeenCalledWith([expect.objectContaining({ chave: "0:1:#objeto 1" })]);
+
+    fireEvent.doubleClick(logo);
+    fireEvent.change(await screen.findByLabelText("Tamanho (%)"), { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+    const [regiao, , meta] = onEditar.mock.calls[0]!;
+    expect(regiao.chave).toBe("0:1:#objeto 1");
+    expect(meta.escala).toBe(1.5);
+    expect(meta.x_pt).toBeCloseTo(20, 1);
+    expect(meta.y_pt).toBeCloseTo(20, 1);
+  });
+
   it("grupo é uma região só: o editor mostra e devolve o texto do grupo inteiro", async () => {
     const regiao = (marcador: string, texto: string, y: number) => ({
       chave: `0:1:${marcador}`,

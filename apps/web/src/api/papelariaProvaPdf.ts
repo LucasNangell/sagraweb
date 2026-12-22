@@ -177,7 +177,9 @@ export interface ProvaPdfRegiao {
   grupo_align_v?: "topo" | "meio" | "base" | null;
   grupo_align_h?: "esquerda" | "centro" | "direita" | null;
   /** Região de rede social (bloco `__redes`); ausente = campo PDF normal. */
-  tipo?: "campo" | "rede" | "campo_extra" | "rede_extra" | "partido_extra";
+  tipo?: "campo" | "rede" | "campo_extra" | "rede_extra" | "partido_extra" | "objeto";
+  /** Objeto gráfico da réplica (`objeto`): fator sobre o tamanho original. */
+  escala?: number;
   /** Partido da logo (`partido_extra`): chave normalizada (UNIAO, PT…). */
   partido_chave?: string;
   /** Logo do partido desenhada (`partido_extra`). */

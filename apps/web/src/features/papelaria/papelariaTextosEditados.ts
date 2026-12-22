@@ -303,9 +303,9 @@ export function distribuirGrupo(
   return out;
 }
 
-/** Campo do modelo/repetição apagado na prévia (texto editado vazio). */
+/** Campo ou objeto gráfico do modelo/repetição apagado na prévia (texto editado vazio). */
 function apagado(r: ProvaPdfRegiao): boolean {
-  return r.editado && !r.texto && (!r.tipo || r.tipo === "campo");
+  return r.editado && !r.texto && (!r.tipo || r.tipo === "campo" || r.tipo === "objeto");
 }
 
 /** Todos os campos do grupo da região (ela mesma, se não for agrupada). */

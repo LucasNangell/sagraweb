@@ -26,7 +26,9 @@ import os
 import re
 import time
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
 
@@ -859,6 +861,272 @@ def montar_base(pdf_bytes: bytes, alvo_mm: tuple[float, float], faces: int) -> t
 
 
 # ---------------------------------------------------------------------------
+# Objetos gráficos da base (logos, brasão, fios…): selecionar, apagar, mover
+# ---------------------------------------------------------------------------
+
+PREFIXO_OBJETO = "#objeto "
+# Desenhos mais próximos que isto são partes do mesmo objeto (ícones empilhados ficam separados).
+TOLERANCIA_OBJETO_PT = 1.5
+_MOSTRA_TEXTO = {"Tj", "TJ", "'", '"'}
+
+
+def _pinturas(doc: Any, page: Any) -> list[dict[str, Any]]:
+    """
+    Tudo que pinta no conteúdo da página: ``{"stream", "ini", "fim", "novo",
+    "caixa", "fundo"}`` — trocar o trecho por ``novo`` apaga só aquela pintura
+    (o recorte e o estado gráfico ficam). ``caixa`` (pt, origem no topo) já vem
+    recortada pelo clip e pela página; None = texto ou nada visível.
+    """
+    import fitz
+
+    pagina = fitz.Rect(page.rect)
+    para_pagina = page.transformation_matrix
+    formas = {}
+    for xref, nome, _inv, bbox in page.get_xobjects():
+        matriz = doc.xref_get_key(xref, "Matrix")[1]
+        nums = [float(v) for v in re.findall(r"-?[\d.]+", matriz)] if matriz.startswith("[") else []
+        formas[nome] = (fitz.Rect(bbox), fitz.Matrix(*nums) if len(nums) == 6 else fitz.Matrix(1, 0, 0, 1, 0, 0))
+    ctm, clip, branco, traco = fitz.Matrix(1, 0, 0, 1, 0, 0), tuple(pagina), False, 1.0
+    pilha: list[tuple[Any, ...]] = []
+    pontos: list[Any] = []
+    recorta = False
+    operandos: list[tuple[Optional[float], int, int]] = []
+    inline_ini = 0
+    out: list[dict[str, Any]] = []
+
+    def caixa_de(pts: list[Any], folga: float = 0.0) -> Optional[tuple[float, float, float, float]]:
+        if not pts:
+            return None
+        xs, ys = [p.x for p in pts], [p.y for p in pts]
+        c = (
+            max(min(xs) - folga, clip[0]), max(min(ys) - folga, clip[1]),
+            min(max(xs) + folga, clip[2]), min(max(ys) + folga, clip[3]),
+        )
+        return c if c[2] >= c[0] and c[3] >= c[1] else None
+
+    def cantos(r: Any, m: Any) -> list[Any]:
+        m = m * ctm * para_pagina
+        return [fitz.Point(x, y) * m for x in (r.x0, r.x1) for y in (r.y0, r.y1)]
+
+    unidade, identidade = fitz.Rect(0, 0, 1, 1), fitz.Matrix(1, 0, 0, 1, 0, 0)
+    for si, xref in enumerate(page.get_contents()):
+        texto = (doc.xref_stream(xref) or b"").decode("latin-1")
+
+        def pintar(ini: int, fim: int, novo: str, caixa: Any, fundo: bool = False, si: int = si) -> None:
+            if caixa is not None and (caixa[2] - caixa[0] < 0.01 and caixa[3] - caixa[1] < 0.01):
+                caixa = None
+            out.append({"stream": si, "ini": ini, "fim": fim, "novo": novo, "caixa": caixa, "fundo": fundo})
+
+        for tipo, valor, ini, fim in _tokens(texto):
+            if tipo != "op":
+                if tipo == "outro" and texto.startswith("ID", ini):
+                    pintar(inline_ini, fim, " ", caixa_de(cantos(unidade, identidade)))
+                    operandos = []
+                    continue
+                operandos.append((valor if tipo == "num" else None, ini, fim))
+                continue
+            op = valor
+            args = [v for v, _i, _f in operandos]
+            arg_ini = operandos[0][1] if operandos else ini
+            nome = texto[operandos[-1][1] + 1 : operandos[-1][2]] if operandos else ""
+            operandos = []
+            numeros = all(v is not None for v in args)
+            if op == "q":
+                pilha.append((ctm, clip, branco, traco))
+            elif op == "Q":
+                if pilha:
+                    ctm, clip, branco, traco = pilha.pop()
+            elif op == "cm" and len(args) == 6 and numeros:
+                ctm = fitz.Matrix(*args) * ctm
+            elif op == "w" and len(args) == 1 and numeros:
+                traco = args[0]
+            elif op in _FUNDOS_BRANCOS:
+                branco = args == _FUNDOS_BRANCOS[op]
+            elif op in ("cs", "sc", "scn"):
+                branco = False
+            elif op == "BI":
+                inline_ini = ini
+            elif op in ("m", "l", "c", "v", "y") and numeros and args and len(args) % 2 == 0:
+                m = ctm * para_pagina
+                pontos += [fitz.Point(args[k], args[k + 1]) * m for k in range(0, len(args), 2)]
+            elif op == "re" and len(args) == 4 and numeros:
+                x, y, w, h = args
+                m = ctm * para_pagina
+                pontos += [fitz.Point(a, b) * m for a in (x, x + w) for b in (y, y + h)]
+            elif op in ("W", "W*"):
+                recorta = True
+            elif op in _PINTURAS:
+                if op != "n":
+                    folga = traco * abs(ctm.a * ctm.d - ctm.b * ctm.c) ** 0.5 / 2 if op not in ("f", "F", "f*") else 0.0
+                    pintar(ini, fim, "n", caixa_de(pontos, folga), branco and op in ("f", "F", "f*"))
+                if recorta:
+                    clip = caixa_de(pontos) or (0.0, 0.0, -1.0, -1.0)
+                pontos, recorta = [], False
+            elif op == "sh":
+                pintar(arg_ini, fim, " ", clip if clip[2] >= clip[0] else None)
+            elif op == "Do":
+                r, m = formas.get(nome, (unidade, identidade))
+                pintar(arg_ini, fim, " ", caixa_de(cantos(r, m)))
+            elif op in _MOSTRA_TEXTO:
+                pintar(arg_ini, fim, " ", None)
+    return out
+
+
+def _agrupar_pinturas(pinturas: list[dict[str, Any]], largura: float, altura: float) -> list[dict[str, Any]]:
+    """Junta as pinturas que se tocam: ``{"caixa", "itens"}`` (do maior para o menor)."""
+    grupos: list[dict[str, Any]] = []
+    fundos: dict[tuple[float, ...], dict[str, Any]] = {}
+    for i, p in enumerate(pinturas):
+        c = p["caixa"]
+        if c is None:
+            continue
+        w, h = c[2] - c[0], c[3] - c[1]
+        if w >= 0.9 * largura or h >= 0.9 * altura or w * h >= 0.25 * largura * altura:
+            # Fundo/faixa: objeto próprio, para não engolir os logos que estão em cima.
+            if not (p["fundo"] and w >= 0.9 * largura and h >= 0.9 * altura):
+                chave = tuple(round(v, 1) for v in c)
+                fundos.setdefault(chave, {"caixa": c, "itens": []})["itens"].append(i)
+            continue
+        novo = {"caixa": c, "itens": [i]}
+        while True:
+            c = novo["caixa"]
+            t = TOLERANCIA_OBJETO_PT
+            perto = [
+                g for g in grupos
+                if g["caixa"][0] <= c[2] + t and g["caixa"][2] >= c[0] - t
+                and g["caixa"][1] <= c[3] + t and g["caixa"][3] >= c[1] - t
+            ]
+            if not perto:
+                break
+            ids = {id(g) for g in perto}
+            grupos = [g for g in grupos if id(g) not in ids]
+            for g in perto:
+                a, b = novo["caixa"], g["caixa"]
+                novo = {
+                    "caixa": (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])),
+                    "itens": g["itens"] + novo["itens"],
+                }
+        grupos.append(novo)
+    todos = [*fundos.values(), *grupos]
+    todos.sort(key=lambda g: -(g["caixa"][2] - g["caixa"][0]) * (g["caixa"][3] - g["caixa"][1]))
+    return todos
+
+
+@lru_cache(maxsize=8)
+def _objetos_do_pdf(caminho: str, _mtime_ns: int) -> tuple[dict[str, Any], ...]:
+    import fitz
+
+    paginas = []
+    with fitz.open(caminho) as doc:
+        for page in doc:
+            pinturas = _pinturas(doc, page)
+            objetos = _agrupar_pinturas(pinturas, page.rect.width, page.rect.height)
+            for o in objetos:
+                # Marcador pela geometria: outra base nunca apaga o objeto errado.
+                o["marcador"] = PREFIXO_OBJETO + ",".join(f"{v:.1f}" for v in o["caixa"])
+            paginas.append({"pinturas": pinturas, "objetos": objetos, "w": page.rect.width, "h": page.rect.height})
+    return tuple(paginas)
+
+
+def _apagar_pinturas(doc: Any, page: Any, pinturas: list[dict[str, Any]]) -> None:
+    por_stream: dict[int, list[dict[str, Any]]] = {}
+    for p in pinturas:
+        por_stream.setdefault(p["stream"], []).append(p)
+    xrefs = page.get_contents()
+    for si, itens in por_stream.items():
+        texto = (doc.xref_stream(xrefs[si]) or b"").decode("latin-1")
+        partes, pos = [], 0
+        for p in sorted(itens, key=lambda p: p["ini"]):
+            partes += [texto[pos : p["ini"]], p["novo"]]
+            pos = p["fim"]
+        doc.update_stream(xrefs[si], "".join([*partes, texto[pos:]]).encode("latin-1"))
+
+
+def retirar_objetos(
+    pdf: Path, textos: dict[str, str], estilos: dict[str, dict[str, Any]]
+) -> tuple[Any, list[dict[str, Any]], list[dict[str, Any]]]:
+    """
+    Tira da base os objetos apagados (texto editado vazio) e os movidos ou
+    redimensionados (``x_pt``/``y_pt``/``escala``), que ``colar_objetos``
+    redesenha depois dos textos. Devolve ``(pdf, movidos, regiões)``.
+    """
+    import fitz
+
+    paginas = _objetos_do_pdf(str(pdf), pdf.stat().st_mtime_ns)
+    regioes: list[dict[str, Any]] = []
+    movidos: list[dict[str, Any]] = []
+    tirar: dict[int, list[dict[str, Any]]] = {}
+    for pidx, pg in enumerate(paginas):
+        for o in pg["objetos"]:
+            chave = f"{pidx + 1}:{o['marcador']}"
+            apagado = textos.get(chave) == ""
+            estilo = estilos.get(chave) or {}
+            x0, y0, x1, y1 = o["caixa"]
+            escala = float(estilo.get("escala") or 1.0)
+            x, y = float(estilo.get("x_pt", x0)), float(estilo.get("y_pt", y0))
+            destino = (x, y, x + (x1 - x0) * escala, y + (y1 - y0) * escala)
+            mudou = not apagado and (escala != 1.0 or abs(x - x0) > 0.01 or abs(y - y0) > 0.01)
+            if apagado or mudou:
+                tirar.setdefault(pidx, []).extend(pg["pinturas"][i] for i in o["itens"])
+            if mudou:
+                movidos.append({"pagina": pidx, "caixa": o["caixa"], "destino": destino, "escala": escala, "itens": o["itens"]})
+            regioes.append(
+                {
+                    "tipo": "objeto",
+                    "pagina": pidx + 1,
+                    "marcador": o["marcador"],
+                    "texto": "" if apagado else "Objeto gráfico",
+                    "negrito": [],
+                    "template": "",
+                    "valores": {},
+                    "editado": apagado or mudou,
+                    "bloquear_edicao": False,
+                    "align_h": "esquerda",
+                    "align_v": "topo",
+                    "escala": escala,
+                    "page_w": pg["w"],
+                    "page_h": pg["h"],
+                    "area": [destino[0] / pg["w"], destino[1] / pg["h"], destino[2] / pg["w"], destino[3] / pg["h"]],
+                }
+            )
+    if not tirar:
+        return pdf, [], regioes
+    with fitz.open(pdf) as doc:
+        for pidx, pinturas in tirar.items():
+            _apagar_pinturas(doc, doc[pidx], pinturas)
+        return doc.tobytes(), movidos, regioes
+
+
+def colar_objetos(conteudo: bytes, pdf: Path, movidos: list[dict[str, Any]]) -> bytes:
+    """Redesenha os objetos movidos, vetoriais e com as cores originais, na nova posição."""
+    import fitz
+
+    if not movidos:
+        return conteudo
+    paginas = _objetos_do_pdf(str(pdf), pdf.stat().st_mtime_ns)
+    with fitz.open(stream=conteudo, filetype="pdf") as doc:
+        for m in movidos:
+            with fitz.open(pdf) as so_objeto:
+                fonte = so_objeto[m["pagina"]]
+                dele = set(m["itens"])
+                _apagar_pinturas(
+                    so_objeto, fonte,
+                    [p for i, p in enumerate(paginas[m["pagina"]]["pinturas"]) if i not in dele],
+                )
+                # Folga: a caixa não conta esquadrias e pontas do traço (só há este objeto na página).
+                origem = fitz.Rect(m["caixa"]) + (-2, -2, 2, 2)
+                origem &= fonte.rect
+                s, (x0, y0) = m["escala"], m["caixa"][:2]
+                dx, dy = m["destino"][:2]
+                alvo = fitz.Rect(
+                    dx + (origem.x0 - x0) * s, dy + (origem.y0 - y0) * s,
+                    dx + (origem.x1 - x0) * s, dy + (origem.y1 - y0) * s,
+                )
+                doc[m["pagina"]].show_pdf_page(alvo, so_objeto, m["pagina"], clip=origem)
+        return doc.tobytes(garbage=3, deflate=True)
+
+
+# ---------------------------------------------------------------------------
 # Base guardada (fora da pasta da OS) + campos para editar na prévia
 # ---------------------------------------------------------------------------
 
@@ -1092,6 +1360,26 @@ def campos_editaveis(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], list[str]]
             "texto original podem não estar disponíveis."
         )
     return campos, avisos
+
+
+def separar_repetidos(campos: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    Textos iguais na mesma página (ex.: o mesmo @ no Instagram e no TikTok) viram
+    campos próprios: o 1º mantém o marcador, os outros ganham « #2», « #3»…
+    """
+    total = Counter((c.get("pagina"), c["marcador"]) for c in campos)
+    vistos: Counter = Counter()
+    out = []
+    for c in campos:
+        chave = (c.get("pagina"), c["marcador"])
+        if total[chave] > 1:
+            vistos[chave] += 1
+            n = vistos[chave]
+            c = {**c, "texto_pdf": c["marcador"], "ocorrencia": n}
+            if n > 1:
+                c["marcador"] = f"{c['marcador']} #{n}"
+        out.append(c)
+    return out
 
 
 def ultima_prova_da_os(ano: int, nro: int) -> Optional[str]:

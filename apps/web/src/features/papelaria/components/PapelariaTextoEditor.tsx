@@ -20,6 +20,7 @@ import {
   type CampoExtraAlignV,
   type CampoExtraRedeItem,
 } from "@/features/papelaria/papelariaCamposExtras";
+import { escalaEstilo } from "@/features/papelaria/papelariaCamposEstilo";
 import type { PapelariaRedeEstilo } from "@/features/papelaria/types";
 import { cn } from "@sagra/ui";
 
@@ -68,6 +69,8 @@ export type ExtraEditorMeta = {
   /** Logo do partido (extra `partido`): modelo escolhido e altura em pt. */
   logo_id?: string | null;
   logo_altura_pt?: number | null;
+  /** Objeto gráfico da réplica: fator sobre o tamanho original. */
+  escala?: number | null;
 };
 
 function isExtra(regiao: ProvaPdfRegiao): boolean {
@@ -122,14 +125,16 @@ export function PapelariaTextoEditor({
   const modoExtra = isExtra(regiao);
   const modoRedeExtra = regiao.tipo === "rede_extra";
   const modoPartido = regiao.tipo === "partido_extra";
+  const modoObjeto = regiao.tipo === "objeto";
   const permiteNegrito =
-    regiao.tipo !== "rede" && regiao.tipo !== "rede_extra" && !modoPartido;
+    !modoObjeto && regiao.tipo !== "rede" && regiao.tipo !== "rede_extra" && !modoPartido;
   const [logoId, setLogoId] = useState<string | null>(
     extraMeta?.logo_id !== undefined ? extraMeta.logo_id : null,
   );
   const [logoAlturaPt, setLogoAlturaPt] = useState<number>(
     extraMeta?.logo_altura_pt ?? regiao.logo_altura_pt ?? 28.35,
   );
+  const [escalaPct, setEscalaPct] = useState(() => Number(((regiao.escala ?? 1) * 100).toFixed(1)));
   const [texto, setTexto] = useState(regiao.texto);
   const [tamanhoPt, setTamanhoPt] = useState<number>(
     extraMeta?.tamanho_pt ?? regiao.tamanho_pt ?? 11,
@@ -144,10 +149,14 @@ export function PapelariaTextoEditor({
     extraMeta?.align_v ?? regiao.align_v ?? "topo",
   );
   const [xMm, setXMm] = useState(() =>
-    extraMeta?.x_pt != null ? Number(ptParaMm(extraMeta.x_pt).toFixed(2)) : 0,
+    modoObjeto
+      ? Number(ptParaMm(regiao.area[0] * (regiao.page_w || 595)).toFixed(2))
+      : extraMeta?.x_pt != null ? Number(ptParaMm(extraMeta.x_pt).toFixed(2)) : 0,
   );
   const [yMm, setYMm] = useState(() =>
-    extraMeta?.y_pt != null ? Number(ptParaMm(extraMeta.y_pt).toFixed(2)) : 0,
+    modoObjeto
+      ? Number(ptParaMm(regiao.area[1] * (regiao.page_h || 842)).toFixed(2))
+      : extraMeta?.y_pt != null ? Number(ptParaMm(extraMeta.y_pt).toFixed(2)) : 0,
   );
   const [temPosicao, setTemPosicao] = useState(
     extraMeta?.x_pt != null && extraMeta?.y_pt != null,
@@ -266,6 +275,14 @@ export function PapelariaTextoEditor({
   }, []);
 
   const aplicar = () => {
+    if (modoObjeto) {
+      onAplicar(regiao.texto, {
+        escala: escalaEstilo(escalaPct / 100),
+        x_pt: mmParaPt(xMm),
+        y_pt: mmParaPt(yMm),
+      });
+      return;
+    }
     const textoFinal = modoRedeExtra
       ? redesExtra.map((r) => r.valor).join("\n")
       : texto;
@@ -339,7 +356,7 @@ export function PapelariaTextoEditor({
     <div
       ref={caixaRef}
       role="dialog"
-      aria-label={modoPartido ? "Editar logo do partido" : "Editar texto da prévia"}
+      aria-label={modoObjeto ? "Editar objeto gráfico" : modoPartido ? "Editar logo do partido" : "Editar texto da prévia"}
       className="fixed z-[200] rounded-lg border border-sagra-border bg-white p-3 shadow-xl"
       style={{
         left: estilo?.left ?? 0,
@@ -355,7 +372,7 @@ export function PapelariaTextoEditor({
         onCancelarRef.current();
       }}
     >
-      <PapelariaEstiloToolbar
+      {modoObjeto ? null : <PapelariaEstiloToolbar
         className="mb-2.5"
         tamanhoPt={tamanhoPt}
         onTamanhoPt={setTamanhoPt}
@@ -383,8 +400,37 @@ export function PapelariaTextoEditor({
           setTemPosicao(true);
           setYMm(v);
         }}
-      />
-      {modoPartido ? (
+      />}
+      {modoObjeto ? (
+        <div className="flex flex-wrap items-center gap-3">
+          {(
+            [
+              ["Tamanho (%)", escalaPct, setEscalaPct, 5],
+              ["X (mm)", xMm, setXMm, 0.5],
+              ["Y (mm)", yMm, setYMm, 0.5],
+            ] as const
+          ).map(([rotulo, valor, onValor, passo], i) => (
+            <label key={rotulo} className="flex items-center gap-1.5 text-xs font-semibold text-neutral-500">
+              {rotulo}
+              <input
+                type="number"
+                step={passo}
+                min={i === 0 ? 5 : undefined}
+                max={i === 0 ? 2000 : undefined}
+                autoFocus={i === 0}
+                value={valor}
+                className="h-7 w-16 rounded-md border border-sagra-border bg-white px-1.5 text-xs tabular-nums text-neutral-800 outline-none focus:border-secondary-blue focus:ring-1 focus:ring-secondary-blue/30"
+                onChange={(e) => {
+                  if (Number.isFinite(e.target.valueAsNumber)) onValor(e.target.valueAsNumber);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") aplicar();
+                }}
+              />
+            </label>
+          ))}
+        </div>
+      ) : modoPartido ? (
         <PapelariaPartidoLogoEditor
           className="mb-1"
           partido={partido}
@@ -475,7 +521,9 @@ export function PapelariaTextoEditor({
         </div>
       )}
       <p className="mt-1.5 text-xs leading-snug text-neutral-500">
-        {modoPartido
+        {modoObjeto
+          ? "Enter aplica · Esc cancela · 100% é o tamanho original."
+          : modoPartido
           ? "Esc cancela · Aplicar confirma o modelo, o tamanho e a posição da logo."
           : modoRedeExtra
           ? "Esc cancela · Aplicar confirma redes, logo e tipografia."

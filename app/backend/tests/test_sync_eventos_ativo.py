@@ -88,6 +88,7 @@ class Banco:
 def _regras(politicas=None):
     regras = svc.ResilientSynchronizer.__new__(svc.ResilientSynchronizer)
     regras._svc_log = MagicMock()
+    regras.logger = MagicMock()
     regras.config = MagicMock(dias_monitoramento=15)
     regras._acordar_ciclo = threading.Event()
     regras._load_related_policies = MagicMock(return_value=politicas if politicas is not None else {})

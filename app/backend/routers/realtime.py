@@ -40,6 +40,12 @@ _BROADCAST_DEDUPE_SEC = 1.0
 _WS_SEND_TIMEOUT_SEC = 2.0
 _broadcast_lock = threading.Lock()
 _last_broadcast_at: Dict[str, float] = {}
+_last_os_broadcast_at: Dict[Tuple[int, int], float] = {}
+
+
+def last_os_broadcast_at(nro: int, ano: int) -> float:
+    """Instante (monotonic) do último ``system_update`` da OS; 0 se nunca houve."""
+    return _last_os_broadcast_at.get((nro, ano), 0.0)
 
 
 def bind_main_event_loop(loop: asyncio.AbstractEventLoop) -> None:
@@ -433,6 +439,8 @@ class ConnectionManager:
                     )
                     return
                 _last_broadcast_at[key] = now
+        if message.get("type") == "system_update" and message.get("id") and message.get("ano"):
+            _last_os_broadcast_at[(int(message["id"]), int(message["ano"]))] = time.monotonic()
 
         msg_type = message.get("type")
         if msg_type in _SUPPORT_WS_TYPES:

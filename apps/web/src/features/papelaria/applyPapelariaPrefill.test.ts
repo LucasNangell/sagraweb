@@ -4,6 +4,7 @@ import {
   clienteAlteracaoIdentity,
   isClienteAlteracaoPendente,
   mergePapelariaFieldValues,
+  atualizarCamposIntocados,
 } from "./applyPapelariaPrefill";
 
 describe("mergePapelariaFieldValues", () => {
@@ -158,5 +159,29 @@ describe("isClienteAlteracaoPendente", () => {
         ],
       ),
     ).toBe(false);
+  });
+});
+
+describe("atualizarCamposIntocados", () => {
+  it("leva o valor novo da OS só aos campos que ninguém mexeu", () => {
+    expect(
+      atualizarCamposIntocados(
+        { titulo: "Antigo", email: "digitado@x", gabinete: "10", telefone: "1" },
+        { titulo: "Antigo", email: "os@x", gabinete: "10", telefone: "1" },
+        { titulo: "Novo", email: "outro@x", gabinete: "20", cargo: "Deputado" },
+        { gabinete: "10" },
+      ),
+    ).toEqual({
+      titulo: "Novo",
+      email: "digitado@x",
+      gabinete: "10",
+      telefone: "",
+      cargo: "Deputado",
+    });
+  });
+
+  it("nada mudou na OS: devolve o mesmo objeto", () => {
+    const atual = { titulo: "A" };
+    expect(atualizarCamposIntocados(atual, { titulo: "A" }, { titulo: "A" })).toBe(atual);
   });
 });

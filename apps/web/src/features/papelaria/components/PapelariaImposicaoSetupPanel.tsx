@@ -1,6 +1,6 @@
 import { cn } from "@sagra/ui";
 import { AlertTriangle, Loader2, Printer, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { fetchPreviaJuntada } from "@/api/imposicaoPerfil";
 import type {
@@ -103,7 +103,9 @@ export function PapelariaImposicaoSetupPanel({
   useEffect(() => {
     if (!opcoes) return;
     setVariante(varianteInicial(opcoes));
-  }, [opcoes]);
+    // Só quando a máquina ou as variantes mudam: outra atualização da OS não desfaz a escolha.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(opcoes), opcoes?.maquina, varianteMaquina, disponiveis.join()]);
 
   const avisoMaquina =
     variante && maquina && varianteMaquina && variante !== varianteMaquina
@@ -156,7 +158,12 @@ export function PapelariaImposicaoSetupPanel({
     return list;
   }, [ancora, candidatas]);
 
+  /** Montagem feita à mão para esta variante/grade: atualização da OS não a desfaz. */
+  const montagemManualRef = useRef<string | null>(null);
+  const gradeAtual = `${modeloId}:${variante}:${capacidade}`;
+
   const aplicarSugestao = () => {
+    montagemManualRef.current = null;
     if (soPrevia) {
       const next: Record<number, { ano: number; nro: number } | null> = {};
       for (let i = 0; i < capacidade; i++) {
@@ -184,7 +191,7 @@ export function PapelariaImposicaoSetupPanel({
   };
 
   useEffect(() => {
-    if (!variante || !layout) return;
+    if (!variante || !layout || montagemManualRef.current === gradeAtual) return;
     aplicarSugestao();
     // Só ao trocar variante / opções.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -430,6 +437,7 @@ export function PapelariaImposicaoSetupPanel({
                 type="button"
                 className="w-full rounded px-2 py-1.5 text-left text-xs text-slate-500 hover:bg-slate-50"
                 onClick={() => {
+                  montagemManualRef.current = gradeAtual;
                   setSlotMap((prev) => ({ ...prev, [cellFocus]: null }));
                   setCellFocus(null);
                 }}
@@ -448,6 +456,7 @@ export function PapelariaImposicaoSetupPanel({
                       "bg-secondary-blue/10 font-semibold text-secondary-blue",
                   )}
                   onClick={() => {
+                    montagemManualRef.current = gradeAtual;
                     setSlotMap((prev) => ({
                       ...prev,
                       [cellFocus]: { ano: o.ano, nro: o.nro },

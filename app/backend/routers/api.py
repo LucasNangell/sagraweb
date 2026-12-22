@@ -634,6 +634,9 @@ async def startup_bind_realtime_loop():
     )
 
     start_materialized_reconcile_scheduler()
+    from services.os_db_change_watcher import start_os_db_change_watcher
+
+    start_os_db_change_watcher()
     from services.email_auto_receive_scheduler import (
         start_email_auto_receive_scheduler,
     )

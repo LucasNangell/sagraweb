@@ -191,6 +191,7 @@ def test_decide_related_column_matrix():
 def _related_sync_stub():
     sync = svc.ResilientSynchronizer.__new__(svc.ResilientSynchronizer)
     sync._svc_log = MagicMock()
+    sync.logger = MagicMock()
     sync._related_mismatch_gate = svc.StableRelatedMismatchGate(1)
     sync._related_policies = {
         "tabProtocolos": {"enabled": True, "mode": "uni"},
@@ -329,6 +330,7 @@ def test_apply_related_skips_when_live_hash_changed():
     sync._apply_related_candidates(
         mysql_conn, spec, "OS_Atual", [candidate], ["NroProtocoloLinkDet", "AnoProtocoloLinkDet", "CalcPgs1"]
     )
+    sync.logger.notify_api.assert_not_called()
     mysql_conn.rollback.assert_not_called()
     mysql_conn.commit.assert_called_once()
     assert not any(
@@ -377,6 +379,8 @@ def test_apply_related_updates_baseline_only_after_commit_path():
     sqls = [str(call.args[0]) for call in cursor.execute.call_args_list]
     assert any("UPDATE `tabDetalhesServico`" in sql for sql in sqls)
     assert any("INSERT INTO sync_related_baseline" in sql for sql in sqls)
+    # A API é avisada para as telas mostrarem a alteração sem F5.
+    sync.logger.notify_api.assert_called_once_with(84, 2026, "sync_tabdetalhesservico")
 
 
 def test_protocol_allowlist_includes_cota_repro_from_mdb():

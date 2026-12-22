@@ -36,6 +36,7 @@ import { useAccessControl } from "@/features/auth/useAccessControl";
 import { OsFolderRequiredGateModal } from "@/features/os/components/OsFolderRequiredGateModal";
 import { openNetworkFolder } from "@/features/os/osFolderActions";
 import { useSagraWebSocket } from "@/hooks/useSagraWebSocket";
+import { isAdminForceReload } from "@/features/realtime/adminForceRefresh";
 import { tryOpenFileLocally } from "@/lib/sagraLocalOpener";
 import { authenticatedWsPath } from "@/lib/websocket";
 import {
@@ -115,6 +116,7 @@ import {
   clienteAlteracaoIdentity,
   isClienteAlteracaoPendente,
   mergePapelariaFieldValues,
+  atualizarCamposIntocados,
   camposClienteFormulario,
   abrirNaRepeticao,
   internosCliente,
@@ -251,6 +253,8 @@ export function PapelariaCorelPanel({
   const pathMutation = useOsPathMutation();
   const [abrirPastaPending, setAbrirPastaPending] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState<number | null>(null);
+  const selectedModelIdRef = useRef(selectedModelId);
+  selectedModelIdRef.current = selectedModelId;
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [excludedFields, setExcludedFields] = useState<string[]>([]);
   // Observação ao cliente: vai com a prova e aparece destacada no portal de aprovação.
@@ -446,6 +450,31 @@ export function PapelariaCorelPanel({
     }
   }, [activeJobId, anoNum, nroNum, queryClient]);
 
+  /** A OS mudou no banco: relê os dados e, se já aberta, as opções de imposição (máquina). */
+  const atualizarDadosOs = () => {
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.papelaria.contexto(anoNum, nroNum),
+    });
+    if (!imposicaoOpcoes || !selectedModelId) return;
+    fetchImposicaoVariantesOs(anoNum, nroNum, selectedModelId)
+      .then((novas) => {
+        if (selectedModelIdRef.current !== selectedModelId) return;
+        setImposicaoOpcoes((atuais) =>
+          JSON.stringify(atuais) === JSON.stringify(novas) ? atuais : novas,
+        );
+      })
+      .catch(() => {
+        // Mantém as opções na tela; o próximo aviso tenta de novo.
+      });
+  };
+
+  /** Eventos podem ter se perdido (queda do WS) ou vieram agrupados, sem dizer a OS. */
+  const atualizarTudoOs = () => {
+    atualizarDadosOs();
+    void queryClient.invalidateQueries({ queryKey: queryKeys.os.history(anoNum, nroNum) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.os.details(anoNum, nroNum) });
+  };
+
   const { status: papelariaWsStatus } = useSagraWebSocket<{
     type?: string;
     job_id?: number;
@@ -453,16 +482,19 @@ export function PapelariaCorelPanel({
     nro?: number;
     id?: number;
     action?: string;
+    origem?: string;
   }>({
     path: authenticatedWsPath(ponto != null ? String(ponto) : null),
     enabled: hasOs,
     onMessage: (data) => {
-      if (data.type === "system_update" && data.action === "proof_responded") {
-        const osNro = data.id ?? data.nro;
-        if (data.ano !== anoNum || osNro !== nroNum) return;
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.papelaria.contexto(anoNum, nroNum),
-        });
+      if (data.type === "system_update") {
+        if (Number(data.ano) === anoNum && Number(data.id ?? data.nro) === nroNum) {
+          atualizarDadosOs();
+        }
+        return;
+      }
+      if (data.type === "force_refresh" && !isAdminForceReload(data)) {
+        atualizarTudoOs();
         return;
       }
       if (data.type !== "papelaria_job_update") return;
@@ -481,6 +513,13 @@ export function PapelariaCorelPanel({
     },
   });
   const papelariaWsConnected = papelariaWsStatus === "connected";
+  const wsJaConectouRef = useRef(false);
+  useEffect(() => {
+    if (!papelariaWsConnected) return;
+    if (wsJaConectouRef.current) atualizarTudoOs();
+    wsJaConectouRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [papelariaWsConnected]);
 
   const proofFilesQuery = useEmailProofFiles(
     Number.isFinite(anoNum) ? anoNum : null,
@@ -1054,6 +1093,21 @@ export function PapelariaCorelPanel({
       setFieldValues((prev) => mergePapelariaFieldValues(prev, ctx.prefill));
       prefillApplied.current = true;
     }
+  }, [contextQuery.data]);
+
+  // Dados da OS alterados com a tela aberta. Solicitante novo: a Câmara é consultada de novo.
+  const osAplicadaRef = useRef<{ prefill: Record<string, string>; cliente: string } | null>(null);
+  useEffect(() => {
+    const ctx = contextQuery.data;
+    if (!ctx) return;
+    const anterior = osAplicadaRef.current;
+    const prefill = ctx.prefill ?? {};
+    const cliente = `${ctx.os?.titular ?? ""}|${ctx.os?.solicitante ?? ""}`;
+    osAplicadaRef.current = { prefill, cliente };
+    if (!anterior) return;
+    if (anterior.cliente !== cliente) camaraEnrichApplied.current = false;
+    const doCliente = camposClienteFormulario(ctx.cliente_alteracao?.campos);
+    setFieldValues((prev) => atualizarCamposIntocados(prev, anterior.prefill, prefill, doCliente));
   }, [contextQuery.data]);
 
   // Campos omitidos na última prova (também na alteração: é a prova que o cliente viu).

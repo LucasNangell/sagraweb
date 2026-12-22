@@ -86,6 +86,27 @@ export function mergePapelariaFieldValues(
   return { ...prefill, ...current };
 }
 
+/**
+ * A OS mudou com o formulário aberto: leva os valores novos só aos campos que
+ * ainda mostram o valor antigo da OS. O que o operador digitou e o que o cliente
+ * pediu ficam como estão.
+ */
+export function atualizarCamposIntocados(
+  current: Record<string, string>,
+  anterior: Record<string, string>,
+  novo: Record<string, string>,
+  clienteCampos?: Record<string, string> | null,
+): Record<string, string> {
+  const mudou = [...new Set([...Object.keys(anterior), ...Object.keys(novo)])].filter(
+    (k) =>
+      (anterior[k] ?? "") !== (novo[k] ?? "") &&
+      (current[k] ?? "") === (anterior[k] ?? "") &&
+      !(clienteCampos && k in clienteCampos),
+  );
+  if (!mudou.length) return current;
+  return { ...current, ...Object.fromEntries(mudou.map((k) => [k, novo[k] ?? ""])) };
+}
+
 /** Campos do cliente que vão para o formulário (sem as chaves internas `__*`). */
 export function camposClienteFormulario(
   campos: Record<string, string> | null | undefined,

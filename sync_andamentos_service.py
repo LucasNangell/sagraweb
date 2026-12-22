@@ -1200,6 +1200,10 @@ class ResilientSynchronizer(core.AndamentosSynchronizer):
                         table, acao, f"{nro}/{ano}", nro, ano, source_name, campos
                     )
             self._auditar_access(mysql_conn, auditoria)
+            # Sem isto a máquina, o título etc. só mudavam na web ao recarregar. A ação leva a
+            # tabela: a API descarta avisos iguais da mesma OS em menos de 1 s.
+            for _acao, nro, ano, _campos in gravados:
+                self.logger.notify_api(nro, ano, f"sync_{table.lower()}")
         finally:
             cursor.close()
         return gravados

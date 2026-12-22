@@ -223,6 +223,30 @@ describe("PapelariaImposicaoSetupPanel", () => {
     await waitFor(() => expect(screen.getByTestId("imposicao-setup-slot-0")).toHaveTextContent("06000"));
   });
 
+  it("OS atualizada: mantém a montagem à mão e acompanha a troca de máquina", async () => {
+    previaMock.mockResolvedValue({ ok: true, slots: [1], total_slots: 4, folhas: 1, max_slots: 4 });
+    const painel = (o: ImposicaoVariantesResponse) => (
+      <PapelariaImposicaoSetupPanel ano={2026} nro={6000} modeloId={7} opcoes={o} onGenerate={vi.fn()} />
+    );
+    const naMaquina = (maquina: string, variante: "offset" | "digital") => ({
+      ...opcoesComDigital(),
+      maquina,
+      variante_maquina: variante,
+    });
+    const { rerender } = render(painel(naMaquina("SM 74", "offset")));
+    await waitFor(() =>
+      expect(screen.getByTestId("imposicao-setup-slot-2")).toHaveTextContent("06101"),
+    );
+    fireEvent.click(screen.getByTestId("imposicao-setup-slot-2"));
+    fireEvent.click(screen.getByText("Limpar slot"));
+    rerender(painel(naMaquina("SM 74", "offset")));
+    expect(screen.getByTestId("imposicao-setup-slot-2")).not.toHaveTextContent("06101");
+
+    rerender(painel(naMaquina("Digital Cor", "digital")));
+    expect(screen.getByText("Digital Cor")).toBeInTheDocument();
+    expect(screen.getByTestId("imposicao-setup-confirmar-digital")).toBeInTheDocument();
+  });
+
   it("máquina offset pré-seleciona Offset mesmo com Digital disponível", () => {
     const op = { ...opcoesComDigital(), maquina: "Komori", variante_maquina: "offset" as const };
     op.variantes_disponiveis = ["digital", "offset"];

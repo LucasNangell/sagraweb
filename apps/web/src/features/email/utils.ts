@@ -408,7 +408,11 @@ export function serializeEmailDocument(doc: Document): string {
   const doctype = dt
     ? `<!DOCTYPE ${dt.name}>`
     : "<!DOCTYPE html>";
-  return `${doctype}${doc.documentElement.outerHTML}`;
+  // CSS e contenteditable existem só para a edição na tela; não vão no e-mail.
+  const html = doc.documentElement.outerHTML
+    .replace(`<style>${RESPONSIVE_EMAIL_EDIT_CSS}</style>`, "")
+    .replace(/ contenteditable="(true|false)"/g, "");
+  return `${doctype}${html}`;
 }
 
 export function sanitizeEmailHtml(html: string): string {

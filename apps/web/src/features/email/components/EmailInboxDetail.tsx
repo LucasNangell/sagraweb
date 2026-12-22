@@ -63,6 +63,7 @@ interface EmailInboxDetailProps {
     to: string;
     subject: string;
     template_model_id: number;
+    html?: string;
   }) => Promise<SendPtResult>;
   onSaveEmail: (payload: {
     os: number;
@@ -203,7 +204,7 @@ export function EmailInboxDetail({
     }
   };
 
-  const handleReply = async (templateId: number) => {
+  const handleReply = async (templateId: number, html?: string) => {
     if (!osAnoPair || !osReady) {
       toast.error("Informe uma OS existente (número e ano válidos).");
       return;
@@ -216,6 +217,7 @@ export function EmailInboxDetail({
         to: email.email,
         subject: replySubject(email.subject),
         template_model_id: templateId,
+        html,
       });
       if (result.andamento_status === "falhou") {
         toast.warning("Resposta enviada, mas o andamento não foi registrado na OS.");
@@ -549,7 +551,7 @@ export function EmailInboxDetail({
           defaultSubject={replySubject(email.subject)}
           sending={replying}
           onClose={() => setReplyOpen(false)}
-          onSend={(templateId) => void handleReply(templateId)}
+          onSend={(templateId, html) => void handleReply(templateId, html)}
         />
       ) : null}
     </div>

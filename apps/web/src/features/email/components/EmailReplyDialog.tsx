@@ -3,7 +3,8 @@ import { Loader2, Send } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useReplyTemplates } from "@/api/hooks/useEmailQueries";
-import { EmailHtmlViewer } from "./EmailHtmlViewer";
+import type { ReplyTemplate } from "../types";
+import { EmailHtmlEditor } from "./EmailHtmlEditor";
 
 interface EmailReplyDialogProps {
   os: number;
@@ -12,7 +13,8 @@ interface EmailReplyDialogProps {
   defaultSubject: string;
   sending: boolean;
   onClose: () => void;
-  onSend: (templateId: number) => void;
+  /** `html` só vem quando o texto do modelo foi editado. */
+  onSend: (templateId: number, html?: string) => void;
 }
 
 export function EmailReplyDialog({
@@ -25,17 +27,28 @@ export function EmailReplyDialog({
   onSend,
 }: EmailReplyDialogProps) {
   const query = useReplyTemplates(ano, os);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selected, setSelected] = useState<ReplyTemplate | null>(null);
+  const [editedHtml, setEditedHtml] = useState<string>();
   const templates = query.data?.templates ?? [];
-  const selected = templates.find((t) => t.id === selectedId) ?? null;
+
+  const confirmDiscard = () =>
+    editedHtml === undefined || window.confirm("Descartar o texto editado?");
+  const close = () => {
+    if (!sending && confirmDiscard()) onClose();
+  };
+  const select = (template: ReplyTemplate) => {
+    if (template.id === selected?.id || !confirmDiscard()) return;
+    setSelected(template);
+    setEditedHtml(undefined);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !sending) onClose();
+      if (e.key === "Escape") close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, sending]);
+  });
 
   return (
     <div
@@ -43,7 +56,7 @@ export function EmailReplyDialog({
       role="dialog"
       aria-modal
       aria-label="Responder e-mail"
-      onClick={sending ? undefined : onClose}
+      onClick={close}
     >
       <div
         className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-xl"
@@ -53,7 +66,7 @@ export function EmailReplyDialog({
           Responder — OS {os}/{ano}
         </h2>
         <p className="mt-1 text-xs text-slate-500">
-          Escolha o modelo e confira a prévia. O envio registra o andamento «Pendência
+          Escolha o modelo e, se precisar, edite o texto: a mudança vale só para este envio. O envio registra o andamento «Pendência
           Usuário» na OS.
         </p>
 
@@ -79,12 +92,12 @@ export function EmailReplyDialog({
                   <button
                     type="button"
                     autoFocus={t === templates[0]}
-                    aria-pressed={t.id === selectedId}
+                    aria-pressed={t.id === selected?.id}
                     disabled={sending}
-                    onClick={() => setSelectedId(t.id)}
+                    onClick={() => select(t)}
                     className={cn(
                       "w-full rounded-md px-2 py-2 text-left text-sm",
-                      t.id === selectedId
+                      t.id === selected?.id
                         ? "bg-secondary-blue/10 font-semibold text-secondary-blue"
                         : "text-slate-700 hover:bg-slate-100",
                     )}
@@ -103,7 +116,7 @@ export function EmailReplyDialog({
                   <p className="mb-3 text-xs text-slate-600">
                     <strong>Assunto:</strong> {selected.subject || defaultSubject}
                   </p>
-                  <EmailHtmlViewer html={selected.html} />
+                  <EmailHtmlEditor key={selected.id} html={selected.html} onChange={setEditedHtml} />
                 </>
               ) : (
                 <p className="text-sm text-slate-500">Selecione um modelo para ver a prévia.</p>
@@ -116,7 +129,7 @@ export function EmailReplyDialog({
           <button
             type="button"
             className="sagra-btn sagra-btn--outline sagra-btn--md"
-            onClick={onClose}
+            onClick={close}
             disabled={sending}
           >
             Cancelar
@@ -125,7 +138,7 @@ export function EmailReplyDialog({
             type="button"
             className="sagra-btn sagra-btn--secondary sagra-btn--md"
             disabled={sending || !selected}
-            onClick={() => selected && onSend(selected.id)}
+            onClick={() => selected && onSend(selected.id, editedHtml)}
           >
             {sending ? (
               <Loader2 className="size-4 animate-spin" aria-hidden />

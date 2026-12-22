@@ -120,6 +120,14 @@ def test_resposta_envia_o_modelo_escolhido(ctx):
     assert ctx.andamentos[0]["email_type"] == "reply"
 
 
+def test_texto_editado_substitui_o_corpo_e_e_sanitizado(ctx):
+    _send(ctx, html="<p>Texto editado</p><script>alert(1)</script>")
+    body = ctx.sent[0]["html_body"]
+    assert "<p>Texto editado</p>" in body
+    assert "<script" not in body
+    assert ctx.sent[0]["subject"] == "RE: Pedido"
+
+
 def test_assunto_do_modelo_prevalece(ctx):
     ctx.model = _model(assunto="OS {{nr_os}} recebida")
     _send(ctx)

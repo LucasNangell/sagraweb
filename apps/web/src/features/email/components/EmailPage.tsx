@@ -173,7 +173,7 @@ export function EmailPage() {
                   category: "Lido e Desconsiderado",
                 });
               }}
-              onReply={({ os, ano, email_entry_id, to, subject, template_model_id }) =>
+              onReply={({ os, ano, email_entry_id, to, subject, template_model_id, html }) =>
                 sendPtMutation.mutateAsync({
                   os,
                   ano,
@@ -181,6 +181,7 @@ export function EmailPage() {
                   to: [to],
                   subject,
                   template_model_id,
+                  html,
                   ponto,
                   type: "reply",
                   email_entry_id,

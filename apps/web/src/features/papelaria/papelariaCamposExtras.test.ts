@@ -235,7 +235,20 @@ describe("ajustarNegrito", () => {
     expect(ajustarNegrito([[5, 8]], "Dep. Ana/SP", "Dep. Ana B/SP", 10)).toEqual([[5, 10]]);
     expect(ajustarNegrito([[5, 8]], "Dep. Ana/SP", "Ana/SP", 0)).toEqual([[0, 3]]);
     expect(ajustarNegrito([[5, 8]], "Dep. Ana/SP", "Dep. Bia/SP", 8)).toEqual([[5, 8]]);
-    expect(ajustarNegrito([[5, 8]], "Dep. Ana/SP", "Dep. /SP", 5)).toEqual([]);
+    expect(ajustarNegrito([[5, 8]], "Dep. Ana/SP", "Dep. /SP", 5)).toEqual([[5, 5]]);
+  });
+  it("apagar e redigitar, ou digitar no começo, continua em negrito", () => {
+    const digitar = (ranges: Array<[number, number]>, passos: Array<[string, number]>) =>
+      passos.slice(1).reduce((r, [t, c], i) => ajustarNegrito(r, passos[i]![0], t, c), ranges);
+    expect(digitar([[0, 3]], [["Ana", 3], ["", 0], ["B", 1], ["Bi", 2]])).toEqual([[0, 2]]);
+    expect(digitar([[0, 3]], [["Ana", 3], ["DAna", 1], ["D Ana", 2]])).toEqual([[0, 5]]);
+    // Só a 1ª letra do trecho no meio do texto.
+    expect(digitar([[2, 5]], [["O Ana", 3], ["O na", 2], ["O Ina", 3]])).toEqual([[2, 5]]);
+    // Começo da 2ª linha (negrito) e linha nova depois de uma em negrito.
+    expect(digitar([[2, 4]], [["A\nBC", 2], ["A\nxBC", 3]])).toEqual([[2, 5]]);
+    expect(digitar([[0, 1]], [["A", 1], ["A\n", 2], ["A\nB", 3]])).toEqual([[0, 3]]);
+    // O marcador some se a edição seguinte for em outro lugar.
+    expect(digitar([[5, 8]], [["Dep. Ana", 8], ["Dep. ", 5], ["xDep. ", 1]])).toEqual([]);
   });
   it("letra repetida: vale a posição do cursor", () => {
     expect(ajustarNegrito([[0, 1]], "aa", "aaa", 3)).toEqual([[0, 1]]);

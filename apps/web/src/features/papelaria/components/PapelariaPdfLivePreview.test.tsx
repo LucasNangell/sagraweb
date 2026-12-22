@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({ previaPdfAoVivo: vi.fn() }));
 vi.mock("@/api/papelariaProvaPdf", () => api);
 
+import type { ProvaPdfRegiao } from "@/api/papelariaProvaPdf";
+import { interpretarEdicao } from "@/features/papelaria/papelariaTextosEditados";
+
 import {
   clampZoom,
   deveUsarPreviaPdfAoVivo,
@@ -253,6 +256,30 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
       "Ana",
       expect.objectContaining({ negrito: [[0, 2]] }),
     );
+  });
+
+  it("editar sem mexer no alinhamento não desfaz a posição do campo movido", async () => {
+    const { onEditarTexto } = renderEditavel();
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "Editar texto: Ana" }));
+    fireEvent.click(screen.getByRole("button", { name: "Negrito" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Texto" }), { key: "Enter", shiftKey: true });
+    const meta = onEditarTexto.mock.calls[0]?.[2] as Record<string, unknown>;
+    expect(meta).not.toHaveProperty("x_pt");
+    expect(meta).not.toHaveProperty("y_pt");
+  });
+
+  it("nome que nasce em negrito: apagar e redigitar segue inteiro em negrito", async () => {
+    const { onEditarTexto } = renderEditavel();
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "Editar texto: Ana" }));
+    const campo = screen.getByRole("textbox", { name: "Texto" });
+    fireEvent.click(screen.getByRole("button", { name: "Negrito" }));
+    for (const value of ["", "B", "Bi", "Bia"]) fireEvent.change(campo, { target: { value } });
+    fireEvent.keyDown(campo, { key: "Enter", shiftKey: true });
+    const [r, texto, meta] = onEditarTexto.mock.calls[0] as [ProvaPdfRegiao, string, { negrito: Array<[number, number]> }];
+    expect(meta.negrito).toEqual([[0, 3]]);
+    expect(
+      interpretarEdicao({ ...r, fonte_negrito: true, negrito: [[0, 3]] }, texto, new Set(["nome_deputado"]), meta.negrito),
+    ).toEqual({ tipo: "variavel", chave: "nome_deputado", valor: "Bia" });
   });
 
   it("Ctrl+Enter também aplica", async () => {

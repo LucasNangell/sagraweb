@@ -364,7 +364,8 @@ export function selecaoEstaEmNegrito(
 
 /**
  * Acompanha a digitação: os trechos em negrito andam junto com o texto e o que
- * entra herda o negrito do que foi substituído (ou da letra à esquerda).
+ * entra herda o negrito do que foi substituído (ou da letra ao lado). Apagar um
+ * trecho em negrito deixa um intervalo vazio: redigitar ali volta em negrito.
  * `cursor` é a posição depois da edição (desempata letras repetidas).
  */
 export function ajustarNegrito(
@@ -387,7 +388,10 @@ export function ajustarNegrito(
   const fimAntes = antes.length - sufixo;
   const fimDepois = depois.length - sufixo;
   const em = (i: number) => ranges.some(([a, b]) => i >= a && i < b);
-  const herda = fimAntes > ini ? em(ini) : em(ini - 1);
+  // No começo do texto ou da linha vale a letra da direita.
+  const direita = ini === 0 || (antes[ini - 1] === "\n" && ini < antes.length && antes[ini] !== "\n");
+  const herda =
+    fimAntes > ini ? em(ini) : em(direita ? ini : ini - 1) || ranges.some(([a, b]) => a === b && a === ini);
   const partes: Array<[number, number]> = [
     ...ranges.map(([a, b]) => [a, Math.min(b, ini)] as [number, number]),
     ...(herda ? [[ini, fimDepois] as [number, number]] : []),
@@ -401,6 +405,7 @@ export function ajustarNegrito(
     if (ultimo && a <= ultimo[1]) ultimo[1] = Math.max(ultimo[1], b);
     else out.push([a, b]);
   }
+  if (herda && fimDepois === ini) out.push([ini, ini]);
   return out;
 }
 
@@ -411,13 +416,14 @@ export function intervaloDoNegrito(start: number, end: number, textoLen: number)
 
 /** Une intervalos de negrito e aplica/remove no range [start, end). */
 export function toggleNegritoRange(
-  ranges: Array<[number, number]>,
+  atuais: Array<[number, number]>,
   start: number,
   end: number,
   textoLen: number,
 ): Array<[number, number]> {
   const a = Math.max(0, Math.min(textoLen, Math.floor(start)));
   const b = Math.max(0, Math.min(textoLen, Math.floor(end)));
+  const ranges = atuais.filter(([x, y]) => y > x);
   if (b <= a) return ranges;
   // Cobertura atual do intervalo
   let coberto = 0;

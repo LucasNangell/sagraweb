@@ -153,6 +153,7 @@ export function PapelariaTextoEditor({
   const [alignV, setAlignV] = useState<CampoExtraAlignV | undefined>(
     extraMeta?.align_v ?? regiao.align_v,
   );
+  const [alignInicial] = useState({ h: alignH, v: alignV });
   const [xMm, setXMm] = useState(() =>
     modoObjeto
       ? Number(ptParaMm(regiao.area[0] * (regiao.page_w || 595)).toFixed(2))
@@ -308,16 +309,15 @@ export function PapelariaTextoEditor({
       negrito: permiteNegrito ? negrito : [],
       ...(alignH ? { align_h: alignH } : {}),
       ...(alignV ? { align_v: alignV } : {}),
-      x_pt: modoExtra
-        ? temPosicao
-          ? mmParaPt(xMm)
-          : (extraMeta?.x_pt ?? null)
-        : null,
-      y_pt: modoExtra
-        ? temPosicao
-          ? mmParaPt(yMm)
-          : (extraMeta?.y_pt ?? null)
-        : null,
+      ...(modoExtra
+        ? {
+            x_pt: temPosicao ? mmParaPt(xMm) : (extraMeta?.x_pt ?? null),
+            y_pt: temPosicao ? mmParaPt(yMm) : (extraMeta?.y_pt ?? null),
+          }
+        : // Campo do modelo já movido fica onde está; a âncora só é refeita se o alinhamento mudar.
+          alignH !== alignInicial.h || alignV !== alignInicial.v
+          ? { x_pt: null, y_pt: null }
+          : {}),
       ...(modoRedeExtra
         ? {
             redes: redesExtra,

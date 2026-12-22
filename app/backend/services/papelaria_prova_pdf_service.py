@@ -21,6 +21,7 @@ import logging
 import os
 import re
 import time
+import zlib
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -402,7 +403,8 @@ def _fonte_da_biblioteca(
         return None
     chave = str(caminho)
     if chave not in cache:
-        recurso = f"SGFB{len(cache) + 1}"
+        # Nome fixo por fonte: um «SGFB1» já existente na página seria devolvido no lugar desta.
+        recurso = f"SGF{zlib.crc32(caminho.name.encode()):08X}"
         xref = page.insert_font(fontname=recurso, fontbuffer=caminho.read_bytes())
         emb = ler_fonte_embutida(doc, xref)
         cache[chave] = (xref, recurso, emb) if emb else None
@@ -510,6 +512,21 @@ def _span_base(grupo: list[dict[str, Any]]) -> dict[str, Any]:
         if not _eh_fonte_negrito(_nome_sem_subconjunto(span["font"])):
             return span
     return com_texto[0]
+
+
+def _negrito_do_grupo(grupo: list[dict[str, Any]]) -> list[tuple[int, int]]:
+    """Intervalos de ``_texto_do_grupo`` que o PDF desenha em fonte negrito."""
+    bruto = "".join(_texto_span(s) for s in grupo)
+    recuo = len(bruto) - len(bruto.lstrip())
+    lim = len(bruto.strip())
+    out: list[tuple[int, int]] = []
+    pos = -recuo
+    for span in grupo:
+        fim = pos + len(_texto_span(span))
+        if _eh_fonte_negrito(_nome_sem_subconjunto(span["font"])) and max(0, pos) < min(lim, fim):
+            out.append((max(0, pos), min(lim, fim)))
+        pos = fim
+    return out
 
 
 def _bbox_do_grupo(grupo: list[dict[str, Any]]) -> tuple[float, float, float, float]:
@@ -987,25 +1004,19 @@ def _chave_fonte(nome: str) -> str:
 def _familia_fonte(nome: str) -> str:
     """Família tipográfica sem sufixo de estilo (regular/bold/italic…)."""
     chave = re.sub(r"[^a-z0-9]", "", _nome_fonte_legivel(nome).lower())
-    for sufixo in (
-        "bolditalic",
-        "boldoblique",
-        "blackitalic",
-        "semibold",
-        "bold",
-        "black",
-        "heavy",
-        "italic",
-        "oblique",
-        "regular",
-        "medium",
-        "light",
-        "mt",
-        "psmt",
-    ):
-        if chave.endswith(sufixo) and len(chave) > len(sufixo):
-            chave = chave[: -len(sufixo)]
+    # Repete até não sobrar estilo: «Medium-SemiBold», «SemiboldItalic», «BoldMT»…
+    while m := _SUFIXO_ESTILO.fullmatch(chave):
+        chave = m.group(1)
     return chave
+
+
+_SUFIXO_ESTILO = re.compile(
+    r"(.+?)(?:semi|demi|extra|bold|black|heavy|italic|oblique|regular|medium|light|psmt|ps|mt)"
+)
+
+
+def _eh_fonte_italica(nome: str) -> bool:
+    return bool(re.search(r"italic|oblique", _nome_fonte_legivel(nome).lower()))
 
 
 def _eh_fonte_negrito(nome: str) -> bool:
@@ -1029,29 +1040,62 @@ def _fonte_do_span(
     return None
 
 
-def _resolver_fonte_negrito(
+def _resolver_variante(
     doc: Any,
+    page: Any,
     fontes_pg: dict[str, tuple[int, str]],
-    fonte_regular: FonteEmbutida,
+    fonte: FonteEmbutida,
+    texto: str,
     fontes_cache: dict[int, FonteEmbutida],
+    biblioteca: dict[str, Optional[tuple[int, str, FonteEmbutida]]],
+    *,
+    negrito: bool,
 ) -> Optional[tuple[int, str, FonteEmbutida]]:
-    """Localiza variante Bold/Black da mesma família já embutida no PDF."""
-    familia = _familia_fonte(fonte_regular.nome)
+    """
+    Fonte da mesma família em negrito (ou normal) que tenha as letras de
+    ``texto``: a do próprio PDF ou, se faltar, a da biblioteca de fontes.
+    """
+    from services import papelaria_fontes_service as fontes_svc
+
+    familia, italica = _familia_fonte(fonte.nome), _eh_fonte_italica(fonte.nome)
+
+    def serve(nome: str) -> bool:
+        return (
+            _eh_fonte_negrito(nome) == negrito
+            and _eh_fonte_italica(nome) == italica
+            and _familia_fonte(nome) == familia
+        )
+
     for nome, (xref, recurso) in fontes_pg.items():
-        if xref == fonte_regular.xref:
+        if xref == fonte.xref or not serve(nome):
             continue
-        if not _eh_fonte_negrito(nome):
-            continue
-        if _familia_fonte(nome) != familia:
-            continue
-        emb = fontes_cache.get(xref)
+        emb = fontes_cache.get(xref) or ler_fonte_embutida(doc, xref)
         if emb is None:
-            emb = ler_fonte_embutida(doc, xref)
-            if emb is None:
-                continue
-            fontes_cache[xref] = emb
-        return xref, recurso, emb
+            continue
+        fontes_cache[xref] = emb
+        if not emb.faltando(texto):
+            return xref, recurso, emb
+    for info in fontes_svc.listar():
+        if serve(info["nome"]):
+            achada = _fonte_da_biblioteca(doc, page, info["nome"], texto, biblioteca)
+            if achada is not None:
+                return achada
     return None
+
+
+def _texto_dos_intervalos(texto: str, ranges: list[tuple[int, int]], negrito: bool) -> str:
+    return "".join(t for t, n in _segmentos_com_negrito(texto, ranges) if n == negrito)
+
+
+def _op_texto(
+    cor: str, recurso: str, tam: float, tc: float, x: float, y: float, hexa: str, *, engrossar: bool = False
+) -> str:
+    """Operadores de um trecho; ``engrossar`` simula o negrito com contorno na mesma cor."""
+    op = f"BT {cor} /{recurso} {tam:.4f} Tf {tc:.4f} Tc 1 0 0 1 {x:.4f} {y:.4f} Tm <{hexa}> Tj ET"
+    if not engrossar:
+        return op
+    contorno = re.sub(r"(?<=\s)(?:k|rg|g|cs|scn?)(?=\s|$)", lambda m: m.group(0).upper(), cor)
+    return f"q {contorno} {tam * 0.03:.4f} w 2 Tr {op} Q"
 
 
 def _segmentos_com_negrito(
@@ -1426,8 +1470,8 @@ def renderizar(
 
     Remove só o texto de cada marcador e escreve o texto novo com a fonte
     embutida no PDF, mesmo tamanho, cor e espaçamento entre letras.
-    Se houver `**negrito**` sem Bold embutida, desenha em regular e acrescenta
-    aviso em ``avisos`` (quando fornecido).
+    Se houver `**negrito**` sem a fonte em negrito (no PDF ou na biblioteca), simula
+    o negrito e acrescenta aviso em ``avisos`` (quando fornecido).
     """
     import fitz
 
@@ -1485,6 +1529,7 @@ def renderizar(
                     or originais.get(_texto_span(base).strip())
                     or _cor_do_span(cores, base["bbox"]),
                     "topo_y": float(base["origin"][1]),
+                    "negrito": _negrito_do_grupo(grupo),
                 }
 
             extras_pg: dict[str, dict[str, Any]] = {}
@@ -1586,28 +1631,53 @@ def renderizar(
                 if campo.get("uppercase"):
                     texto = texto.upper()
                     # Ranges de negrito: offsets se mantêm (mesma quantidade de chars).
+                # Texto que já nasce em negrito no modelo: sem marca, continua negrito;
+                # com ``negrito_manual`` valem só os trechos marcados no editor.
+                base_negrito = _eh_fonte_negrito(fonte.nome)
+                if base_negrito and not (editado and estilo_item.get("negrito_manual")):
+                    ranges_negrito = [(0, len(texto))] if texto else []
+                elif not editado and campo.get("somente_se_editado") and texto == campo.get("texto_pdf", campo["marcador"]):
+                    # Réplica só movida/redimensionada: mantém o negrito parcial da linha.
+                    ranges_negrito = alvo["negrito"]
                 fonte_bold: Optional[FonteEmbutida] = None
                 bold_xref = 0
                 bold_recurso = ""
-                if ranges_negrito:
-                    resolvida = _resolver_fonte_negrito(
-                        doc, fontes_pg, fonte, fontes_cache
+                normal_txt = _texto_dos_intervalos(texto, ranges_negrito, False)
+                negrito_txt = _texto_dos_intervalos(texto, ranges_negrito, True)
+                if base_negrito and normal_txt.strip():
+                    normal = _resolver_variante(
+                        doc, page, fontes_pg, fonte, normal_txt, fontes_cache, biblioteca, negrito=False
                     )
-                    if resolvida is None:
-                        msg = (
-                            f"O campo «{campo['marcador']}» usa negrito (`**...**`), "
-                            f"mas o PDF não tem a Bold da família «{fonte.nome}» "
-                            "incorporada — o trecho saiu em regular. Exporte do "
-                            "CorelDRAW com a variante Bold incorporada (sem subconjunto)."
-                        )
+                    if normal is None:
                         if avisos is not None:
-                            avisos.append(msg)
-                        ranges_negrito = []
+                            avisos.append(
+                                f"Não dá para tirar o negrito do campo «{campo['marcador']}»: falta a "
+                                f"versão normal da fonte {fonte.nome}. Envie-a em Configurações → "
+                                "Papelaria → Fontes."
+                            )
+                        ranges_negrito, normal_txt, negrito_txt = [(0, len(texto))], "", texto
                     else:
+                        # A fonte do modelo passa a ser a dos trechos em negrito.
+                        bold_xref, bold_recurso, fonte_bold = alvo["xref"], alvo["recurso"], fonte
+                        alvo = {**alvo, "xref": normal[0], "recurso": normal[1], "fonte_medida": fonte}
+                        fonte = normal[2]
+                elif not base_negrito and negrito_txt.strip():
+                    resolvida = _resolver_variante(
+                        doc, page, fontes_pg, fonte, negrito_txt, fontes_cache, biblioteca, negrito=True
+                    )
+                    if resolvida is not None:
                         bold_xref, bold_recurso, fonte_bold = resolvida
-                faltam = fonte.faltando(texto)
+                    elif avisos is not None:
+                        avisos.append(
+                            f"O campo «{campo['marcador']}» usa negrito, mas falta a versão negrito da "
+                            f"fonte {fonte.nome}: o negrito foi simulado. Para o traço original, "
+                            "envie-a em Configurações → Papelaria → Fontes."
+                        )
+                faltam = fonte.faltando(normal_txt if fonte_bold is not None else texto)
                 if faltam:
-                    inteira = _fonte_da_biblioteca(doc, page, fonte.nome, texto, biblioteca)
+                    inteira = _fonte_da_biblioteca(
+                        doc, page, fonte.nome, normal_txt if fonte_bold is not None else texto, biblioteca
+                    )
                     if inteira is None:
                         raise ProvaPdfError(
                             f"A fonte {fonte.nome} do PDF não tem os caracteres {' '.join(faltam)} "
@@ -1616,21 +1686,17 @@ def renderizar(
                         )
                     xref_i, recurso_i, fonte = inteira
                     alvo = {**alvo, "xref": xref_i, "recurso": recurso_i}
-                if fonte_bold is not None:
-                    negrito_txt = "".join(
-                        texto[a:b] for a, b in ranges_negrito if 0 <= a < b <= len(texto)
-                    )
-                    faltam_b = fonte_bold.faltando(negrito_txt)
-                    if faltam_b:
-                        inteira = _fonte_da_biblioteca(doc, page, fonte_bold.nome, negrito_txt, biblioteca)
-                        if inteira is None:
-                            raise ProvaPdfError(
-                                f"A fonte negrito {fonte_bold.nome} não tem os caracteres "
-                                f"{' '.join(faltam_b)} (campo «{campo['marcador']}»). Envie a fonte "
-                                "inteira em Configurações → Papelaria → Fontes, ou exporte o PDF com a "
-                                "fonte Bold inteira (sem subconjunto)."
-                            )
-                        bold_xref, bold_recurso, fonte_bold = inteira
+                if fonte_bold is not None and (faltam_b := fonte_bold.faltando(negrito_txt)):
+                    inteira = _fonte_da_biblioteca(doc, page, fonte_bold.nome, negrito_txt, biblioteca)
+                    if inteira is None:
+                        raise ProvaPdfError(
+                            f"A fonte negrito {fonte_bold.nome} não tem os caracteres "
+                            f"{' '.join(faltam_b)} (campo «{campo['marcador']}»). Envie a fonte "
+                            "inteira em Configurações → Papelaria → Fontes, ou exporte o PDF com a "
+                            "fonte Bold inteira (sem subconjunto)."
+                        )
+                    bold_xref, bold_recurso, fonte_bold = inteira
+                alvo = {**alvo, "base_negrito": base_negrito}
                 planos.append(
                     (campo, alvo, fonte, texto, ranges_negrito, fonte_bold, bold_xref, bold_recurso, editado)
                 )
@@ -1691,6 +1757,7 @@ def renderizar(
                         "editado": editado,
                         "bloquear_edicao": bool(campo.get("bloquear_edicao")),
                         "fonte": getattr(fonte, "nome", None),
+                        "fonte_negrito": alvo["base_negrito"],
                         **_grupo_da_regiao(campo, grupo_exibido),
                         "page_w": largura_pg,
                         "page_h": altura_pg,
@@ -1720,7 +1787,7 @@ def renderizar(
                 if not texto:
                     continue
                 tam = alvo["tamanho"]
-                tc = _espacamento_do_marcador(fonte, alvo["chars"], tam)
+                tc = _espacamento_do_marcador(alvo.get("fonte_medida") or fonte, alvo["chars"], tam)
                 if estilo_campo.get("tamanho_pt") is not None:
                     novo_tam = float(estilo_campo["tamanho_pt"])
                     if tam > 0:
@@ -1910,9 +1977,10 @@ def renderizar(
                         else:
                             f_use, rec_use = fonte, alvo["recurso"]
                         ops.append(
-                            f"BT {alvo['cor']} /{rec_use} {tam:.4f} Tf {tc:.4f} Tc "
-                            f"1 0 0 1 {cursor:.4f} {altura_pg - y:.4f} Tm "
-                            f"<{f_use.codificar(trecho)}> Tj ET"
+                            _op_texto(
+                                alvo["cor"], rec_use, tam, tc, cursor, altura_pg - y, f_use.codificar(trecho),
+                                engrossar=negrito and fonte_bold is None and not alvo["base_negrito"],
+                            )
                         )
                         cursor += f_use.largura(trecho, tam, tc)
                 if desenhada is not None:
@@ -1925,14 +1993,28 @@ def renderizar(
             ops.append("Q")
             if regioes is not None:
                 # Textos não editados (base da repetição): clicáveis, mas intactos.
+                nomes_xref = {xref: nome for nome, (xref, _rec) in fontes_pg.items()}
                 for campo, alvo in fixos:
+                    # Linha juntada (pedaços lado a lado): o texto inteiro.
+                    texto = campo.get("template") or campo["marcador"]
+                    nome_fonte = nomes_xref.get(alvo["xref"]) or ""
+                    base_negrito = _eh_fonte_negrito(nome_fonte)
+                    if base_negrito:
+                        negrito_fixo = [[0, len(texto)]]
+                    elif texto == campo.get("texto_pdf", campo["marcador"]):
+                        negrito_fixo = [[a, b] for a, b in alvo["negrito"]]
+                    else:
+                        negrito_fixo = []
                     regioes.append(
                         {
                             "pagina": pidx + 1,
                             "marcador": campo["marcador"],
-                            # Linha juntada (pedaços lado a lado): o texto inteiro.
-                            "texto": campo.get("template") or campo["marcador"],
-                            "negrito": [],
+                            "texto": texto,
+                            "negrito": negrito_fixo,
+                            "fonte": nome_fonte or None,
+                            "fonte_negrito": base_negrito,
+                            # Sem isto, o editor aplicava o tamanho padrão (11 pt).
+                            "tamanho_pt": float(alvo["tamanho"]),
                             "template": "",
                             "valores": {},
                             "editado": False,

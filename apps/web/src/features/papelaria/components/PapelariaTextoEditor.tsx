@@ -13,6 +13,8 @@ import type { ProvaPdfRegiao } from "@/api/papelariaProvaPdf";
 import {
   mmParaPt,
   ptParaMm,
+  ajustarNegrito,
+  intervaloDoNegrito,
   segmentosComNegrito,
   selecaoEstaEmNegrito,
   toggleNegritoRange,
@@ -84,6 +86,8 @@ function isExtra(regiao: ProvaPdfRegiao): boolean {
 function fonteCss(nome: string | null | undefined): string | undefined {
   const limpo = String(nome || "")
     .replace(/^[A-Z]{6}\+/, "")
+    // Sem o estilo: um texto que nasce em negrito não pode parecer negrito depois de tirado.
+    .replace(/[-, ]*(semi|demi|extra)?(bold|black|heavy)(?=(mt|italic|oblique)?$)/i, "")
     .trim();
   if (!limpo) return undefined;
   return `"${limpo.replace(/"/g, "")}", Arial, Helvetica, sans-serif`;
@@ -142,11 +146,12 @@ export function PapelariaTextoEditor({
   const [negrito, setNegrito] = useState<Array<[number, number]>>(
     extraMeta?.negrito ?? regiao.negrito ?? [],
   );
-  const [alignH, setAlignH] = useState<CampoExtraAlignH>(
-    extraMeta?.align_h ?? regiao.align_h ?? "esquerda",
+  // Sem alinhamento definido (texto intacto da réplica): só vai na edição se o operador escolher.
+  const [alignH, setAlignH] = useState<CampoExtraAlignH | undefined>(
+    extraMeta?.align_h ?? regiao.align_h,
   );
-  const [alignV, setAlignV] = useState<CampoExtraAlignV>(
-    extraMeta?.align_v ?? regiao.align_v ?? "topo",
+  const [alignV, setAlignV] = useState<CampoExtraAlignV | undefined>(
+    extraMeta?.align_v ?? regiao.align_v,
   );
   const [xMm, setXMm] = useState(() =>
     modoObjeto
@@ -180,6 +185,7 @@ export function PapelariaTextoEditor({
 
   const caixaRef = useRef<HTMLDivElement>(null);
   const campoRef = useRef<HTMLTextAreaElement>(null);
+  const sobreposicaoRef = useRef<HTMLDivElement>(null);
   const [larguraTexto, setLarguraTexto] = useState(0);
   const [estilo, setEstilo] = useState<{ left: number; top: number } | null>(null);
   const ancoraRef = useRef(ancora);
@@ -188,7 +194,7 @@ export function PapelariaTextoEditor({
   const fonteFamilia = fonteCss(regiao.fonte);
   const fontSizeCss = `${Math.max(4, Math.min(72, tamanhoPt))}pt`;
   const negritoAtivo =
-    permiteNegrito && selecaoEstaEmNegrito(negrito, sel.start, sel.end, texto.length);
+    permiteNegrito && selecaoEstaEmNegrito(negrito, ...intervaloDoNegrito(sel.start, sel.end, texto.length), texto.length);
 
   const [fontesProntas, setFontesProntas] = useState(0);
   useEffect(() => {
@@ -251,6 +257,17 @@ export function PapelariaTextoEditor({
     posicionar();
   }, [posicionar, larguraTexto, texto, modoExtra, tamanhoPt, negrito]);
 
+  // A caixa nasce invisível (sem posição) e o navegador ignora o autoFocus: foca ao aparecer.
+  // Sem selecionar tudo: arrastar sobre texto já selecionado move o texto em vez de escolher um trecho.
+  const visivel = estilo !== null;
+  useEffect(() => {
+    const campo = campoRef.current;
+    if (!visivel || !campo) return;
+    campo.focus();
+    campo.setSelectionRange(campo.value.length, campo.value.length);
+    atualizarSelecao();
+  }, [visivel, atualizarSelecao]);
+
   useEffect(() => {
     window.addEventListener("resize", posicionar);
     window.addEventListener("scroll", posicionar, true);
@@ -289,8 +306,8 @@ export function PapelariaTextoEditor({
     onAplicar(textoFinal, {
       tamanho_pt: tamanhoPt,
       negrito: permiteNegrito ? negrito : [],
-      align_h: alignH,
-      align_v: alignV,
+      ...(alignH ? { align_h: alignH } : {}),
+      ...(alignV ? { align_v: alignV } : {}),
       x_pt: modoExtra
         ? temPosicao
           ? mmParaPt(xMm)
@@ -315,16 +332,10 @@ export function PapelariaTextoEditor({
   const aplicarNegritoSelecao = () => {
     const campo = campoRef.current;
     if (!campo) return;
-    let start = campo.selectionStart;
-    let end = campo.selectionEnd;
-    if (start === end) {
-      const left = texto.slice(0, start).search(/\S+$/);
-      const rightMatch = texto.slice(end).match(/^\S+/);
-      start = left >= 0 ? left : start;
-      end = end + (rightMatch ? rightMatch[0].length : 0);
-    }
-    if (end <= start) return;
-    setNegrito(toggleNegritoRange(negrito, start, end, texto.length));
+    const start = campo.selectionStart;
+    const end = campo.selectionEnd;
+    const [de, ate] = intervaloDoNegrito(start, end, texto.length);
+    setNegrito(toggleNegritoRange(negrito, de, ate, texto.length));
     requestAnimationFrame(() => {
       campo.focus();
       campo.setSelectionRange(start, end);
@@ -349,7 +360,7 @@ export function PapelariaTextoEditor({
     fontSize: fontSizeCss,
     fontFamily: fonteFamilia,
     lineHeight: 1.2,
-    textAlign: alignCss(alignH),
+    textAlign: alignCss(alignH ?? "esquerda"),
   };
 
   const caixa = (
@@ -377,8 +388,8 @@ export function PapelariaTextoEditor({
         tamanhoPt={tamanhoPt}
         onTamanhoPt={setTamanhoPt}
         mostrarTamanho={!modoPartido}
-        align_h={alignH}
-        align_v={alignV}
+        align_h={alignH ?? "esquerda"}
+        align_v={alignV ?? "topo"}
         onAlign={({ align_h, align_v }) => {
           setAlignH(align_h);
           setAlignV(align_v);
@@ -453,6 +464,7 @@ export function PapelariaTextoEditor({
         <div className="relative">
           {segsPreview ? (
             <div
+              ref={sobreposicaoRef}
               aria-hidden
               data-testid="papelaria-texto-preview"
               className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre break-spaces rounded-md border border-transparent px-2.5 py-2 text-neutral-800"
@@ -461,7 +473,10 @@ export function PapelariaTextoEditor({
               {segsPreview.map((seg, i) => (
                 <span
                   key={`${i}-${seg.negrito ? "b" : "r"}-${seg.texto.length}`}
-                  style={{ fontWeight: seg.negrito ? 700 : 400 }}
+                  data-negrito={seg.negrito || undefined}
+                  // Contorno em vez de fonte bold: mantém a largura das letras, e a
+                  // seleção do campo (transparente, por cima) cai no lugar certo.
+                  style={{ WebkitTextStroke: seg.negrito ? "0.05em currentColor" : undefined }}
                 >
                   {seg.texto}
                 </span>
@@ -478,24 +493,18 @@ export function PapelariaTextoEditor({
             spellCheck={false}
             onChange={(e) => {
               const next = e.target.value;
-              // Ajusta ranges de negrito quando o texto encolhe.
-              if (next.length < texto.length) {
-                setNegrito((prev) =>
-                  prev
-                    .map(([a, b]) => [a, Math.min(b, next.length)] as [number, number])
-                    .filter(([a, b]) => b > a && a < next.length),
-                );
-              }
+              const cursor = e.target.selectionStart;
+              setNegrito((prev) => ajustarNegrito(prev, texto, next, cursor));
               setTexto(next);
               atualizarSelecao();
+            }}
+            onScroll={(e) => {
+              if (sobreposicaoRef.current) sobreposicaoRef.current.scrollLeft = e.currentTarget.scrollLeft;
             }}
             onSelect={atualizarSelecao}
             onKeyUp={atualizarSelecao}
             onMouseUp={atualizarSelecao}
-            onFocus={(e) => {
-              if (!modoExtra) e.currentTarget.select();
-              atualizarSelecao();
-            }}
+            onFocus={atualizarSelecao}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 e.preventDefault();
@@ -527,7 +536,7 @@ export function PapelariaTextoEditor({
           ? "Esc cancela · Aplicar confirma o modelo, o tamanho e a posição da logo."
           : modoRedeExtra
           ? "Esc cancela · Aplicar confirma redes, logo e tipografia."
-          : `Enter quebra a linha · Shift+Enter aplica${permiteNegrito ? " · Ctrl+B negrito" : ""} · Esc cancela.`}
+          : `Enter quebra a linha · Shift+Enter aplica${permiteNegrito ? " · Ctrl+B negrito (na seleção ou, sem ela, em tudo)" : ""} · Esc cancela.`}
       </p>
       <div className="mt-2.5 flex items-center justify-between gap-2">
         {onRestaurar ? (

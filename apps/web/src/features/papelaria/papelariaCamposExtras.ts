@@ -362,6 +362,53 @@ export function selecaoEstaEmNegrito(
   return coberto >= b - a;
 }
 
+/**
+ * Acompanha a digitação: os trechos em negrito andam junto com o texto e o que
+ * entra herda o negrito do que foi substituído (ou da letra à esquerda).
+ * `cursor` é a posição depois da edição (desempata letras repetidas).
+ */
+export function ajustarNegrito(
+  ranges: Array<[number, number]>,
+  antes: string,
+  depois: string,
+  cursor: number,
+): Array<[number, number]> {
+  if (!ranges.length || antes === depois) return ranges;
+  const menor = Math.min(antes.length, depois.length);
+  let ini = 0;
+  while (ini < menor && antes[ini] === depois[ini]) ini += 1;
+  let sufixo = 0;
+  while (sufixo < menor && antes[antes.length - 1 - sufixo] === depois[depois.length - 1 - sufixo]) sufixo += 1;
+  if (ini + sufixo > menor) {
+    const inicio = cursor - Math.max(0, depois.length - antes.length);
+    ini = Math.max(menor - sufixo, Math.min(ini, inicio));
+    sufixo = menor - ini;
+  }
+  const fimAntes = antes.length - sufixo;
+  const fimDepois = depois.length - sufixo;
+  const em = (i: number) => ranges.some(([a, b]) => i >= a && i < b);
+  const herda = fimAntes > ini ? em(ini) : em(ini - 1);
+  const partes: Array<[number, number]> = [
+    ...ranges.map(([a, b]) => [a, Math.min(b, ini)] as [number, number]),
+    ...(herda ? [[ini, fimDepois] as [number, number]] : []),
+    ...ranges.map(
+      ([a, b]) => [Math.max(a, fimAntes) + fimDepois - fimAntes, b + fimDepois - fimAntes] as [number, number],
+    ),
+  ];
+  const out: Array<[number, number]> = [];
+  for (const [a, b] of partes.filter(([x, y]) => y > x).sort((u, v) => u[0] - v[0])) {
+    const ultimo = out[out.length - 1];
+    if (ultimo && a <= ultimo[1]) ultimo[1] = Math.max(ultimo[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+
+/** Onde o botão Negrito age: na seleção ou, sem ela, no texto todo. */
+export function intervaloDoNegrito(start: number, end: number, textoLen: number): [number, number] {
+  return end > start ? [start, end] : [0, textoLen];
+}
+
 /** Une intervalos de negrito e aplica/remove no range [start, end). */
 export function toggleNegritoRange(
   ranges: Array<[number, number]>,

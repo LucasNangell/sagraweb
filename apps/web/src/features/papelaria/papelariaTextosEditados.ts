@@ -3,8 +3,9 @@ import type { ProvaPdfRegiao } from "@/api/papelariaProvaPdf";
 /** Chave dos dados do job com os textos editados na prévia (`modelo:pagina:marcador` → texto). */
 export const TEXTOS_DADOS_KEY = "__textos";
 
-/** Remove pares `**…**` (mesma regra do servidor) e devolve o texto plano. */
-export function semNegrito(texto: string): string {
+/** Texto sem os pares `**…**` (mesma regra do servidor) e os trechos que eles marcavam. */
+function lerNegrito(texto: string): { texto: string; negrito: Array<[number, number]> } {
+  const negrito: Array<[number, number]> = [];
   let out = "";
   let i = 0;
   while (i < texto.length) {
@@ -14,6 +15,7 @@ export function semNegrito(texto: string): string {
         out += texto.slice(i);
         break;
       }
+      if (fim > i + 2) negrito.push([out.length, out.length + fim - i - 2]);
       out += texto.slice(i + 2, fim);
       i = fim + 2;
       continue;
@@ -21,7 +23,12 @@ export function semNegrito(texto: string): string {
     out += texto[i];
     i += 1;
   }
-  return out;
+  return { texto: out, negrito };
+}
+
+/** Remove pares `**…**` (mesma regra do servidor) e devolve o texto plano. */
+export function semNegrito(texto: string): string {
+  return lerNegrito(texto).texto;
 }
 
 function semLinhasFinaisVazias(texto: string): string {
@@ -122,6 +129,34 @@ export function interpretarEdicao(
   regiao: ProvaPdfRegiao,
   novoTexto: string,
   camposEditaveis: ReadonlySet<string>,
+  negrito: Array<[number, number]> = regiao.negrito ?? [],
+): EdicaoTexto {
+  const edicao = interpretarTexto(regiao, novoTexto, camposEditaveis);
+  if (edicao.tipo !== "texto") {
+    // Só vale atualizar os campos se o template desenhar o mesmo negrito que o operador deixou.
+    const novos = edicao.tipo === "variavel" ? { [edicao.chave]: edicao.valor } : edicao.valores;
+    const template = (regiao.editado ? regiao.template_base : regiao.template) ?? "";
+    const valores = (regiao.editado ? regiao.valores_base : regiao.valores) ?? {};
+    const desenhado = lerNegrito(
+      template.replace(VARIAVEL_RE, (_m, nome: string) => novos[chaveDoCampo(nome)] ?? valores[nome] ?? ""),
+    );
+    const texto = semLinhasFinaisVazias(novoTexto);
+    const doTemplate: Array<[number, number]> = regiao.fonte_negrito ? [[0, texto.length]] : desenhado.negrito;
+    if (mesmoNegrito(texto, doTemplate, negrito)) return edicao;
+  }
+  return { tipo: "texto", texto: textoComMarcasNegrito(semLinhasFinaisVazias(novoTexto), negrito) };
+}
+
+/** Os dois conjuntos de trechos deixam as mesmas letras em negrito (espaço não conta). */
+function mesmoNegrito(texto: string, a: Array<[number, number]>, b: Array<[number, number]>): boolean {
+  const em = (ranges: Array<[number, number]>, i: number) => ranges.some(([x, y]) => i >= x && i < y);
+  return [...texto.matchAll(/\S/g)].every(({ index }) => em(a, index) === em(b, index));
+}
+
+function interpretarTexto(
+  regiao: ProvaPdfRegiao,
+  novoTexto: string,
+  camposEditaveis: ReadonlySet<string>,
 ): EdicaoTexto {
   const texto = semLinhasFinaisVazias(novoTexto);
   const template = (regiao.editado ? regiao.template_base : regiao.template) ?? "";
@@ -164,27 +199,7 @@ export function interpretarEdicao(
       }
     }
   }
-  return { tipo: "texto", texto: manterNegrito(texto, regiao) };
-}
-
-/**
- * Mantém em negrito os trechos que já eram negrito no texto original e
- * continuam no texto digitado.
- */
-export function manterNegrito(texto: string, regiao: Pick<ProvaPdfRegiao, "texto" | "negrito">): string {
-  const trechos = (regiao.negrito ?? [])
-    .map(([a, b]) => regiao.texto.slice(a, b))
-    .filter((t) => t.trim());
-  if (!trechos.length) return texto;
-  let out = "";
-  let resto = texto;
-  for (const trecho of trechos) {
-    const i = resto.indexOf(trecho);
-    if (i < 0) continue;
-    out += `${resto.slice(0, i)}**${trecho}**`;
-    resto = resto.slice(i + trecho.length);
-  }
-  return out + resto;
+  return { tipo: "texto", texto };
 }
 
 /** Aplica intervalos [inicio, fim) como `**…**` (do fim para o início). */

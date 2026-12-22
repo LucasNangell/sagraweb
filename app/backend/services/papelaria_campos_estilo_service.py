@@ -83,6 +83,9 @@ def normalizar_campos_estilo(raw: Any) -> dict[str, dict[str, Any]]:
             if not _GRUPO_RE.fullmatch(grupo):
                 raise CamposEstiloError("Grupo de estilo inválido.")
             entry["grupo"] = grupo
+        # Texto que nasce em negrito: o texto editado só tem negrito onde houver ``**``.
+        if valor.get("negrito_manual") is True:
+            entry["negrito_manual"] = True
         if entry:
             out[f"{int(partes[0])}:{int(partes[1])}:{partes[2]}"] = entry
     return out

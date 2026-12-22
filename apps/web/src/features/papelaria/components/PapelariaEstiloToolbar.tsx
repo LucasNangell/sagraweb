@@ -111,7 +111,7 @@ export function PapelariaEstiloToolbar({
       {mostrarNegrito && onNegrito ? (
         <button
           type="button"
-          title="Negrito na seleção"
+          title="Negrito na seleção (sem seleção: no texto todo)"
           aria-label="Negrito"
           aria-pressed={negritoAtivo}
           data-testid="papelaria-extra-negrito"

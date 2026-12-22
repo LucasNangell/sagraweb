@@ -162,6 +162,8 @@ export interface ProvaPdfRegiao {
   texto: string;
   /** Trechos em negrito do texto: [início, fim). */
   negrito: Array<[number, number]>;
+  /** O texto nasce em negrito no modelo (tirar exige `negrito_manual` no estilo). */
+  fonte_negrito?: boolean;
   /** Template do campo (linhas sem informação já removidas); vazio quando editado. */
   template: string;
   /** Valores das variáveis do template usados no desenho. */

@@ -78,7 +78,6 @@ import {
   distribuirGrupo,
   interpretarEdicao,
   TEXTOS_DADOS_KEY,
-  textoComMarcasNegrito,
   textosParaDados,
 } from "@/features/papelaria/papelariaTextosEditados";
 import type {
@@ -1661,6 +1660,7 @@ export function PapelariaCorelPanel({
         }));
         return;
       }
+      const edicao = interpretarEdicao(regiao, texto, camposEditaveisPrevia, meta?.negrito);
       if (meta) {
         setCamposEstilo((prev) => ({
           ...prev,
@@ -1669,19 +1669,14 @@ export function PapelariaCorelPanel({
             tamanho_pt: meta.tamanho_pt ?? prev[regiao.chave]?.tamanho_pt ?? null,
             align_h: meta.align_h ?? prev[regiao.chave]?.align_h,
             align_v: meta.align_v ?? prev[regiao.chave]?.align_v,
+            negrito_manual: Boolean(regiao.fonte_negrito) && edicao.tipo === "texto",
             ...(meta.x_pt !== undefined ? { x_pt: meta.x_pt } : {}),
             ...(meta.y_pt !== undefined ? { y_pt: meta.y_pt } : {}),
           },
         }));
       }
-      const textoFinal =
-        meta?.negrito?.length
-          ? textoComMarcasNegrito(texto, meta.negrito)
-          : texto;
-      const edicao = interpretarEdicao(regiao, textoFinal, camposEditaveisPrevia);
-      // Tipografia vai em `__campos_estilo`; texto de variável continua no formulário
-      // salvo quando há negrito (precisa de `__textos` com marcas).
-      if (edicao.tipo !== "texto" && !(meta?.negrito?.length)) {
+      // Tipografia vai em `__campos_estilo`; texto de variável continua no formulário.
+      if (edicao.tipo !== "texto") {
         removerTextoEditado(regiao.chave);
         const novos = edicao.tipo === "variavel" ? { [edicao.chave]: edicao.valor } : edicao.valores;
         registrarHistorico(Object.keys(novos));
@@ -1691,7 +1686,7 @@ export function PapelariaCorelPanel({
       }
       setTextosEditados((prev) => ({
         ...prev,
-        [regiao.chave]: edicao.tipo === "texto" ? edicao.texto : textoFinal,
+        [regiao.chave]: edicao.texto,
       }));
     },
     [camposEditaveisPrevia, removerTextoEditado, registrarHistorico, editarCampoCliente],
@@ -1732,6 +1727,7 @@ export function PapelariaCorelPanel({
             ...(prev[r.chave] ?? {}),
             ...(alinhamento.align_h ? { align_h: alinhamento.align_h } : {}),
             ...(alinhamento.align_v ? { align_v: alinhamento.align_v } : {}),
+            negrito_manual: Boolean(r.fonte_negrito),
           };
         }
         return next;

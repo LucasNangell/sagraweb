@@ -490,6 +490,7 @@ def aplicar_campos_extras(
 
     por_chave = {str(r.get("chave") or ""): r for r in regioes if r.get("chave")}
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    biblioteca: dict[str, Any] = {}
     try:
         for extra in extras:
             ancora = por_chave.get(extra["ancora_chave"])
@@ -534,27 +535,51 @@ def aplicar_campos_extras(
             if fonte is not None and recurso is not None and xref is not None:
                 pdf_svc.garantir_recurso_fonte(doc, page, recurso, xref)
 
-            fonte_bold = None
-            bold_recurso = None
-            if estilo and fonte is not None:
-                fontes_cache = {xref: fonte} if xref is not None else {}
-                resolvida = pdf_svc._resolver_fonte_negrito(
-                    doc, estilo["fontes_pg"], fonte, fontes_cache
-                )
-                if resolvida:
-                    bold_xref, bold_recurso, fonte_bold = resolvida
-                    pdf_svc.garantir_recurso_fonte(doc, page, bold_recurso, bold_xref)
-
             if extra["tipo"] == "texto":
                 texto = str(extra.get("texto") or "")
                 ranges = [
                     (int(a), int(b)) for a, b in (extra.get("negrito") or []) if b > a
                 ]
-                if texto and fonte is not None and fonte.faltando(texto):
+                fonte_bold = None
+                bold_recurso = None
+                engrossar = False
+                if texto and fonte is not None:
+                    # A âncora pode ser negrito ou não: o extra usa a versão que cada trecho pede.
+                    fontes_pg, cache_f = estilo["fontes_pg"], {xref: fonte}
+                    base_negrito = pdf_svc._eh_fonte_negrito(fonte.nome)
+                    outro_txt = pdf_svc._texto_dos_intervalos(texto, ranges, not base_negrito)
+                    outra = (
+                        pdf_svc._resolver_variante(
+                            doc, page, fontes_pg, fonte, outro_txt, cache_f, biblioteca, negrito=not base_negrito
+                        )
+                        if outro_txt.strip()
+                        else None
+                    )
+                    if outra is not None:
+                        pdf_svc.garantir_recurso_fonte(doc, page, outra[1], outra[0])
+                        if base_negrito:
+                            fonte_bold, bold_recurso = fonte, recurso
+                            fonte, recurso = outra[2], outra[1]
+                        else:
+                            fonte_bold, bold_recurso = outra[2], outra[1]
+                    elif outro_txt.strip():
+                        engrossar = not base_negrito
+                        if avisos is not None:
+                            avisos.append(
+                                f"Campo extra «{extra['id']}»: falta a versão "
+                                f"{'normal' if base_negrito else 'negrito'} da fonte {fonte.nome}"
+                                + ("." if base_negrito else " — negrito simulado.")
+                            )
+                        if base_negrito:
+                            ranges = [(0, len(texto))]
+                usado = (
+                    pdf_svc._texto_dos_intervalos(texto, ranges, False) if fonte_bold is not None else texto
+                )
+                if texto and fonte is not None and fonte.faltando(usado):
                     if avisos is not None:
                         avisos.append(
                             f"Campo extra «{extra['id']}»: fonte sem "
-                            f"{' '.join(fonte.faltando(texto))} — texto omitido."
+                            f"{' '.join(fonte.faltando(usado))} — texto omitido."
                         )
                     texto = ""
                 tw = 40.0
@@ -578,11 +603,6 @@ def aplicar_campos_extras(
                 th = tam * 1.05
                 cx, cy = _pos_conteudo(box, tw if texto else box.width, th, align_h, align_v)
                 if texto and fonte is not None and recurso is not None:
-                    if ranges and fonte_bold is None and avisos is not None:
-                        avisos.append(
-                            f"Campo extra «{extra['id']}»: negrito indisponível "
-                            "na tipografia da âncora — usado regular."
-                        )
                     base_y = cy + tam * 0.85
                     cursor = cx
                     ops = ["q"]
@@ -594,9 +614,10 @@ def aplicar_campos_extras(
                         else:
                             f_use, rec_use = fonte, recurso
                         ops.append(
-                            f"BT {cor} /{rec_use} {tam:.4f} Tf 0 Tc "
-                            f"1 0 0 1 {cursor:.4f} {altura_pg - base_y:.4f} Tm "
-                            f"<{f_use.codificar(trecho)}> Tj ET"
+                            pdf_svc._op_texto(
+                                cor, rec_use, tam, 0.0, cursor, altura_pg - base_y, f_use.codificar(trecho),
+                                engrossar=eh_n and engrossar,
+                            )
                         )
                         cursor += f_use.largura(trecho, tam, 0.0)
                     ops.append("Q")

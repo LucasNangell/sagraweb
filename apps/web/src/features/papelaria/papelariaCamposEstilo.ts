@@ -15,6 +15,8 @@ export type CampoEstilo = {
   escala?: number | null;
   /** Agrupado na prévia: campos empilhados, cada um com a sua fonte. */
   grupo?: string | null;
+  /** Texto que nasce em negrito: o texto editado só tem negrito onde houver `**`. */
+  negrito_manual?: boolean;
 };
 
 const GRUPO_RE = /^[A-Za-z0-9_-]{1,40}$/;
@@ -53,6 +55,7 @@ export function camposEstiloParaDados(mapa: Record<string, CampoEstilo>): string
     const escala = escalaEstilo(est.escala);
     if (escala != null) entry.escala = escala;
     if (est.grupo && GRUPO_RE.test(est.grupo)) entry.grupo = est.grupo;
+    if (est.negrito_manual) entry.negrito_manual = true;
     if (
       entry.tamanho_pt != null ||
       entry.align_h ||
@@ -60,7 +63,8 @@ export function camposEstiloParaDados(mapa: Record<string, CampoEstilo>): string
       entry.x_pt != null ||
       entry.y_pt != null ||
       entry.escala != null ||
-      entry.grupo
+      entry.grupo ||
+      entry.negrito_manual
     ) {
       limpo[chave] = entry;
     }
@@ -98,6 +102,7 @@ export function normalizarCamposEstilo(raw: unknown): Record<string, CampoEstilo
     if (escala != null) entry.escala = escala;
     const grupo = String(v["grupo"] ?? "");
     if (GRUPO_RE.test(grupo)) entry.grupo = grupo;
+    if (v["negrito_manual"] === true) entry.negrito_manual = true;
     if (
       entry.tamanho_pt != null ||
       entry.align_h ||
@@ -105,7 +110,8 @@ export function normalizarCamposEstilo(raw: unknown): Record<string, CampoEstilo
       entry.x_pt != null ||
       entry.y_pt != null ||
       entry.escala != null ||
-      entry.grupo
+      entry.grupo ||
+      entry.negrito_manual
     ) {
       out[chave] = entry;
     }

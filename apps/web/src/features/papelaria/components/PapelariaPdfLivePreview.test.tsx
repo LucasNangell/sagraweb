@@ -231,11 +231,28 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
       "Ana Maria\nSegunda linha",
       expect.objectContaining({
         tamanho_pt: expect.any(Number),
-        align_h: expect.any(String),
-        align_v: expect.any(String),
       }),
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("negrito: na seleção só o trecho; sem seleção, o texto todo", async () => {
+    const { onEditarTexto } = renderEditavel();
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "Editar texto: Ana" }));
+    const campo = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Texto" });
+    const botao = screen.getByRole("button", { name: "Negrito" });
+    fireEvent.click(botao);
+    expect(botao).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(botao);
+    expect(botao).toHaveAttribute("aria-pressed", "false");
+    campo.setSelectionRange(0, 2);
+    fireEvent.click(botao);
+    fireEvent.keyDown(campo, { key: "Enter", shiftKey: true });
+    expect(onEditarTexto).toHaveBeenCalledWith(
+      expect.objectContaining({ chave: "7:1:NOME" }),
+      "Ana",
+      expect.objectContaining({ negrito: [[0, 2]] }),
+    );
   });
 
   it("Ctrl+Enter também aplica", async () => {
@@ -249,8 +266,6 @@ describe("PapelariaPdfLivePreview — edição de texto", () => {
       "Ana Maria",
       expect.objectContaining({
         tamanho_pt: expect.any(Number),
-        align_h: expect.any(String),
-        align_v: expect.any(String),
       }),
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

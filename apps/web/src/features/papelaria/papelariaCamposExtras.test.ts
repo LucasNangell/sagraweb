@@ -12,6 +12,7 @@ import {
   ptParaMm,
   segmentosComNegrito,
   selecaoEstaEmNegrito,
+  ajustarNegrito,
   toggleNegritoRange,
 } from "./papelariaCamposExtras";
 
@@ -224,5 +225,20 @@ describe("papelariaCamposExtras — logo do partido", () => {
     expect(json[0]).toMatchObject({ tipo: "partido", logo_id: "aaaa02", logo_altura_pt: 40 });
     expect(json[1]).not.toHaveProperty("logo_id");
     expect(normalizarCamposExtras(camposExtrasParaDados(extras))).toEqual(extras);
+  });
+});
+
+describe("ajustarNegrito", () => {
+  it("o negrito acompanha o texto digitado, apagado e substituído", () => {
+    // «Dep. Ana/SP» com «Ana» em negrito.
+    expect(ajustarNegrito([[5, 8]], "Dep. Ana/SP", "O Dep. Ana/SP", 2)).toEqual([[7, 10]]);
+    expect(ajustarNegrito([[5, 8]], "Dep. Ana/SP", "Dep. Ana B/SP", 10)).toEqual([[5, 10]]);
+    expect(ajustarNegrito([[5, 8]], "Dep. Ana/SP", "Ana/SP", 0)).toEqual([[0, 3]]);
+    expect(ajustarNegrito([[5, 8]], "Dep. Ana/SP", "Dep. Bia/SP", 8)).toEqual([[5, 8]]);
+    expect(ajustarNegrito([[5, 8]], "Dep. Ana/SP", "Dep. /SP", 5)).toEqual([]);
+  });
+  it("letra repetida: vale a posição do cursor", () => {
+    expect(ajustarNegrito([[0, 1]], "aa", "aaa", 3)).toEqual([[0, 1]]);
+    expect(ajustarNegrito([[0, 1]], "aa", "aaa", 2)).toEqual([[0, 2]]);
   });
 });

@@ -210,7 +210,7 @@ def test_renderizar_aplica_negrito_inline():
     assert "NOMETITULAR" not in texto
 
 
-def test_renderizar_negrito_sem_fonte_bold_usa_regular_com_aviso():
+def test_renderizar_negrito_sem_fonte_bold_simula_com_aviso():
     from services import papelaria_prova_pdf_service as svc
 
     campos = [
@@ -1344,3 +1344,135 @@ def test_repeticao_mover_texto_nao_editado_redesenha_na_posicao():
     assert (reg["align_h"], reg["align_v"]) == ("esquerda", "topo")
     linhas = dict(_linhas_com_y(saida))
     assert linhas["Anexo III"] > 90 and linhas["Gabinete 773"] == pytest.approx(40, abs=0.5)
+
+
+def _pdf_linhas(*linhas) -> bytes:
+    """Cada linha: lista de (texto, "F1" normal | "F2" negrito)."""
+    if not os.path.isfile(_FONTE) or not os.path.isfile(_FONTE_BOLD):
+        pytest.skip("fontes Arial/Arial Bold indisponíveis")
+    fontes = {"F1": fitz.Font(fontfile=_FONTE), "F2": fitz.Font(fontfile=_FONTE_BOLD)}
+    doc = fitz.open()
+    page = doc.new_page(width=255.1, height=141.7)
+    for nome, arq in (("F1", _FONTE), ("F2", _FONTE_BOLD)):
+        if any(f == nome for linha in linhas for _t, f in linha):
+            page.insert_font(fontname=nome, fontfile=arq)
+    for i, linha in enumerate(linhas):
+        x = 20.0
+        for texto, f in linha:
+            page.insert_text((x, 40 + 20 * i), texto, fontname=f, fontsize=8)
+            x += fontes[f].text_length(texto, fontsize=8)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def _spans(pdf: bytes) -> list[tuple[str, bool, float]]:
+    out = fitz.open(stream=pdf, filetype="pdf")
+    try:
+        return [
+            (sp["text"].replace("\xa0", " ").strip(), "Bold" in sp["font"], round(sp["size"], 1))
+            for b in out[0].get_text("dict")["blocks"]
+            for ln in b.get("lines", [])
+            for sp in ln["spans"]
+            if sp["text"].strip()
+        ]
+    finally:
+        out.close()
+
+
+def _editar_replica(pdf: bytes, textos: dict, estilos: dict):
+    from services import papelaria_prova_pdf_service as svc
+    from services.papelaria_repeticao_service import campos_editaveis
+
+    campos, _ = campos_editaveis(pdf)
+    regioes: list = []
+    avisos: list = []
+    saida = svc.renderizar(pdf, campos, {}, textos=textos, estilos=estilos, regioes=regioes, avisos=avisos)
+    return _spans(saida), {r["marcador"]: r for r in regioes}, avisos, saida
+
+
+def test_texto_que_nasce_em_negrito_perde_o_negrito_inteiro_ou_em_parte():
+    pdf = _pdf_linhas([("Nome Deputado", "F2")], [("Anexo III", "F1")])
+    chave, manual = "1:Nome Deputado", {"1:Nome Deputado": {"negrito_manual": True}}
+
+    _s, reg, _a, _p = _editar_replica(pdf, {}, {})
+    assert reg["Nome Deputado"]["negrito"] == [[0, 13]] and reg["Nome Deputado"]["fonte_negrito"]
+    assert reg["Nome Deputado"]["tamanho_pt"] == pytest.approx(8)
+    assert reg["Anexo III"]["negrito"] == [] and not reg["Anexo III"]["fonte_negrito"]
+
+    spans, reg, avisos, _p = _editar_replica(pdf, {chave: "Nome Deputado"}, manual)
+    assert ("Nome Deputado", False, 8.0) in spans and reg["Nome Deputado"]["negrito"] == [] and not avisos
+    spans, reg, _a, _p = _editar_replica(pdf, {chave: "Nome **Deputado**"}, manual)
+    assert ("Nome", False, 8.0) in spans and ("Deputado", True, 8.0) in spans
+    assert reg["Nome Deputado"]["negrito"] == [[5, 13]]
+    # Edição antiga, sem a escolha do operador: continua como nasceu.
+    spans, _r, _a, _p = _editar_replica(pdf, {chave: "Nome Novo"}, {})
+    assert ("Nome Novo", True, 8.0) in spans
+
+
+def test_sem_a_versao_normal_da_fonte_continua_negrito_com_aviso(monkeypatch):
+    from services import papelaria_fontes_service as fontes
+
+    monkeypatch.setattr(fontes, "listar", lambda: [])
+    pdf = _pdf_linhas([("Nome Deputado", "F2")])
+    spans, reg, avisos, _p = _editar_replica(
+        pdf, {"1:Nome Deputado": "Nome Deputado"}, {"1:Nome Deputado": {"negrito_manual": True}}
+    )
+    assert spans == [("Nome Deputado", True, 8.0)]
+    assert reg["Nome Deputado"]["negrito"] == [[0, 13]] and "tirar o negrito" in avisos[0]
+
+
+def test_replica_linha_mista_informa_o_negrito_e_o_mantem_ao_mover():
+    pdf = _pdf_linhas([("Gabinete do ", "F1"), ("Nome", "F2"), (" AB/SP", "F1")])
+    marcador = "Gabinete do Nome AB/SP"
+    _s, reg, _a, _p = _editar_replica(pdf, {}, {})
+    assert reg[marcador]["negrito"] == [[12, 16]]
+    spans, reg, _a, _p = _editar_replica(pdf, {}, {f"1:{marcador}": {"x_pt": 30.0, "y_pt": 60.0}})
+    assert ("Nome", True, 8.0) in spans and reg[marcador]["negrito"] == [[12, 16]]
+
+
+def test_negrito_parcial_usa_a_fonte_da_biblioteca_ou_simula(monkeypatch, tmp_path):
+    from services import papelaria_fontes_service as fontes
+
+    pdf = _pdf_linhas([("Anexo III", "F1")])
+    textos = {"1:Anexo III": "Anexo **III**"}
+    monkeypatch.setattr(fontes, "raiz", lambda: tmp_path)
+    spans, _r, avisos, saida = _editar_replica(pdf, textos, {})
+    assert [t for t, _b, _s in spans] and "simulado" in avisos[0]
+    doc = fitz.open(stream=saida, filetype="pdf")
+    assert b"2 Tr" in b"".join(doc.xref_stream(x) for x in doc[0].get_contents())
+    doc.close()
+
+    (tmp_path / "arialbd.ttf").write_bytes(open(_FONTE_BOLD, "rb").read())
+    spans, _r, avisos, _p = _editar_replica(pdf, textos, {})
+    assert ("Anexo", False, 8.0) in spans and ("III", True, 8.0) in spans and not avisos
+
+
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ("StoneSansStd-Medium", "StoneSansStd-Medium-SemiBold"),
+        ("StoneSansStd-MediumItalic", "StoneSansStd-SemiboldItalic"),
+        ("ArialMT", "Arial-BoldMT"),
+        ("TimesNewRomanPSMT", "TimesNewRomanPS-BoldMT"),
+        ("SourceSansPro", "SourceSansPro-Semibold"),
+    ],
+)
+def test_familia_da_fonte_ignora_o_estilo(a, b):
+    from services import papelaria_prova_pdf_service as svc
+
+    assert svc._familia_fonte(a) == svc._familia_fonte(b)
+
+
+def test_extra_ao_lado_de_texto_negrito_so_tem_o_negrito_marcado():
+    from services.papelaria_campos_extras_service import aplicar_campos_extras, normalizar_campos_extras
+
+    pdf = _pdf_linhas([("Nome Deputado", "F2")], [("Anexo III", "F1")])
+    _s, reg, _a, saida = _editar_replica(pdf, {}, {})
+    ancora = {**reg["Nome Deputado"], "chave": "0:1:Nome Deputado", "pagina_saida": 0}
+    extras = normalizar_campos_extras(
+        [{"id": "x1", "tipo": "texto", "ancora_chave": ancora["chave"], "direcao": "abaixo",
+          "texto": "Sala 12", "negrito": [[5, 7]]}]
+    )
+    spans = _spans(aplicar_campos_extras(saida, extras, [ancora], modelo_id=0))
+    assert ("Sala", False, 8.0) in spans and ("12", True, 8.0) in spans

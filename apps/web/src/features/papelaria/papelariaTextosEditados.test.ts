@@ -4,7 +4,6 @@ import type { ProvaPdfRegiao } from "@/api/papelariaProvaPdf";
 
 import {
   interpretarEdicao,
-  manterNegrito,
   regiaoAlteradaPeloCliente,
   semNegrito,
   textosParaDados,
@@ -112,17 +111,39 @@ describe("interpretarEdicao", () => {
       chave: "telefone",
       valor: "5678",
     });
-    // Texto livre mantém o negrito do trecho que continua igual.
     expect(interpretarEdicao(r, "Ana\nRamal 9", editaveis)).toEqual({ tipo: "texto", texto: "**Ana**\nRamal 9" });
+  });
+
+  it("tirar o negrito não é desfeito ao aplicar", () => {
+    const r = regiao({ template: "Dep. **{nome_deputado}**/{uf}", negrito: [[5, 8]] });
+    expect(interpretarEdicao(r, "Dep. Ana/SP", editaveis, [])).toEqual({ tipo: "texto", texto: "Dep. Ana/SP" });
+    // Já editado: voltar ao texto do template não pode devolver o negrito.
+    const e = regiao({
+      editado: true, template: "", valores: {},
+      template_base: "Dep. **{nome_deputado}**/{uf}", valores_base: { nome_deputado: "Ana", uf: "SP" },
+    });
+    expect(interpretarEdicao(e, "Dep. Ana/SP", editaveis, [])).toEqual({ tipo: "texto", texto: "Dep. Ana/SP" });
+    expect(interpretarEdicao(e, "Dep. Ana/SP", editaveis, [[5, 8]])).toEqual({ tipo: "variaveis", valores: {} });
+  });
+
+  it("negrito parcial fica só no trecho escolhido", () => {
+    const r = regiao({ template: "Dep. **{nome_deputado}**/{uf}", negrito: [[5, 8]] });
+    expect(interpretarEdicao(r, "Dep. Ana/SP", editaveis, [[0, 3], [5, 8]])).toEqual({
+      tipo: "texto",
+      texto: "**Dep**. **Ana**/SP",
+    });
+  });
+
+  it("texto que nasce em negrito: inteiro negrito segue nos campos; parcial vira texto", () => {
+    const r = regiao({ fonte_negrito: true, negrito: [[0, 11]] });
+    expect(interpretarEdicao(r, "Dep. Bia/SP", editaveis, [[0, 11]])).toMatchObject({ tipo: "variavel", valor: "Bia" });
+    expect(interpretarEdicao(r, "Dep. Ana/SP", editaveis, [[0, 4]])).toEqual({ tipo: "texto", texto: "**Dep.** Ana/SP" });
   });
 });
 
 describe("auxiliares", () => {
   it("semNegrito remove pares de **", () => {
     expect(semNegrito("**A** b **c")).toBe("A b **c");
-  });
-  it("manterNegrito só marca trechos presentes", () => {
-    expect(manterNegrito("X Y", { texto: "Ana", negrito: [[0, 3]] })).toBe("X Y");
   });
   it("textosParaDados", () => {
     expect(textosParaDados({})).toBeNull();

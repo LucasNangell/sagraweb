@@ -49,6 +49,8 @@ import {
   ancoraPtDeAreaFrac,
   espelhoRedePrincipal,
   mmParaPt,
+  ajustarNegrito,
+  intervaloDoNegrito,
   segmentosComNegrito,
   selecaoEstaEmNegrito,
   toggleNegritoRange,
@@ -910,16 +912,10 @@ export function PapelariaPdfLivePreview({
   const aplicarNegritoCriacao = useCallback(() => {
     const campo = textoCampoRef.current;
     if (!campo) return;
-    let start = campo.selectionStart;
-    let end = campo.selectionEnd;
-    if (start === end) {
-      const left = textoNovo.slice(0, start).search(/\S+$/);
-      const rightMatch = textoNovo.slice(end).match(/^\S+/);
-      start = left >= 0 ? left : start;
-      end = end + (rightMatch ? rightMatch[0].length : 0);
-    }
-    if (end <= start) return;
-    setTextoNegrito(toggleNegritoRange(textoNegrito, start, end, textoNovo.length));
+    const start = campo.selectionStart;
+    const end = campo.selectionEnd;
+    const [de, ate] = intervaloDoNegrito(start, end, textoNovo.length);
+    setTextoNegrito(toggleNegritoRange(textoNegrito, de, ate, textoNovo.length));
     requestAnimationFrame(() => {
       campo.focus();
       campo.setSelectionRange(start, end);
@@ -2043,8 +2039,7 @@ export function PapelariaPdfLivePreview({
               mostrarNegrito
               negritoAtivo={selecaoEstaEmNegrito(
                 textoNegrito,
-                textoSel.start,
-                textoSel.end,
+                ...intervaloDoNegrito(textoSel.start, textoSel.end, textoNovo.length),
                 textoNovo.length,
               )}
               onNegrito={aplicarNegritoCriacao}
@@ -2067,7 +2062,11 @@ export function PapelariaPdfLivePreview({
                 className="mt-0.5 w-full rounded border border-sagra-border px-2 py-1.5 text-sm"
                 rows={3}
                 value={textoNovo}
-                onChange={(e) => setTextoNovo(e.target.value)}
+                onChange={(e) => {
+                  const { value, selectionStart } = e.target;
+                  setTextoNegrito((prev) => ajustarNegrito(prev, textoNovo, value, selectionStart));
+                  setTextoNovo(value);
+                }}
                 onSelect={(e) =>
                   setTextoSel({
                     start: e.currentTarget.selectionStart,

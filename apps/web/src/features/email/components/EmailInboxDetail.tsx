@@ -26,17 +26,19 @@ import {
   normalizeAno,
   parseOsAnoPair,
 } from "@/features/os/osAnoUtils";
-import type { AndamentoResult, InboxEmail } from "../types";
+import type { AndamentoResult, InboxEmail, SendPtResult } from "../types";
 import {
   attachmentIconClass,
   formatEmailDate,
   hasVisibleHtmlContent,
   parseOsAno,
   prepareInboxEmailBodyParts,
+  replySubject,
   senderInitials,
 } from "../utils";
 import { EmailEmptyState } from "./EmailEmptyState";
 import { EmailHtmlViewer } from "./EmailHtmlViewer";
+import { EmailReplyDialog } from "./EmailReplyDialog";
 import { emailInputClass, emailLabelClass, emailPanelClass } from "./email-ui";
 import { toast } from "@/components/ui/toastStore";
 
@@ -58,7 +60,10 @@ interface EmailInboxDetailProps {
     os: number;
     ano: number;
     email_entry_id: string | null;
-  }) => Promise<void>;
+    to: string;
+    subject: string;
+    template_model_id: number;
+  }) => Promise<SendPtResult>;
   onSaveEmail: (payload: {
     os: number;
     ano: number;
@@ -104,6 +109,7 @@ export function EmailInboxDetail({
   const [setor, setSetor] = useState("SEFOC");
   const [observacao, setObservacao] = useState("");
   const [showQuoted, setShowQuoted] = useState(false);
+  const [replyOpen, setReplyOpen] = useState(false);
 
   useEffect(() => {
     if (!email) {
@@ -120,6 +126,7 @@ export function EmailInboxDetail({
 
   useEffect(() => {
     setShowQuoted(false);
+    setReplyOpen(false);
   }, [email?.id]);
 
   const osAnoPair = parseOsAnoPair(os, ano);
@@ -196,18 +203,28 @@ export function EmailInboxDetail({
     }
   };
 
-  const handleReply = async () => {
+  const handleReply = async (templateId: number) => {
     if (!osAnoPair || !osReady) {
       toast.error("Informe uma OS existente (número e ano válidos).");
       return;
     }
     try {
-      await onReply({
+      const result = await onReply({
         os: osAnoPair.os,
         ano: osAnoPair.ano,
         email_entry_id: email.real_id ?? null,
+        to: email.email,
+        subject: replySubject(email.subject),
+        template_model_id: templateId,
       });
+      if (result.andamento_status === "falhou") {
+        toast.warning("Resposta enviada, mas o andamento não foi registrado na OS.");
+      }
+      if (result.outlook_updated === false) {
+        toast.warning("Resposta enviada, mas não foi possível marcar o e-mail no Outlook.");
+      }
       onToast("Resposta enviada ao remetente!");
+      setReplyOpen(false);
       setOs("");
       setAno("");
       onClearSelection();
@@ -493,8 +510,8 @@ export function EmailInboxDetail({
             </button>
             <button
               type="button"
-              disabled={replying || !osReady}
-              onClick={() => void handleReply()}
+              disabled={replying || !osReady || !email.email}
+              onClick={() => setReplyOpen(true)}
               className="flex items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-60"
             >
               {replying ? (
@@ -523,6 +540,18 @@ export function EmailInboxDetail({
           </p>
         </div>
       </aside>
+
+      {replyOpen && osAnoPair ? (
+        <EmailReplyDialog
+          os={osAnoPair.os}
+          ano={osAnoPair.ano}
+          to={email.email}
+          defaultSubject={replySubject(email.subject)}
+          sending={replying}
+          onClose={() => setReplyOpen(false)}
+          onSend={(templateId) => void handleReply(templateId)}
+        />
+      ) : null}
     </div>
   );
 }

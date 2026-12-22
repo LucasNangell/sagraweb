@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 _lock = threading.Lock()
 
 VALID_GRUPOS = frozenset(
-    {"prova_os", "prova_sp", "problema_tecnico", "timbrado_a4_digital"}
+    {"prova_os", "prova_sp", "problema_tecnico", "timbrado_a4_digital", "resposta"}
 )
 VALID_VARIANTES = frozenset({"portal", "sem_portal"})
 LEGACY_BY_GRUPO = {
@@ -325,7 +325,7 @@ def _validate_model_fields(
         raise ValueError(f"Grupo inválido: {grupo}")
     if variante not in VALID_VARIANTES:
         raise ValueError(f"Variante inválida: {variante}")
-    if not (assunto or "").strip():
+    if grupo != "resposta" and not (assunto or "").strip():
         raise ValueError("Informe o assunto do modelo.")
     if not (html or "").strip():
         raise ValueError("Informe o HTML do modelo.")
@@ -351,6 +351,14 @@ def _validate_model_fields(
         raise ValueError(
             "Timbrado A4 Digital usa apenas a variante sem portal (com anexos DOCX)."
         )
+    if grupo == "resposta":
+        if variante != "sem_portal" or anexar_pdf:
+            raise ValueError("E-mails de resposta não usam portal nem anexo PDF.")
+        if _has_dynamic_placeholder(html):
+            raise ValueError(
+                "E-mails de resposta não aceitam "
+                f"{PLACEHOLDER_TEXTO}, {{{{conteudo}}}} ou {PLACEHOLDER_HTML_AQUI}."
+            )
 
 
 def _has_dynamic_placeholder(html: str) -> bool:

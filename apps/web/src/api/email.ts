@@ -13,6 +13,7 @@ import type {
   InboxOsRef,
   PendenciaOs,
   ProtocoloLookup,
+  ReplyTemplate,
   PtHtmlResponse,
   SaveEmailMhtResult,
   SendPtResult,
@@ -71,6 +72,13 @@ export async function fetchEmailNotificationStatus(
 
 export async function fetchPtHtml(ano: number, os: number): Promise<PtHtmlResponse> {
   return apiFetch<PtHtmlResponse>(`/email/pt-html/${ano}/${os}`);
+}
+
+export async function fetchReplyTemplates(
+  ano: number,
+  os: number,
+): Promise<{ templates: ReplyTemplate[] }> {
+  return apiFetch(`/email/reply-templates?os=${os}&ano=${ano}`);
 }
 
 export async function fetchEmailProofFiles(
@@ -155,8 +163,10 @@ export async function postEmailSendPt(payload: {
   proof_filename?: string;
   /** HTML editado na prévia ou corpo do e-mail Apogee. */
   html?: string;
-  /** Assunto do e-mail Apogee. */
+  /** Assunto do e-mail Apogee ou da resposta (modelo sem assunto). */
   subject?: string;
+  /** Modelo escolhido na resposta. */
+  template_model_id?: number;
   register_andamento?: boolean;
 }): Promise<SendPtResult> {
   return apiPost<SendPtResult>("/email/send-pt", payload);

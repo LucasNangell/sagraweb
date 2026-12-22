@@ -135,6 +135,8 @@ export const queryKeys = {
       ["email", "deputadoEmails", nome, ano, os] as const,
     proofFiles: (ano: number, os: number) =>
       ["email", "proofFiles", ano, os] as const,
+    replyTemplates: (ano: number, os: number) =>
+      ["email", "replyTemplates", ano, os] as const,
   },
   usuarios: {
     list: ["usuarios", "list"] as const,

@@ -31,6 +31,7 @@ const GRUPO_LABELS: Record<EmailTemplateModelGrupo, string> = {
   prova_sp: "Prova SP",
   problema_tecnico: "Problemas técnicos",
   timbrado_a4_digital: "Timbrado A4 Digital",
+  resposta: "E-mails de resposta",
 };
 
 const VARIANTE_LABELS: Record<EmailTemplateModelVariante, string> = {
@@ -41,6 +42,9 @@ const VARIANTE_LABELS: Record<EmailTemplateModelVariante, string> = {
 function variantHint(grupo: EmailTemplateModelGrupo, variante: EmailTemplateModelVariante) {
   if (grupo === "problema_tecnico" && variante === "sem_portal") {
     return "Use {TEXTO_AQUI} no ponto onde os problemas técnicos devem aparecer no corpo do e-mail.";
+  }
+  if (grupo === "resposta") {
+    return "Aparece na lista do botão «Responder» da página E-mail. Assunto em branco usa «RE: assunto original». Variáveis: {{nr_os}}, {{ano}}, {{produto}}, {{titulo}}, {{solicitante}}, {{operador}}.";
   }
   if (grupo === "timbrado_a4_digital") {
     return "Envio com os 2 DOCX (Cor/PB) da pasta Sefoc — sem portal.";
@@ -162,7 +166,11 @@ export function OperationalEmailEditorPanel({
       return createEmailTemplateModel({
         grupo: creatingGrupo,
         variante: creatingVariante,
-        nome: nome.trim() || `Novo modelo (${VARIANTE_LABELS[creatingVariante]})`,
+        nome:
+          nome.trim() ||
+          (creatingGrupo === "resposta"
+            ? "Novo modelo"
+            : `Novo modelo (${VARIANTE_LABELS[creatingVariante]})`),
         assunto,
         html: html.trim() || "<html><body><p>Novo modelo</p></body></html>",
         anexar_pdf:
@@ -229,7 +237,8 @@ export function OperationalEmailEditorPanel({
     return (
       <div className="email-admin-col email-admin-editor-scroll space-y-3 rounded border border-slate-200 p-3">
         <p className="text-xs font-semibold text-slate-700">
-          Novo modelo — {GRUPO_LABELS[creatingGrupo]} / {VARIANTE_LABELS[creatingVariante]}
+          Novo modelo — {GRUPO_LABELS[creatingGrupo]}
+          {creatingGrupo !== "resposta" ? ` / ${VARIANTE_LABELS[creatingVariante]}` : null}
         </p>
         <p className="text-[11px] text-slate-500">{variantHint(creatingGrupo, creatingVariante)}</p>
         <label className="block text-xs">
@@ -289,7 +298,8 @@ export function OperationalEmailEditorPanel({
         <div>
           <h3 className="text-sm font-bold text-slate-800">{selected.nome}</h3>
           <p className="text-[11px] text-slate-500">
-            {GRUPO_LABELS[selected.grupo]} · {VARIANTE_LABELS[selected.variante]}
+            {GRUPO_LABELS[selected.grupo]}
+            {selected.grupo !== "resposta" ? ` · ${VARIANTE_LABELS[selected.variante]}` : null}
             {selected.ativo ? (
               <span className="ml-2 inline-flex items-center gap-0.5 text-emerald-700">
                 <CheckCircle2 className="size-3" />
@@ -299,7 +309,7 @@ export function OperationalEmailEditorPanel({
           </p>
         </div>
         <div className="flex flex-wrap gap-1">
-          {!selected.ativo ? (
+          {!selected.ativo && selected.grupo !== "resposta" ? (
             <button
               type="button"
               onClick={() => activateMutation.mutate(selected.id)}

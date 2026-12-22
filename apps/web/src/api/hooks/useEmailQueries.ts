@@ -12,6 +12,7 @@ import {
   fetchEmailSendPlan,
   fetchProtocoloLookup,
   fetchPtHtml,
+  fetchReplyTemplates,
   postEmailAndamento,
   postEmailMarkRead,
   postEmailPendenciaAndamento,
@@ -78,6 +79,13 @@ export function usePtHtml(
     queryFn: () => fetchPtHtml(ano!, os!),
     enabled: enabled && ano != null && os != null,
     retry: false,
+  });
+}
+
+export function useReplyTemplates(ano: number, os: number) {
+  return useQuery({
+    queryKey: queryKeys.email.replyTemplates(ano, os),
+    queryFn: () => fetchReplyTemplates(ano, os),
   });
 }
 
@@ -155,7 +163,8 @@ export function useEmailMutations() {
 
   const sendPtMutation = useMutation({
     mutationFn: postEmailSendPt,
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
+      if (variables.email_entry_id) invalidateInbox();
       invalidatePendencias();
       void qc.invalidateQueries({
         queryKey: queryKeys.email.notificationStatus(EMAIL_SETOR),

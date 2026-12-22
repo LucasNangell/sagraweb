@@ -65,6 +65,7 @@ const GRUPO_LABELS: Record<EmailTemplateModelGrupo, string> = {
   prova_sp: "Prova SP",
   problema_tecnico: "Problemas técnicos",
   timbrado_a4_digital: "Timbrado A4 Digital",
+  resposta: "E-mails de resposta",
 };
 
 const VARIANTE_LABELS: Record<EmailTemplateModelVariante, string> = {
@@ -77,6 +78,7 @@ const OPERATIONAL_GRUPOS: EmailTemplateModelGrupo[] = [
   "prova_sp",
   "problema_tecnico",
   "timbrado_a4_digital",
+  "resposta",
 ];
 
 type EmailListSelection =
@@ -1039,7 +1041,7 @@ export function EmailTemplatesSection() {
                     >
                       <span className="font-semibold">{m.nome}</span>
                       <span className="text-[10px] text-slate-500">
-                        {VARIANTE_LABELS[m.variante]}
+                        {grupo !== "resposta" ? VARIANTE_LABELS[m.variante] : null}
                         {m.ativo ? " · ativo" : ""}
                         {m.anexar_pdf ? " · anexo" : ""}
                         {m.preferir_prova_web ? " · prova WEB" : ""}
@@ -1047,7 +1049,7 @@ export function EmailTemplatesSection() {
                     </button>
                   ))}
                   <div className="flex flex-wrap gap-1 px-1 pb-2">
-                    {grupo !== "timbrado_a4_digital" ? (
+                    {grupo !== "timbrado_a4_digital" && grupo !== "resposta" ? (
                       <button
                         type="button"
                         className="inline-flex items-center gap-1 rounded border border-dashed border-slate-300 px-2 py-0.5 text-[10px] text-slate-600 hover:bg-slate-50"
@@ -1063,7 +1065,7 @@ export function EmailTemplatesSection() {
                       onClick={() => startOperationalCreate(grupo, "sem_portal")}
                     >
                       <Plus className="size-3" />
-                      {grupo === "timbrado_a4_digital"
+                      {grupo === "timbrado_a4_digital" || grupo === "resposta"
                         ? "Novo modelo"
                         : "Novo (sem portal)"}
                     </button>

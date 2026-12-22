@@ -17,6 +17,14 @@ export interface InboxEmail {
   folder: string;
 }
 
+export interface ReplyTemplate {
+  id: number;
+  nome: string;
+  /** Vazio quando o modelo usa «RE: assunto original». */
+  subject: string;
+  html: string;
+}
+
 export type PendenciaSource = "db" | "apogee";
 
 export interface PendenciaOs {

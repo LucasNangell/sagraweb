@@ -405,8 +405,27 @@ class EmailPTRequest(BaseModel):
     email_entry_id: Optional[str] = None # Para reply / Apogee
     proof_filename: Optional[str] = None
     html: Optional[str] = None  # Corpo editado na prévia ou e-mail Apogee
-    subject: Optional[str] = None  # Assunto do e-mail Apogee
+    subject: Optional[str] = None  # Assunto do e-mail Apogee ou da resposta (modelo sem assunto)
+    template_model_id: Optional[int] = None  # Modelo escolhido na resposta
     register_andamento: bool = False
+
+
+def _reply_template_variables(os_id: int, ano: int, session: SessionData) -> dict:
+    rows = db.execute_query(
+        """
+        SELECT p.NomeUsuario AS solicitante, d.TipoPublicacaoLink AS produto, d.Titulo AS titulo
+        FROM tabProtocolos p
+        LEFT JOIN tabDetalhesServico d ON
+            p.NroProtocolo = d.NroProtocoloLinkDet AND
+            p.AnoProtocolo = d.AnoProtocoloLinkDet
+        WHERE p.NroProtocolo = %(os)s AND p.AnoProtocolo = %(ano)s
+        LIMIT 1
+        """,
+        {"os": os_id, "ano": ano},
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"OS {os_id}/{ano} não encontrada.")
+    return {"nr_os": os_id, "ano": ano, "operador": session.nome, **rows[0]}
 
 
 class PendenciaAndamentoRequest(BaseModel):
@@ -1324,6 +1343,28 @@ def serve_os_proof_file(
     )
 
 
+@router.get("/reply-templates")
+def list_reply_templates(
+    os: int,
+    ano: int,
+    session: SessionData = Depends(require_session),
+):
+    """Modelos de «E-mails de resposta» já preenchidos com os dados da OS."""
+    from services.email_template_model_service import (
+        list_email_template_models,
+        render_email_model,
+    )
+
+    variables = _reply_template_variables(os, ano, session)
+    templates = []
+    for model in list_email_template_models(grupo="resposta"):
+        subject, html = render_email_model(model, variables)
+        templates.append(
+            {"id": model["id"], "nome": model["nome"], "subject": subject, "html": html}
+        )
+    return {"templates": templates}
+
+
 def _pendencia_andamento_meta(
     email_type: str,
     nova_versao: str,
@@ -1815,18 +1856,37 @@ def _send_pt_email_impl(request: EmailPTRequest, session: SessionData):
                 proof_file_basename,
             )
 
+        elif email_type == "reply":
+            from services.email_template_model_service import (
+                get_email_template_model,
+                render_email_model,
+            )
+
+            if not request.template_model_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Escolha um modelo de resposta. Se a lista não aparecer, atualize a página.",
+                )
+            try:
+                model = get_email_template_model(request.template_model_id)
+            except KeyError:
+                raise HTTPException(
+                    status_code=404, detail="Modelo de resposta não encontrado."
+                ) from None
+            if model["grupo"] != "resposta":
+                raise HTTPException(
+                    status_code=400, detail="O modelo escolhido não é um e-mail de resposta."
+                )
+            assunto, email_html = render_email_model(
+                model, _reply_template_variables(request.os, request.ano, session)
+            )
+            assunto = (
+                assunto
+                or (request.subject or "").strip()
+                or f"RE: OS {request.os}/{request.ano}"
+            )
+
         else:
-             # --- LÓGICA DE REPLY ---
-            if request.type == "reply" and request.email_entry_id:
-                # Lógica simplificada de Reply: apenas monta um assunto Re:
-                # O corpo será enviado pelo frontend? O modelo EmailPTRequest não tem campo 'html' explícito para reply custom,
-                # apenas reutiliza lógica. Mas o frontend parece usar send-pt para reply simulando.
-                # Se for reply, não buscamos do banco, usamos HTML padrão ou algo do tipo.
-                # Porém o código original não tratava 'reply' explicitamente nessa rota, exceto se fosse adaptado.
-                # O frontend chama 'send-pt' com type='reply'. 
-                # Vamos assumir envio simples de confirmação.
-                pass
-                
             # --- LÓGICA PADRÃO (PROBLEMA TÉCNICO) ---
             from services.email_template_model_service import (
                 render_pt_email,

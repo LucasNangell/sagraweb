@@ -228,7 +228,8 @@ export type EmailTemplateModelGrupo =
   | "prova_os"
   | "prova_sp"
   | "problema_tecnico"
-  | "timbrado_a4_digital";
+  | "timbrado_a4_digital"
+  | "resposta";
 export type EmailTemplateModelVariante = "portal" | "sem_portal";
 
 export interface EmailTemplateModelRecord {

@@ -42,6 +42,7 @@ const GRUPO_LABELS: Record<EmailTemplateModelGrupo, string> = {
   prova_sp: "Prova SP",
   problema_tecnico: "Problemas técnicos",
   timbrado_a4_digital: "Timbrado A4 Digital",
+  resposta: "E-mails de resposta",
 };
 
 const VARIANTE_LABELS: Record<EmailTemplateModelVariante, string> = {

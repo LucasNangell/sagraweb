@@ -518,3 +518,7 @@ export function attachmentIconClass(name: string | undefined): string {
   if (["zip", "rar"].includes(ext)) return "text-amber-700";
   return "text-neutral-500";
 }
+
+export function replySubject(subject: string): string {
+  return /^(re|res):/i.test(subject.trim()) ? subject.trim() : `RE: ${subject.trim()}`;
+}

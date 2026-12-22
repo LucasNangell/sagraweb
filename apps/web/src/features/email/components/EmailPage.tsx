@@ -173,19 +173,20 @@ export function EmailPage() {
                   category: "Lido e Desconsiderado",
                 });
               }}
-              onReply={async ({ os, ano, email_entry_id }) => {
-                if (!selectedInbox) return;
-                await sendPtMutation.mutateAsync({
+              onReply={({ os, ano, email_entry_id, to, subject, template_model_id }) =>
+                sendPtMutation.mutateAsync({
                   os,
                   ano,
                   versao: "1",
-                  to: [selectedInbox.email],
+                  to: [to],
+                  subject,
+                  template_model_id,
                   ponto,
                   type: "reply",
                   email_entry_id,
                   register_andamento: true,
-                });
-              }}
+                })
+              }
               onSaveEmail={async ({ os, ano, email_entry_id }) => {
                 await saveEmailMhtMutation.mutateAsync({
                   os,

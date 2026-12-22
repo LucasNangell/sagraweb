@@ -22,7 +22,7 @@ function statusLabel(status: string | null): string {
 function Status({ text }: { text: string }) {
   return <span className={cn("inline-flex rounded-full px-2 py-1 text-xs font-medium",
     text === "Em gravação" ? "bg-blue-100 text-blue-800" :
-    text === "Gravada" ? "bg-green-100 text-green-800" :
+    text === "Gravada" || text === "Gravação Concluída" ? "bg-green-100 text-green-800" :
     text === "Gravação parcial" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-600")}>{text}</span>;
 }
 

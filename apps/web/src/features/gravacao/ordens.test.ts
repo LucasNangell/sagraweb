@@ -37,9 +37,23 @@ describe("associação dos arquivos PrintQ às OSs", () => {
     ] }]);
     expect(row).toMatchObject({ total: 1, gravadas: 1 });
   });
+  it("conclui pelo histórico quando os arquivos já saíram da fila", () => {
+    const [printed, printing] = ticket.paths;
+    const done = { ...ticket, status: "Printed", paths: [printed!] };
+    const cancelled = { ...ticket, name: "2026_OS 1234 cancelado", status: "Ready", paths: [{ ...printing!, status: "Ready" }] };
+    const status = (active: typeof done[], history: typeof done[]) => buildGravacaoOrdens([order], active, history)[0]?.status;
+    expect(status([], [done, cancelled])).toBe("Gravação Concluída");
+    expect(status([], [{ ...done, paths: [printed!, { ...printing!, status: "Ready", print: "false" }] }])).toBe("Gravação Concluída");
+    expect(status([], [{ ...done, status: "Part Printed" }])).toBe("Gravação parcial");
+    expect(status([], [cancelled])).toBe("Sem arquivos na fila");
+    expect(status([cancelled], [done])).toBe("Aguardando gravação");
+  });
+  it("não associa versão do arquivo a outra OS", () => {
+    expect(filenameMatchesOs("2026_OS 01234-v2", { nr_os: 2, ano: 2026 })).toBe(false);
+  });
   it("mantém OS sem arquivo e distingue gravação parcial de concluída", () => {
     expect(buildGravacaoOrdens([order], [])[0]?.status).toBe("Sem arquivos na fila");
     expect(buildGravacaoOrdens([order], [{ ...ticket, status: "Part Printed", paths: [ticket.paths[0]!] }])[0]?.status).toBe("Gravação parcial");
-    expect(buildGravacaoOrdens([order], [{ ...ticket, status: "Printed", paths: [ticket.paths[0]!] }])[0]?.status).toBe("Gravada");
+    expect(buildGravacaoOrdens([order], [{ ...ticket, status: "Printed", paths: [ticket.paths[0]!] }])[0]?.status).toBe("Gravação Concluída");
   });
 });

@@ -16,9 +16,9 @@ export type ResultadoTroca =
   | "trocada"
   /** O usuário voltou a usar a tela. */
   | "adiada"
-  /** Rede, API ou publicação incompleta: tentar de novo mais tarde. */
+  /** Rede ou API fora do ar, ou publicação incompleta: tentar de novo mais tarde. */
   | "indisponivel"
-  /** A versão nova quebrou ao montar. */
+  /** A versão nova não abriu, com rede e API respondendo. */
   | "falhou"
   | "sem-suporte";
 
@@ -186,7 +186,6 @@ export async function trocarVersao(build: string, app: AppEmUso): Promise<Result
     podeAtualizarAgora(app.queryClient.isMutating() > 0);
 
   let falha: unknown = null;
-  let quebrou = false;
   let novo: AppMontado | null = null;
   const container = criarContainer();
   const rede = vigiarRede();
@@ -220,10 +219,8 @@ export async function trocarVersao(build: string, app: AppEmUso): Promise<Result
     const passagem: Passagem = {
       container,
       estado: capturarEstado(app.queryClient),
-      falhou: (motivo, temporaria = false) => {
-        if (falha) return;
-        falha = motivo ?? new Error("A versão nova falhou ao montar.");
-        quebrou = !temporaria;
+      falhou: (motivo) => {
+        falha ??= motivo ?? new Error("A versão nova falhou ao montar.");
       },
     };
     const reporCabecalho = guardarCabecalho();
@@ -278,7 +275,7 @@ export async function trocarVersao(build: string, app: AppEmUso): Promise<Result
     return "trocada";
   } catch (motivo) {
     console.warn("[atualizacao] A versão nova não pôde entrar agora:", motivo);
-    return desistir(quebrou && !rede.instavel() ? "falhou" : "indisponivel");
+    return desistir(rede.instavel() ? "indisponivel" : "falhou");
   } finally {
     rede.parar();
     window.removeEventListener("vite:preloadError", aoPerderPedaco);

@@ -80,14 +80,15 @@ describe("trocarVersao", () => {
   });
 
   it.each([
-    ["temporária", true, "indisponivel"],
-    ["de montagem", false, "falhou"],
-  ] as const)("falha %s mantém a versão antiga na tela", async (_nome, temporaria, esperado) => {
+    ["com a API respondendo", 200, "falhou"],
+    ["com a API fora do ar", 502, "indisponivel"],
+  ] as const)("falha %s mantém a versão antiga na tela", async (_nome, status, esperado) => {
     const app = abrirVersaoA();
     const desmontar = vi.fn();
-    responder(html("B"));
+    const rede = responder(html("B"));
     registrar((passagem) => {
-      passagem!.falhou(new Error("x"), temporaria);
+      rede.mockImplementation(async () => new Response("", { status }));
+      void window.fetch("/api/auth/me").then(() => passagem!.falhou(new Error("x")));
       return { ocupado: () => false, ativar: vi.fn(), desmontar };
     });
 
@@ -97,6 +98,25 @@ describe("trocarVersao", () => {
     expect(app.desmontar).not.toHaveBeenCalled();
     expect(desmontar).toHaveBeenCalledTimes(1);
     expect(window.__SAGRA_PREPARANDO__).toBeUndefined();
+  });
+
+  it.each([
+    ["conta como falha com a API respondendo", 200, "falhou"],
+    ["só espera com a API fora do ar", 502, "indisponivel"],
+  ] as const)("versão nova que nunca termina de carregar %s", async (_nome, status, esperado) => {
+    const app = abrirVersaoA();
+    const rede = responder(html("B"));
+    registrar((passagem) => {
+      rede.mockImplementation(async () => new Response("", { status }));
+      void window.fetch("/api/os/search");
+      passagem!.container.innerHTML = "<p>nova</p>";
+      return { ocupado: () => true, ativar: vi.fn(), desmontar: vi.fn() };
+    });
+    const resultado = trocarVersao("B", app);
+    await vi.advanceTimersByTimeAsync(32_000);
+    expect(await resultado).toBe(esperado);
+    expect(document.getElementById("root")).toBe(app.container);
+    expect(app.desmontar).not.toHaveBeenCalled();
   });
 
   it("desiste se um modal abrir durante o preparo", async () => {

@@ -36,7 +36,7 @@ export interface Passagem {
   container: HTMLElement;
   estado: EstadoTransferido;
   /** A versão nova não conseguiu montar: a antiga continua na tela. */
-  falhou: (motivo: unknown, temporaria?: boolean) => void;
+  falhou: (motivo: unknown) => void;
 }
 
 export interface AppMontado {
@@ -120,7 +120,7 @@ export async function iniciarSessao(): Promise<void> {
     }
     useAuthStore.setState({ permissions: parsePermissionsFromApi(await fetchPermissions()) });
   } catch (motivo) {
-    passagem.falhou(motivo, true);
+    passagem.falhou(motivo);
   }
 }
 

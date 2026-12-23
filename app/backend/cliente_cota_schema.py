@@ -102,7 +102,8 @@ CREATE TABLE IF NOT EXISTS tabCotaImportLote (
 """
 
 
-# Saldo do semestre anterior acumulado no semestre (exceção à regra do semestre da OP).
+# Cota escolhida para o semestre (exceção à regra do semestre da OP): Valor vem de outros
+# semestres, Antecipado é a parte dele tirada do próximo, Retido é o que ficou sem selecionar.
 _CREATE_ACUMULO_SQL = """
 CREATE TABLE IF NOT EXISTS tabCotaAcumulo (
     ID INT AUTO_INCREMENT PRIMARY KEY,
@@ -113,6 +114,9 @@ CREATE TABLE IF NOT EXISTS tabCotaAcumulo (
     CategoriaLink VARCHAR(128) NOT NULL DEFAULT '',
     NomeUsuario VARCHAR(255) NOT NULL DEFAULT '',
     Valor BIGINT NOT NULL,
+    Antecipado BIGINT NOT NULL DEFAULT 0,
+    Retido BIGINT NOT NULL DEFAULT 0,
+    Meses VARCHAR(255) NULL,
     CriadoPorPonto INT NULL,
     CriadoEm TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uq_cota_acumulo (Ano, NumeroSemestre, Tipo, CategoriaLink, ClienteChave(128))
@@ -130,12 +134,26 @@ def ensure_cliente_cota_schema() -> None:
             cursor.execute(_CREATE_MOVIMENTO_SQL)
             cursor.execute(_CREATE_IMPORT_LOTE_SQL)
             cursor.execute(_CREATE_ACUMULO_SQL)
+            _migrate_acumulo_selecao_columns(cursor)
             _migrate_movimento_externo_columns(cursor)
             _migrate_cliente_solicitante_column(cursor)
             _migrate_movimento_unique_key(cursor)
     except Exception as exc:
         logger.error("Erro ao migrar schema cliente_cota: %s", exc)
         raise
+
+
+def _migrate_acumulo_selecao_columns(cursor) -> None:
+    for coluna in (
+        "Antecipado BIGINT NOT NULL DEFAULT 0",
+        "Retido BIGINT NOT NULL DEFAULT 0",
+        "Meses VARCHAR(255) NULL",
+    ):
+        try:
+            cursor.execute(f"ALTER TABLE tabCotaAcumulo ADD COLUMN {coluna}")
+        except Exception as exc:
+            if "Duplicate column" not in str(exc):
+                raise
 
 
 def _migrate_movimento_externo_columns(cursor) -> None:

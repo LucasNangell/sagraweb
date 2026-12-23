@@ -1857,19 +1857,25 @@ def get_gerencia_cota_atual(
         raise HTTPException(status_code=500, detail="Erro ao consultar cota atual.") from exc
 
 
-@router.get("/gerencia/cota-anterior")
-def get_gerencia_cota_anterior(
+def _require_cotas(request: Request) -> None:
+    perms = getattr(request.state, "sagra_permissions", None) or {}
+    if not perms.get("sb_cotas_graf"):
+        raise HTTPException(status_code=403, detail="Permissão de Cotas Graf necessária.")
+
+
+@router.get("/gerencia/cota-semestres", dependencies=[Depends(_require_cotas)])
+def get_gerencia_cota_semestres(
     categoria: str = Query(""),
     nome_usuario: str = Query(""),
     cod_usuario: str = Query(""),
     nro_os: int = Query(0, ge=0),
 ):
-    """Cota restante do semestre anterior e quanto dela já foi acumulado no atual."""
+    """Cotas do semestre anterior, atual e próximo, com os meses escolhidos."""
     try:
-        from services.cliente_cota_service import cota_semestre_anterior
+        from services.cliente_cota_service import cota_semestres_selecao
 
         return {
-            "anterior": cota_semestre_anterior(
+            "cotas": cota_semestres_selecao(
                 cod_usuario=cod_usuario or None,
                 categoria=categoria or None,
                 nome_usuario=nome_usuario or None,
@@ -1877,24 +1883,25 @@ def get_gerencia_cota_anterior(
             )
         }
     except Exception as exc:
-        logger.error("Erro ao consultar cota do semestre anterior: %s", exc)
-        raise HTTPException(status_code=500, detail="Erro ao consultar cota do semestre anterior.") from exc
+        logger.error("Erro ao consultar cotas por semestre: %s", exc)
+        raise HTTPException(status_code=500, detail="Erro ao consultar cotas por semestre.") from exc
 
 
-class GerenciaCotaAcumularRequest(BaseModel):
+class GerenciaCotaSelecaoRequest(BaseModel):
     categoria: str = Field(min_length=1, max_length=128)
     nome_usuario: str = Field(min_length=2, max_length=255)
     cod_usuario: Optional[str] = Field(default=None, max_length=64)
     nro_os: int = Field(default=0, ge=0)
+    meses: List[str] = Field(max_length=18)
 
 
-@router.post("/gerencia/cota-acumular")
-def post_gerencia_cota_acumular(
-    body: GerenciaCotaAcumularRequest,
+@router.post("/gerencia/cota-selecao", dependencies=[Depends(_require_cotas)])
+def post_gerencia_cota_selecao(
+    body: GerenciaCotaSelecaoRequest,
     session: SessionData = Depends(require_session),
 ):
-    """Acumula no semestre atual a cota restante do anterior (valor recalculado no servidor)."""
-    from services.cliente_cota_service import acumular_cota_semestre_anterior
+    """Grava de quais meses vem a cota do solicitante no semestre atual."""
+    from services.cliente_cota_service import salvar_selecao_cota
 
     try:
         ponto = int(session.ponto) if session.ponto else None
@@ -1902,7 +1909,8 @@ def post_gerencia_cota_acumular(
         ponto = None
     try:
         return {
-            "anterior": acumular_cota_semestre_anterior(
+            "cotas": salvar_selecao_cota(
+                body.meses,
                 ponto=ponto,
                 cod_usuario=body.cod_usuario,
                 categoria=body.categoria,
@@ -1913,8 +1921,8 @@ def post_gerencia_cota_acumular(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        logger.error("Erro ao acumular cota: %s", exc)
-        raise HTTPException(status_code=500, detail="Erro ao acumular cota.") from exc
+        logger.error("Erro ao salvar seleção de cota: %s", exc)
+        raise HTTPException(status_code=500, detail="Erro ao salvar seleção de cota.") from exc
 
 
 @router.get("/gerencia/coef-a4-produtos")

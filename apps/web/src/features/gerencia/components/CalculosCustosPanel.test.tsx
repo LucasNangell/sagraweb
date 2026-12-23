@@ -1,11 +1,14 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const cotaApi = vi.hoisted(() => ({
-  fetchGerenciaCotaAnterior: vi.fn(),
-  acumularGerenciaCotaAnterior: vi.fn(),
+  fetchGerenciaCotaSemestres: vi.fn(),
+  salvarGerenciaCotaSelecao: vi.fn(),
 }));
 vi.mock("@/api/os", () => cotaApi);
+
+import { useAuthStore } from "@/features/auth/authStore";
+import { createDeniedPermissions, parsePermissionsFromApi } from "@/features/auth/permissions";
 
 import { createEmptyGerenciaForm } from "../defaults";
 import { createEmptyTechSpec } from "../techSpec";
@@ -155,61 +158,128 @@ describe("CalculosCustosPanel", () => {
     expect(semestreCorrenteRotulo(new Date(2026, 5, 30))).toBe("2026/1");
   });
 
-  it("lista a cota restante do semestre anterior e acumula", async () => {
-    const anterior = {
-      semestre: "2026/1",
-      semestre_atual: "2026/2",
-      tipo: "os" as const,
+  describe("seleção de cota", () => {
+    const meses = (ano: number, inicio: number) =>
+      Array.from({ length: 6 }, (_, i) => `${ano}-${String(inicio + i).padStart(2, "0")}`);
+    const semestre = (
+      semestre: string,
+      periodo: string,
+      consumo: number,
+      lista: string[],
+    ) => ({
+      semestre,
+      periodo,
       limite: 120_000,
-      consumo: 100_000,
-      restante: 20_000,
-      acumulado: 0,
-      saldo_atual: 90_000,
-    };
-    cotaApi.fetchGerenciaCotaAnterior.mockResolvedValue({ anterior });
-    cotaApi.acumularGerenciaCotaAnterior.mockResolvedValue({
-      anterior: { ...anterior, acumulado: 20_000, saldo_atual: 110_000 },
+      consumo,
+      disponivel: Math.max(0, 120_000 - consumo),
+      meses: lista,
     });
-    const update = vi.fn();
+    const cotas = {
+      tipo: "os",
+      saldo_atual: 90_000,
+      excedente: 0,
+      selecionados: meses(2026, 7),
+      semestres: [
+        semestre("2026/1", "anterior", 100_000, meses(2026, 1)),
+        semestre("2026/2", "atual", 30_000, meses(2026, 7)),
+        semestre("2027/1", "proximo", 0, meses(2027, 1)),
+      ],
+    };
     const form = {
       ...createEmptyGerenciaForm(),
       req_categoria: "Deputado",
       req_solicitante: "João",
       op_os: "123",
     };
-    render(
-      <CalculosCustosPanel
-        form={form}
-        update={update}
-        techSpec={createEmptyTechSpec()}
-        readOnly={false}
-      />,
-    );
+    const cliente = { categoria: "Deputado", nome_usuario: "João", nro_os: 123 };
+    const LAPIS = "Selecionar de onde vem a cota";
 
-    fireEvent.click(screen.getByRole("button", { name: /Acumular$/ }));
-    expect(await screen.findByText(/Restante de 2026\/1/)).toBeInTheDocument();
-    expect(cotaApi.fetchGerenciaCotaAnterior).toHaveBeenCalledWith({
-      categoria: "Deputado",
-      nome_usuario: "João",
-      nro_os: 123,
+    function renderPanel({ permitido = true, readOnly = false } = {}) {
+      act(() => {
+        useAuthStore.setState({
+          isAuthenticated: true,
+          permissions: parsePermissionsFromApi({ sb_cotas_graf: permitido }),
+        });
+      });
+      const update = vi.fn();
+      render(
+        <CalculosCustosPanel
+          form={form}
+          update={update}
+          techSpec={createEmptyTechSpec()}
+          readOnly={readOnly}
+        />,
+      );
+      return update;
+    }
+
+    afterEach(() => {
+      act(() => {
+        useAuthStore.setState({
+          isAuthenticated: false,
+          permissions: createDeniedPermissions(),
+        });
+      });
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Acumular em 2026/2" }));
-    await waitFor(() => expect(cotaApi.acumularGerenciaCotaAnterior).toHaveBeenCalled());
-    await screen.findByRole("button", { name: "Acumulado" });
-    const updater = update.mock.calls.at(-1)![0] as (prev: typeof form) => { op_cota_atual: string };
-    expect(updater(form).op_cota_atual).toBe(formatCotaEstimada(110_000));
-  });
+    it("soma os semestres e o mês escolhidos e leva o total ao campo", async () => {
+      cotaApi.fetchGerenciaCotaSemestres.mockResolvedValue({ cotas });
+      cotaApi.salvarGerenciaCotaSelecao.mockResolvedValue({
+        cotas: { ...cotas, saldo_atual: 130_000 },
+      });
+      const update = renderPanel();
 
-  it("não oferece acúmulo em modo leitura", () => {
-    render(
-      <CalculosCustosPanel
-        form={{ ...createEmptyGerenciaForm(), req_categoria: "Deputado", req_solicitante: "João" }}
-        update={vi.fn()}
-        techSpec={createEmptyTechSpec()}
-        readOnly
-      />,
-    );
-    expect(screen.queryByRole("button", { name: /Acumular/ })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: LAPIS }));
+      const total = await screen.findByTestId("cota-selecao-total");
+      expect(cotaApi.fetchGerenciaCotaSemestres).toHaveBeenCalledWith(cliente);
+      expect(total).toHaveTextContent(formatCotaEstimada(90_000));
+
+      fireEvent.click(screen.getByRole("checkbox", { name: /2026\/1/ }));
+      fireEvent.click(screen.getByRole("checkbox", { name: /Janeiro de 2027/ }));
+      expect(total).toHaveTextContent(formatCotaEstimada(130_000));
+      expect(screen.getByRole("checkbox", { name: /Semestre 2027\/1/ })).toBePartiallyChecked();
+
+      fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(cotaApi.salvarGerenciaCotaSelecao).toHaveBeenCalledWith(cliente, [
+        ...meses(2026, 1),
+        ...meses(2026, 7),
+        "2027-01",
+      ]);
+      const updater = update.mock.calls.at(-1)![0] as (prev: typeof form) => {
+        op_cota_atual: string;
+      };
+      expect(updater(form).op_cota_atual).toBe(formatCotaEstimada(130_000));
+    });
+
+    it("abate do total o consumo acima da cota do semestre", async () => {
+      cotaApi.fetchGerenciaCotaSemestres.mockResolvedValue({
+        cotas: { ...cotas, excedente: 5_000 },
+      });
+      renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: LAPIS }));
+      expect(await screen.findByTestId("cota-selecao-total")).toHaveTextContent(
+        formatCotaEstimada(85_000),
+      );
+    });
+
+    it("Escape fecha só o modal de cotas", async () => {
+      cotaApi.fetchGerenciaCotaSemestres.mockResolvedValue({ cotas });
+      renderPanel();
+      const pai = vi.fn();
+      window.addEventListener("keydown", pai);
+      fireEvent.click(screen.getByRole("button", { name: LAPIS }));
+      await screen.findByTestId("cota-selecao-total");
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      window.removeEventListener("keydown", pai);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(pai).not.toHaveBeenCalled();
+    });
+
+    it("não oferece o lápis em modo leitura nem sem permissão de cotas", () => {
+      renderPanel({ readOnly: true });
+      renderPanel({ permitido: false });
+      expect(screen.queryByRole("button", { name: LAPIS })).not.toBeInTheDocument();
+    });
   });
 });

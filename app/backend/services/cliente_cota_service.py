@@ -243,6 +243,20 @@ def _semestre_anterior(ano: int, numero: int) -> Tuple[int, int]:
     return (ano, 1) if numero == 2 else (ano - 1, 2)
 
 
+def _semestre_seguinte(ano: int, numero: int) -> Tuple[int, int]:
+    return (ano, 2) if numero == 1 else (ano + 1, 1)
+
+
+def _meses_semestre(ano: int, numero: int) -> List[str]:
+    inicio = 1 if numero == 1 else 7
+    return [f"{ano}-{mes:02d}" for mes in range(inicio, inicio + 6)]
+
+
+def _parte_meses(valor: int, meses: int) -> int:
+    """Parcela de `meses`/6 do semestre, arredondada uma vez só (6 meses = valor exato)."""
+    return (valor * meses + 3) // 6
+
+
 def _cliente_chave(cod_usuario: Optional[str], categoria: str, nome: str) -> str:
     """Código do solicitante (estável); sem ele, o último código usado pelo nome, ou o nome."""
     cod = _normalize_cod_usuario(cod_usuario)
@@ -266,6 +280,20 @@ def _filtro_cliente(chave: str) -> str:
     return f"AND {_collate_param_eq(f'TRIM({coluna})', 'chave')}"
 
 
+def _selecao_cota(ano: int, numero: int, tipo: str, categoria: str, chave: str) -> Dict[str, Any]:
+    """Seleção de cota gravada para o semestre ({} = só a cota do próprio semestre)."""
+    rows = db.execute_query(
+        f"""
+        SELECT Valor, Antecipado, Retido, Meses FROM tabCotaAcumulo
+        WHERE Ano = %(ano)s AND NumeroSemestre = %(numero)s AND Tipo = %(tipo)s
+          AND {_collate_param_eq('CategoriaLink', 'categoria')}
+          AND {_collate_param_eq('ClienteChave', 'chave')}
+        """,
+        {"ano": ano, "numero": numero, "tipo": tipo, "categoria": categoria, "chave": chave},
+    ) or []
+    return rows[0] if rows else {}
+
+
 def cota_semestre_cliente(
     *,
     cod_usuario: Optional[str] = None,
@@ -277,7 +305,8 @@ def cota_semestre_cliente(
 ) -> Optional[Dict[str, Any]]:
     """
     Cota do deputado no semestre (padrão: o do calendário), calculada ao vivo de tabProtocolos
-    com as regras do dashboard: limite + saldo acumulado - consumo. None se não há limite.
+    com as regras do dashboard: limite + cota escolhida de outros semestres - consumo.
+    None se não há limite.
     """
     nome = _normalize_text(nome_usuario)
     cat = _normalize_text(categoria)
@@ -318,16 +347,14 @@ def cota_semestre_cliente(
     ) or []
     consumo = int((consumo_rows[0] if consumo_rows else {}).get("consumo") or 0)
 
-    acumulo_rows = db.execute_query(
-        f"""
-        SELECT COALESCE(SUM(Valor), 0) AS acumulado FROM tabCotaAcumulo
-        WHERE Ano = %(ano)s AND NumeroSemestre = %(numero)s AND Tipo = %(tipo)s
-          AND {_collate_param_eq('CategoriaLink', 'categoria')}
-          AND {_collate_param_eq('ClienteChave', 'chave')}
-        """,
-        {"ano": ano, "numero": numero_semestre, "tipo": tipo, "categoria": cat, "chave": chave},
-    ) or []
-    acumulado = int((acumulo_rows[0] if acumulo_rows else {}).get("acumulado") or 0)
+    selecao = _selecao_cota(ano, numero_semestre, tipo, cat, chave)
+    acumulado = int(selecao.get("Valor") or 0)
+    # O que o semestre anterior antecipou deste já foi gasto lá.
+    antecipado = int(
+        _selecao_cota(*_semestre_anterior(ano, numero_semestre), tipo, cat, chave).get("Antecipado")
+        or 0
+    )
+    base = limite - antecipado - consumo
 
     return {
         "ano": ano,
@@ -336,9 +363,12 @@ def cota_semestre_cliente(
         "tipo": tipo,
         "cliente_chave": chave,
         "limite": limite,
+        "antecipado": antecipado,
         "acumulado": acumulado,
         "consumo": consumo,
-        "saldo": max(0, limite + acumulado - consumo),
+        "base": base,
+        "meses_selecionados": selecao.get("Meses"),
+        "saldo": max(0, base + acumulado - int(selecao.get("Retido") or 0)),
     }
 
 
@@ -359,43 +389,79 @@ def obter_saldo_cota_atual(
     return None if cota is None else int(cota["saldo"])
 
 
-def cota_semestre_anterior(**cliente: Any) -> Optional[Dict[str, Any]]:
-    """Cota restante do semestre anterior ao do calendário e quanto já foi acumulado."""
+def cota_semestres_selecao(**cliente: Any) -> Optional[Dict[str, Any]]:
+    """Cota do semestre anterior, do atual e do próximo, com os meses escolhidos para o atual."""
     ano, numero = semestre_from_date()
-    ano_ant, numero_ant = _semestre_anterior(ano, numero)
-    anterior = cota_semestre_cliente(**cliente, ano=ano_ant, numero_semestre=numero_ant)
-    if anterior is None:
-        return None
     atual = cota_semestre_cliente(**cliente, ano=ano, numero_semestre=numero)
+    if atual is None:
+        return None
+    ano_ant, numero_ant = _semestre_anterior(ano, numero)
+    ano_prox, numero_prox = _semestre_seguinte(ano, numero)
+    anterior = cota_semestre_cliente(**cliente, ano=ano_ant, numero_semestre=numero_ant)
+    proximo = cota_semestre_cliente(**cliente, ano=ano_prox, numero_semestre=numero_prox)
+    disponiveis = (
+        # Retido fica de fora: mês não escolhido no semestre passado não foi gasto.
+        ("anterior", anterior, anterior["base"] + anterior["acumulado"]),
+        ("atual", atual, atual["base"]),
+        # O antecipado do próximo é desta mesma seleção, que será substituída.
+        ("proximo", proximo, proximo["base"] + proximo["antecipado"]),
+    )
+    meses_atual = _meses_semestre(ano, numero)
+    if atual["meses_selecionados"]:
+        selecionados = atual["meses_selecionados"].split(",")
+    elif atual["acumulado"] > 0:  # gravado pelo antigo "Acumular"
+        selecionados = _meses_semestre(ano_ant, numero_ant) + meses_atual
+    else:
+        selecionados = meses_atual
     return {
-        "semestre": anterior["rotulo"],
-        "semestre_atual": atual["rotulo"],
-        "tipo": anterior["tipo"],
-        "limite": anterior["limite"],
-        "consumo": anterior["consumo"],
-        "restante": anterior["saldo"],
-        "acumulado": atual["acumulado"],
+        "tipo": atual["tipo"],
         "saldo_atual": atual["saldo"],
+        # Consumo que passou da cota do semestre: sempre abate do total escolhido.
+        "excedente": max(0, -atual["base"]),
+        "selecionados": selecionados,
+        "semestres": [
+            {
+                "semestre": cota["rotulo"],
+                "periodo": periodo,
+                "limite": cota["limite"],
+                "consumo": cota["consumo"],
+                "disponivel": max(0, disponivel),
+                "meses": _meses_semestre(cota["ano"], cota["numero_semestre"]),
+            }
+            for periodo, cota, disponivel in disponiveis
+        ],
     }
 
 
-def acumular_cota_semestre_anterior(*, ponto: Optional[int] = None, **cliente: Any) -> Dict[str, Any]:
-    """Acumula no semestre do calendário o restante do anterior (recalculado no servidor)."""
-    info = cota_semestre_anterior(**cliente)
+def salvar_selecao_cota(
+    meses: List[str], *, ponto: Optional[int] = None, **cliente: Any
+) -> Dict[str, Any]:
+    """Grava de quais meses vem a cota do semestre atual (valores recalculados no servidor)."""
+    info = cota_semestres_selecao(**cliente)
     if info is None:
-        raise ValueError("Só deputados têm cota para acumular.")
-    if info["restante"] <= 0:
-        raise ValueError(f"Não há cota restante em {info['semestre']} para acumular.")
-    ano, numero = (int(x) for x in info["semestre_atual"].split("/"))
+        raise ValueError("Só deputados têm cota para selecionar.")
+    escolhidos = sorted(set(meses))
+    if not escolhidos:
+        raise ValueError("Selecione ao menos um mês.")
+    if set(escolhidos) - {mes for s in info["semestres"] for mes in s["meses"]}:
+        raise ValueError("Mês fora dos semestres disponíveis para seleção.")
+    partes = {
+        s["periodo"]: _parte_meses(s["disponivel"], len(set(s["meses"]) & set(escolhidos)))
+        for s in info["semestres"]
+    }
+    disponivel_atual = next(s["disponivel"] for s in info["semestres"] if s["periodo"] == "atual")
+    ano, numero = semestre_from_date()
     cat = _normalize_text(cliente.get("categoria"))
     nome = _normalize_text(cliente.get("nome_usuario"))
-    # Reacumular só substitui pelo restante atual: o acúmulo nunca soma duas vezes.
+    # Salvar de novo substitui a seleção: a cota nunca soma duas vezes.
     db.execute_query(
         """
         INSERT INTO tabCotaAcumulo (
-            Ano, NumeroSemestre, Tipo, ClienteChave, CategoriaLink, NomeUsuario, Valor, CriadoPorPonto
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-        ON DUPLICATE KEY UPDATE Valor = VALUES(Valor), NomeUsuario = VALUES(NomeUsuario),
+            Ano, NumeroSemestre, Tipo, ClienteChave, CategoriaLink, NomeUsuario,
+            Valor, Antecipado, Retido, Meses, CriadoPorPonto
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON DUPLICATE KEY UPDATE Valor = VALUES(Valor), Antecipado = VALUES(Antecipado),
+            Retido = VALUES(Retido), Meses = VALUES(Meses), NomeUsuario = VALUES(NomeUsuario),
             CriadoPorPonto = VALUES(CriadoPorPonto)
         """,
         (
@@ -405,11 +471,14 @@ def acumular_cota_semestre_anterior(*, ponto: Optional[int] = None, **cliente: A
             _cliente_chave(cliente.get("cod_usuario"), cat, nome),
             cat,
             nome,
-            int(info["restante"]),
+            partes["anterior"] + partes["proximo"],
+            partes["proximo"],
+            disponivel_atual - partes["atual"],
+            ",".join(escolhidos),
             ponto,
         ),
     )
-    return cota_semestre_anterior(**cliente) or info
+    return cota_semestres_selecao(**cliente) or info
 
 
 def _fetch_protocolos_periodo(

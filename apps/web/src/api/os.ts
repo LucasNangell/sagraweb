@@ -438,15 +438,23 @@ export async function fetchGerenciaCotaAtual(params: {
   return apiFetch<{ saldo: number | null }>(`/gerencia/cota-atual?${qs.toString()}`);
 }
 
-export interface GerenciaCotaAnterior {
+export interface GerenciaCotaSemestre {
   semestre: string;
-  semestre_atual: string;
-  tipo: "os" | "sp";
+  periodo: "anterior" | "atual" | "proximo";
   limite: number;
   consumo: number;
-  restante: number;
-  acumulado: number;
+  disponivel: number;
+  /** Meses "AAAA-MM"; cada um vale 1/6 do disponível. */
+  meses: string[];
+}
+
+export interface GerenciaCotaSemestres {
+  tipo: "os" | "sp";
   saldo_atual: number;
+  /** Consumo do semestre atual acima da cota dele: abate do total escolhido. */
+  excedente: number;
+  selecionados: string[];
+  semestres: GerenciaCotaSemestre[];
 }
 
 export interface GerenciaCotaClienteParams {
@@ -455,29 +463,31 @@ export interface GerenciaCotaClienteParams {
   nro_os?: number;
 }
 
-/** Cota restante do semestre anterior e quanto dela já foi acumulado no atual. */
-export async function fetchGerenciaCotaAnterior(
+/** Cotas do semestre anterior, atual e próximo; null se o solicitante não tem cota. */
+export async function fetchGerenciaCotaSemestres(
   params: GerenciaCotaClienteParams,
-): Promise<{ anterior: GerenciaCotaAnterior | null }> {
+): Promise<{ cotas: GerenciaCotaSemestres | null }> {
   const qs = new URLSearchParams({
     categoria: params.categoria.trim(),
     nome_usuario: params.nome_usuario.trim(),
     nro_os: String(params.nro_os ?? 0),
   });
-  return apiFetch(`/gerencia/cota-anterior?${qs.toString()}`);
+  return apiFetch(`/gerencia/cota-semestres?${qs.toString()}`);
 }
 
-/** Acumula no semestre atual a cota restante do anterior (valor calculado no servidor). */
-export async function acumularGerenciaCotaAnterior(
+/** Grava de quais meses vem a cota (valores calculados no servidor). */
+export async function salvarGerenciaCotaSelecao(
   params: GerenciaCotaClienteParams,
-): Promise<{ anterior: GerenciaCotaAnterior }> {
-  return apiFetch("/gerencia/cota-acumular", {
+  meses: string[],
+): Promise<{ cotas: GerenciaCotaSemestres }> {
+  return apiFetch("/gerencia/cota-selecao", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       categoria: params.categoria.trim(),
       nome_usuario: params.nome_usuario.trim(),
       nro_os: params.nro_os ?? 0,
+      meses,
     }),
   });
 }

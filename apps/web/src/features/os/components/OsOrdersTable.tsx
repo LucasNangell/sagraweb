@@ -48,6 +48,7 @@ import {
 } from "react";
 
 import { fetchSubOsList } from "@/api/os";
+import { recebendoPassagem, useEstadoTransferivel } from "@/features/atualizacao/passagem";
 import { useAuthStore } from "@/features/auth/authStore";
 import { useUserPreferenceSync } from "@/hooks/useUserPreferenceSync";
 import { formatDateBr, formatDateTimeBr } from "@/lib/format";
@@ -518,9 +519,14 @@ export function OsOrdersTable({
   onListExpandedChange,
 }: OsOrdersTableProps) {
   const parentRef = useRef<HTMLDivElement>(null);
+  const manterRolagemRef = useRef(recebendoPassagem());
   const [, startSelectionTransition] = useTransition();
-  const [expandedOs, setExpandedOs] = useState<Set<string>>(() => new Set());
-  const [subOsCache, setSubOsCache] = useState<Map<string, SubOsRow[]>>(
+  const [expandedOs, setExpandedOs] = useEstadoTransferivel<Set<string>>(
+    "home.osExpandidas",
+    () => new Set(),
+  );
+  const [subOsCache, setSubOsCache] = useEstadoTransferivel<Map<string, SubOsRow[]>>(
+    "home.subOsCarregadas",
     () => new Map(),
   );
   const [hasSubOsMap, setHasSubOsMap] = useState<Map<string, boolean>>(
@@ -1070,6 +1076,11 @@ export function OsOrdersTable({
     }
     const list = parentRef.current;
     if (!list) {
+      return;
+    }
+    // Versão nova entrando com a página aberta: a rolagem do usuário é mantida.
+    if (manterRolagemRef.current) {
+      manterRolagemRef.current = false;
       return;
     }
     const frame = requestAnimationFrame(() => {

@@ -136,6 +136,37 @@ function sagraBuildIdPlugin(buildId: string): Plugin {
   };
 }
 
+/**
+ * Identifica o build no index.html. A versão aberta usa isto para carregar a nova sem
+ * recarregar a página (src/features/atualizacao) e saber quais estilos são dela.
+ */
+function sagraVersaoNoHtmlPlugin(buildId: string): Plugin {
+  return {
+    name: "sagra-versao-no-html",
+    apply: "build",
+    // As duas versões convivem por instantes: arquivo igual seria o mesmo módulo para
+    // ambas, com o estado misturado. Bibliotecas (vendor-*) podem ser compartilhadas.
+    augmentChunkHash(chunk) {
+      return chunk.name.startsWith("vendor-") ? undefined : buildId;
+    },
+    transformIndexHtml: {
+      order: "post",
+      handler(_html, { bundle }) {
+        const css = Object.keys(bundle ?? {})
+          .filter((file) => file.endsWith(".css"))
+          .map((file) => path.basename(file));
+        return [
+          {
+            tag: "meta",
+            attrs: { name: "sagra-versao", content: buildId, "data-css": css.join(" ") },
+            injectTo: "head",
+          },
+        ];
+      },
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const repoRoot = path.resolve(__dirname, "../..");
   const env = {
@@ -163,6 +194,7 @@ export default defineConfig(({ mode }) => {
     react(),
     tailwindcss(),
     sagraBuildIdPlugin(sagraBuildId),
+    sagraVersaoNoHtmlPlugin(sagraBuildId),
     VitePWA({
       registerType: "prompt",
       injectRegister: false,

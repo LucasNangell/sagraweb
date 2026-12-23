@@ -51,6 +51,7 @@ export function PainelGlobalPage() {
       ref={rootRef}
       className="painel-global-root -m-[calc(var(--spacing)*2)] flex h-full min-h-0 flex-col"
       data-theme={theme}
+      aria-busy={connectionStatusText === "Carregando dados"}
     >
       <header className="header">
         <div className="header-left">

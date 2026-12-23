@@ -42,6 +42,14 @@ describe("installChunkReloadHandler", () => {
     expect(storage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBe("1000000");
   });
 
+  it("não recarrega enquanto a versão nova é preparada em segundo plano", () => {
+    const { reload, fire } = setup();
+    window.__SAGRA_PREPARANDO__ = true;
+    fire();
+    delete window.__SAGRA_PREPARANDO__;
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it("não entra em laço de recarga", () => {
     const { reload, fire, advance } = setup();
     fire();

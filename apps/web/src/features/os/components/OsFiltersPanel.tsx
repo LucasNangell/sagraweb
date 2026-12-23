@@ -25,6 +25,7 @@ import {
 } from "@/api/hooks/useAuxLookups";
 import { MultiSelect } from "@/components/ui/multi-select";
 import { SearchableMultiSelect } from "@/components/ui/searchable-multi-select";
+import { useEstadoTransferivel } from "@/features/atualizacao/passagem";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { homeTestIds } from "@/lib/testId";
 import {
@@ -68,7 +69,10 @@ export function OsFiltersPanel({
 }: OsFiltersPanelProps) {
   const homeFilters = useOsFiltersStore((s) => s.filters);
   const filters = filtersOverride ?? homeFilters;
-  const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [mobileExpanded, setMobileExpanded] = useEstadoTransferivel(
+    "home.filtrosAbertosMobile",
+    false,
+  );
 
   const [productsOpen, setProductsOpen] = useState(false);
   const [productSearch, setProductSearch] = useState("");
@@ -82,7 +86,10 @@ export function OsFiltersPanel({
   const [formatoSearch, setFormatoSearch] = useState("");
   const debouncedFormatoSearch = useDebouncedValue(formatoSearch, 250);
   const hasAdvanced = hasOsHomeAdvancedFilters(filters);
-  const [advancedOpen, setAdvancedOpen] = useState(hasAdvanced);
+  const [advancedOpen, setAdvancedOpen] = useEstadoTransferivel(
+    "home.filtrosAvancados",
+    hasAdvanced,
+  );
 
   useEffect(() => {
     if (hasAdvanced) {

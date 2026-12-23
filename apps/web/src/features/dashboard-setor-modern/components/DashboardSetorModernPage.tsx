@@ -302,7 +302,8 @@ export function DashboardSetorModernPage() {
     try {
       setFullscreenError(null);
       if (document.fullscreenElement) await document.exitFullscreen();
-      else await rootRef.current?.requestFullscreen();
+      // No documento, e não no painel: a troca de versão substitui o painel sem sair da tela cheia.
+      else await document.documentElement.requestFullscreen();
     } catch {
       setFullscreenError(
         "Não foi possível ativar a tela cheia neste navegador.",
@@ -444,7 +445,7 @@ export function DashboardSetorModernPage() {
               data-spaced={spacing.hasSpacing ? "1" : undefined}
               style={{ ...boardRootStyle(config), "--sm-board-columns": Math.max(visualColumns, 1), "--sm-board-tracks": spacing.tracks } as CSSProperties}
               aria-label="Fila de produção por etapa"
-              aria-busy={!data.hasLoadedOnce && data.isFetching}
+              aria-busy={!data.hasLoadedOnce}
             >
               {columns.map((col, index) => (
                 <section

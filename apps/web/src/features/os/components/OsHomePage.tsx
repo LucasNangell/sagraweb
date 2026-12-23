@@ -16,6 +16,7 @@ import {
   useSavedFilters,
   useUserFiltersDefault,
 } from "@/api/hooks/useSavedFilters";
+import { useEstadoTransferivel } from "@/features/atualizacao/passagem";
 import { useAuthStore } from "@/features/auth/authStore";
 import { useAccessControl } from "@/features/auth/useAccessControl";
 import { useGuidedTourStore } from "@/features/guided-tour/tourStore";
@@ -93,8 +94,12 @@ export function OsHomePage() {
   const selected = useOsSelectionStore((s) => s.selected);
   const setSelected = useOsSelectionStore((s) => s.setSelected);
 
-  const [savedFilterId, setSavedFilterId] = useState(homeSavedFilterId);
-  const [savedFilterName, setSavedFilterName] = useState<string | null>(
+  const [savedFilterId, setSavedFilterId] = useEstadoTransferivel(
+    "home.filtroSalvoId",
+    homeSavedFilterId,
+  );
+  const [savedFilterName, setSavedFilterName] = useEstadoTransferivel<string | null>(
+    "home.filtroSalvoNome",
     homeSavedFilterName,
   );
   const [historyEditing, setHistoryEditing] = useState(false);
@@ -119,12 +124,18 @@ export function OsHomePage() {
   const [moverPastasOpen, setMoverPastasOpen] = useState(false);
   const [notificarOpen, setNotificarOpen] = useState(false);
   const [separadorOpen, setSeparadorOpen] = useState(false);
-  const [mobileView, setMobileView] = useState<
+  const [mobileView, setMobileView] = useEstadoTransferivel<
     "list" | "details" | "history"
-  >("list");
-  const [listExpanded, setListExpanded] = useState(false);
+  >("home.visaoMobile", "list");
+  const [listExpanded, setListExpanded] = useEstadoTransferivel(
+    "home.listaExpandida",
+    false,
+  );
   const requestedMobileView = useGuidedTourStore((s) => s.requestedMobileView);
-  const [prefsBootstrapped, setPrefsBootstrapped] = useState(homeDefaultPrefsApplied);
+  const [prefsBootstrapped, setPrefsBootstrapped] = useEstadoTransferivel(
+    "home.preferenciasAplicadas",
+    homeDefaultPrefsApplied,
+  );
   const [isExportingReport, setIsExportingReport] = useState(false);
   const lastAutoKeyRef = useRef<string | null>(null);
 
@@ -417,6 +428,7 @@ export function OsHomePage() {
 
   useEffect(() => {
     if (homeDefaultPrefsApplied || prefsBootstrapped) {
+      homeDefaultPrefsApplied = true;
       return;
     }
     if (!ponto) {
@@ -674,7 +686,10 @@ export function OsHomePage() {
   }, [filters, searchFilters, textBelowMinLength]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto md:h-full md:overflow-hidden">
+    <div
+      className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto md:h-full md:overflow-hidden"
+      data-impede-atualizacao={historyEditing || manualRefresh || isExportingReport}
+    >
       <OsFiltersPanel
         onRefresh={handleRefresh}
         isFetching={isListFetching}

@@ -368,7 +368,7 @@ export function DashboardTabletPage({
   useEffect(() => () => clearLongPress(), [clearLongPress]);
 
   return (
-    <div className="dashboard-setor-page dashboard-tablet-page">
+    <div className="dashboard-setor-page dashboard-tablet-page" aria-busy={!hasLoadedOnce}>
       <header className="dashboard-setor-header">
         <div className="dashboard-setor-header-left">
           <button

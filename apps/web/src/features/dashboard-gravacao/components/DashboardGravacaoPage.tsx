@@ -46,7 +46,7 @@ export function DashboardGravacaoPage() {
   const boardColumns = useMemo(() => columns, [columns]);
 
   return (
-    <div className="dashboard-setor-page dashboard-tablet-page dashboard-gravacao-page">
+    <div className="dashboard-setor-page dashboard-tablet-page dashboard-gravacao-page" aria-busy={!hasLoadedOnce}>
       <header className="dashboard-setor-header">
         <div className="dashboard-setor-header-left">
           <div className="dashboard-setor-status-indicator">

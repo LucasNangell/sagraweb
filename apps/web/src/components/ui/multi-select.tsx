@@ -191,6 +191,7 @@ export function MultiSelect({
 
       {open && !disabled && (
         <div
+          data-impede-atualizacao="true"
           className={cn(
             "absolute z-50 mt-1 w-full rounded border border-sagra-border bg-white shadow-lg",
             dropdownClassName,

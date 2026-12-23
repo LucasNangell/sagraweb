@@ -124,7 +124,7 @@ export function DashboardSetorPage() {
   };
 
   return (
-    <div className="dashboard-setor-page">
+    <div className="dashboard-setor-page" aria-busy={!hasLoadedOnce}>
       <header
         className={[
           "dashboard-setor-header",

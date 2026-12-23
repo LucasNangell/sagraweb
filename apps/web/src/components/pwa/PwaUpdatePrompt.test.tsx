@@ -10,6 +10,10 @@ let capturedOnRegisteredSW:
       registration: ServiceWorkerRegistration | undefined,
     ) => void)
   | undefined;
+let capturedOnNeedReload: (() => void) | undefined;
+let porTroca = false;
+
+vi.mock("@/features/atualizacao/passagem", () => ({ abriuPorTroca: () => porTroca }));
 
 vi.mock("virtual:pwa-register/react", () => ({
   useRegisterSW: (options?: {
@@ -17,7 +21,9 @@ vi.mock("virtual:pwa-register/react", () => ({
       swUrl: string,
       registration: ServiceWorkerRegistration | undefined,
     ) => void;
+    onNeedReload?: () => void;
   }) => {
+    capturedOnNeedReload = options?.onNeedReload;
     capturedOnRegisteredSW = options?.onRegisteredSW;
     return {
       needRefresh: [needRefreshValue, setNeedRefresh] as [
@@ -115,6 +121,7 @@ describe("shouldApplyWaitingWorker", () => {
 describe("PwaUpdatePrompt", () => {
   beforeEach(() => {
     needRefreshValue = false;
+    porTroca = false;
     capturedOnRegisteredSW = undefined;
     setNeedRefresh.mockClear();
     updateServiceWorker.mockClear();
@@ -203,5 +210,30 @@ describe("PwaUpdatePrompt", () => {
 
     expect(waiting.postMessage).not.toHaveBeenCalled();
     expect(updateServiceWorker).not.toHaveBeenCalled();
+  });
+
+  it("não aplica o worker se entrou no lugar da versão anterior", () => {
+    porTroca = true;
+    render(<PwaUpdatePrompt />);
+    const waiting = makeWaitingWorker();
+    capturedOnRegisteredSW?.("/sw.js", makeRegistration({ waiting }));
+
+    expect(waiting.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("só recarrega a aba que pediu a troca do worker", () => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    try {
+      render(<PwaUpdatePrompt />);
+      capturedOnNeedReload?.();
+      expect(reload).not.toHaveBeenCalled();
+
+      capturedOnRegisteredSW?.("/sw.js", makeRegistration({ waiting: makeWaitingWorker() }));
+      capturedOnNeedReload?.();
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

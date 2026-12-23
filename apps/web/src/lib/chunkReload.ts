@@ -42,6 +42,8 @@ export function installChunkReloadHandler(deps?: Partial<ChunkReloadDeps>): void
   const reload = deps?.reload ?? (() => window.location.reload());
   const now = deps?.now ?? (() => Date.now());
   target.addEventListener("vite:preloadError", (event: Event) => {
+    // Troca silenciosa em andamento: features/atualizacao trata a falha.
+    if (window.__SAGRA_PREPARANDO__) return;
     if (!shouldReloadAfterChunkError(storage, now())) return;
     event.preventDefault();
     reload();

@@ -1,6 +1,6 @@
 import { Outlet } from "@tanstack/react-router";
-import { useState } from "react";
 
+import { useEstadoTransferivel } from "@/features/atualizacao/passagem";
 import { GuidedTourOverlay } from "@/features/guided-tour/components/GuidedTourOverlay";
 import { LombadaCalculatorModal } from "@/features/lombada/components/LombadaCalculatorModal";
 import { useLombadaUiStore } from "@/features/lombada/lombadaUiStore";
@@ -11,7 +11,10 @@ import { Header } from "./Header";
 import { Sidebar } from "./Sidebar";
 
 export function AppShell() {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
+  const [sidebarCollapsed, setSidebarCollapsed] = useEstadoTransferivel(
+    "menuRecolhido",
+    true,
+  );
   const showAssignedSupportModal = useSupportUiStore(
     (s) => s.modalOpen && s.modalKind === "assigned",
   );

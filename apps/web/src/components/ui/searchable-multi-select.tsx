@@ -277,7 +277,10 @@ export function SearchableMultiSelect({
       )}
 
       {open && !disabled && (
-        <div className="absolute z-50 mt-1 w-full rounded border border-sagra-border bg-white shadow-lg">
+        <div
+          className="absolute z-50 mt-1 w-full rounded border border-sagra-border bg-white shadow-lg"
+          data-impede-atualizacao="true"
+        >
           <div className="border-b border-sagra-border/60 p-2">
             <input
               ref={searchRef}

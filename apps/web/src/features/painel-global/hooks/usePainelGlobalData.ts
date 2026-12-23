@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { fetchAndamentos } from "@/api/pcp";
 import { fetchSetores } from "@/api/auxLookups";
+import { useEstadoTransferivel } from "@/features/atualizacao/passagem";
 import { useAuthStore } from "@/features/auth/authStore";
 import { useOsFiltersStore } from "@/features/os/osFiltersStore";
 import { isAdminForceReload } from "@/features/realtime/adminForceRefresh";
@@ -69,11 +70,17 @@ export function usePainelGlobalData() {
   const [isConnected, setIsConnected] = useState(false);
   const [setoresList, setSetoresList] = useState<string[]>([]);
   const [andamentosList, setAndamentosList] = useState<string[]>([]);
-  const [showExpCorrespondencia, setShowExpCorrespondencia] = useState(false);
+  const [showExpCorrespondencia, setShowExpCorrespondencia] = useEstadoTransferivel(
+    "painelGlobal.exibirExpedicao",
+    false,
+  );
   const [listLoading, setListLoading] = useState(false);
-  const [expandedOpKey, setExpandedOpKey] = useState<string | null>(null);
+  const [expandedOpKey, setExpandedOpKey] = useEstadoTransferivel<string | null>(
+    "painelGlobal.opExpandida",
+    null,
+  );
   const [selectedColumnDetail, setSelectedColumnDetail] =
-    useState<PainelColumnDetail | null>(null);
+    useEstadoTransferivel<PainelColumnDetail | null>("painelGlobal.detalheColuna", null);
   const [theme, setTheme] = useState<PainelTheme>(() => {
     const saved = localStorage.getItem("theme");
     return saved === "light" ? "light" : "dark";

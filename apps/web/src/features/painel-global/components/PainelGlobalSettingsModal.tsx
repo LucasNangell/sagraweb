@@ -199,7 +199,12 @@ export function PainelGlobalSettingsModal({
 
   return (
     <div className="modal-overlay">
-      <div className="modal-content">
+      <div
+        className="modal-content"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Configurações do Painel"
+      >
         <div className="modal-header">
           <h2>Configurações do Painel</h2>
           <button type="button" className="settings-btn" onClick={onClose}>

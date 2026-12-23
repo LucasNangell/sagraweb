@@ -1,6 +1,8 @@
 import { useRegisterSW } from "virtual:pwa-register/react";
 import { useCallback, useEffect, useRef } from "react";
 
+import { abriuPorTroca } from "@/features/atualizacao/passagem";
+
 const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 export const BOOT_APPLY_WINDOW_MS = 3000;
 export const PWA_RELOAD_GUARD_KEY = "sagra-pwa-reloading";
@@ -8,6 +10,7 @@ export const PWA_RELOAD_GUARD_KEY = "sagra-pwa-reloading";
 /**
  * Registro do service worker (somente build de produção).
  * Nova versão fica em waiting; aplica no próximo carregamento (F5 / reabrir), sem banner.
+ * Com o sistema aberto, quem troca a versão é features/atualizacao.
  */
 export function shouldApplyWaitingWorker(options: {
   hasWaiting: boolean;
@@ -59,6 +62,8 @@ export function PwaUpdatePrompt() {
   );
 
   const tryApplyWaiting = useCallback((registration: ServiceWorkerRegistration) => {
+    // Entrou sem recarregar: aplicar o worker agora recarregaria a página.
+    if (abriuPorTroca()) return;
     if (!registration.waiting) {
       sessionStorage.removeItem(PWA_RELOAD_GUARD_KEY);
       return;
@@ -90,6 +95,10 @@ export function PwaUpdatePrompt() {
 
   const { updateServiceWorker } = useRegisterSW({
     immediate: true,
+    // O worker novo vale para todas as abas; só recarrega a que pediu, nunca uma em edição.
+    onNeedReload() {
+      if (triedApplyRef.current) window.location.reload();
+    },
     onRegisteredSW(_swUrl, registration) {
       registrationRef.current = registration ?? null;
       if (!registration) return;
